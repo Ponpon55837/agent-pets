@@ -34,6 +34,8 @@ const WINDOWS_PROCESS_SCRIPT = [
 ].join('\n')
 const LSOF_PATH = '/usr/sbin/lsof'
 const PS_ARGS = ['-A', '-o', 'pid=,uid=,lstart=,comm='] as const
+// comm 是執行緒名稱，程序可自行改寫（Node 會改成 MainThread）；exe 由核心維護，執行檔被刪除時附加此後綴。
+const DELETED_EXE_SUFFIX = / \(deleted\)$/
 const PS_ENV: NodeJS.ProcessEnv = { ...POSIX_ENV, TZ: 'UTC0' }
 const SOCKET_LINK = /^socket:\[(\d+)\]$/
 const LINUX_PS_CANDIDATES = ['/bin/ps', '/usr/bin/ps'] as const
@@ -220,8 +222,8 @@ async function captureLinux(context: CaptureContext): Promise<CaptureResult> {
   const starts = psStdout === null ? new Map() : parsePsProcesses(psStdout)
   const processes = new Map<number, ProcessInfo>()
   await Promise.all(Array.from(pids).map(async pid => {
-    const comm = await readOptional(() => context.procFs.readFile(`/proc/${pid}/comm`))
-    processes.set(pid, { owned: true, name: comm === null ? null : comm.trim(), startedAt: starts.get(pid)?.startedAt ?? null })
+    const exe = await readOptional(() => context.procFs.readlink(`/proc/${pid}/exe`))
+    processes.set(pid, { owned: true, name: exe === null ? null : exe.replace(DELETED_EXE_SUFFIX, ''), startedAt: starts.get(pid)?.startedAt ?? null })
   }))
   const sockets: CapturedSocket[] = []
   for (const socket of listening) {

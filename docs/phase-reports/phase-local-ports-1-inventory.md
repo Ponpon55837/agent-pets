@@ -33,7 +33,7 @@
 | 平台 | 支援 | 工具（固定絕對路徑、`shell: false`） | 擁有者判定（判斷不了一律視為非本人） |
 |---|---|---|---|
 | macOS | stable | `/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN -F pcn`、`/bin/ps -A -o pid=,uid=,lstart=,comm=` | `ps` 的 uid 等於 `process.getuid()` |
-| Linux | experimental | 直接讀 `/proc/net/tcp`、`/proc/net/tcp6`、`/proc/<pid>/fd`、`/proc/<pid>/comm`；`ps` 只用來取啟動時間 | socket 的 uid 等於 `process.getuid()`，而且在 `/proc/<pid>/fd` 找得到持有者 |
+| Linux | experimental | 直接讀 `/proc/net/tcp`、`/proc/net/tcp6`、`/proc/<pid>/fd`，名稱取 `/proc/<pid>/exe` 的 basename（comm 是執行緒名稱，Node 會改成 `MainThread`）；`ps` 只用來取啟動時間 | socket 的 uid 等於 `process.getuid()`，而且在 `/proc/<pid>/fd` 找得到持有者 |
 | Windows | stable | `%SystemRoot%\System32\netstat.exe -ano`、寫死腳本的 `powershell.exe`（一次批次查 `Win32_SessionProcess` 與 `Win32_Process`） | 程序的 logon session 等於 PowerShell 自己（Agent Pets 的子程序）的 logon session |
 
 - POSIX 工具固定 `LC_ALL=C`，`ps` 另外固定 `TZ=UTC0` 並用 `Date.UTC` 解析，`lstart` 的格式和時區才不會隨系統設定改變。

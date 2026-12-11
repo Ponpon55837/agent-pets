@@ -188,7 +188,7 @@ test('process names are sanitized', async () => {
 interface FakeProc {
   net?: Record<string, string | Error>
   fds?: Record<number, Record<string, string> | Error>
-  comm?: Record<number, string | Error>
+  exe?: Record<number, string>
   pids?: string[]
 }
 
@@ -209,10 +209,7 @@ function fakeProcFs(fake: FakeProc, reads: string[] = []): PortInventoryProcFs {
         if (net instanceof Error) throw net
         return net
       }
-      const comm = /^\/proc\/(\d+)\/comm$/.exec(target)
-      const value = comm ? fake.comm?.[Number(comm[1])] : undefined
-      if (value === undefined || value instanceof Error) throw new Error('ENOENT')
-      return value
+      throw new Error('ENOENT')
     },
     async readdir(target) {
       if (target === '/proc') return ['self', 'net', ...pids]
@@ -222,6 +219,13 @@ function fakeProcFs(fake: FakeProc, reads: string[] = []): PortInventoryProcFs {
       return Object.keys(entry)
     },
     async readlink(target) {
+      const exe = /^\/proc\/(\d+)\/exe$/.exec(target)
+      if (exe) {
+        reads.push(target)
+        const value = fake.exe?.[Number(exe[1])]
+        if (value === undefined) throw new Error('EACCES')
+        return value
+      }
       const match = /^\/proc\/(\d+)\/fd\/(.+)$/.exec(target)
       const entry = match ? fds[Number(match[1])] : undefined
       const link = entry && !(entry instanceof Error) ? entry[match![2]!] : undefined
@@ -251,7 +255,7 @@ test('linux reads kernel socket tables and fd links, marks support experimental'
       '/proc/net/tcp6': [PROC_HEADER, procRow(0, '00000000000000000000000000000000:1F90', '0A', 1000, 444)].join('\n'),
     },
     fds: { 1234: { 3: 'socket:[111]', 4: 'pipe:[9]' }, 1235: { 7: 'socket:[444]' }, 1: { 3: 'socket:[222]' } },
-    comm: { 1234: 'node\n', 1235: 'python3\n' },
+    exe: { 1234: '/usr/bin/node', 1235: '/usr/lib/python3.12/bin/python3 (deleted)' },
   }, { ps: { stdout: '1234 1000 Thu Dec 11 13:56:56 2026\n' }, calls, reads }).list()
   assert.equal(snapshot.platformSupport, 'experimental')
   assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.pid, entry.processName, entry.bind, entry.ownedByCurrentUser]), [
@@ -262,14 +266,15 @@ test('linux reads kernel socket tables and fd links, marks support experimental'
   assert.equal(snapshot.entries.find(entry => entry.pid === 1234)?.startedAt, Date.UTC(2026, 11, 11, 13, 56, 56))
   assert.equal(snapshot.entries.find(entry => entry.pid === 1235)?.startedAt, null)
   assert.deepEqual(calls.map(call => [call.file, call.args, call.env]), [['/usr/bin/ps', ['-A', '-o', 'pid=,uid=,lstart=,comm='], PS_ENV]])
-  assert.ok(!reads.includes('/proc/1/comm'))
+  assert.ok(reads.includes('/proc/1234/exe'))
+  assert.ok(!reads.includes('/proc/1/exe'))
 })
 
 test('linux two pids sharing one listening inode yield two owned entries', async () => {
   const snapshot = await linuxInventory({
     net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:1F90', '0A', 1000, 111)].join('\n') },
     fds: { 2: { 3: 'socket:[111]' }, 1: { 5: 'socket:[111]', 6: 'socket:[111]' } },
-    comm: { 1: 'nginx', 2: 'nginx' },
+    exe: { 1: '/usr/sbin/nginx', 2: '/usr/sbin/nginx' },
   }).list()
   assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.pid, entry.ownedByCurrentUser]), [[8080, 1, true], [8080, 2, true]])
 })
@@ -278,7 +283,7 @@ test('linux foreign uid sockets and inodes without a readable pid are unowned', 
   const snapshot = await linuxInventory({
     net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:0050', '0A', 0, 111), procRow(1, '00000000:0051', '0A', 1000, 222), procRow(2, '00000000:0052', '0A', 1000, 333)].join('\n') },
     fds: { 1: { 3: 'socket:[111]' }, 2: new Error('EACCES'), 3: { 3: 'socket:[333]' } },
-    comm: { 3: 'ok' },
+    exe: { 3: '/opt/ok' },
     pids: ['1', '2', '3'],
   }).list()
   assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.pid, entry.processName, entry.ownedByCurrentUser]), [
@@ -288,11 +293,11 @@ test('linux foreign uid sockets and inodes without a readable pid are unowned', 
   ])
 })
 
-test('linux comm text cannot forge a pid and unreadable comm leaves the name null', async () => {
+test('linux names come from the kernel exe link, so comm text cannot forge a pid and an unreadable exe leaves the name null', async () => {
   const snapshot = await linuxInventory({
     net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:0050', '0A', 1000, 111), procRow(1, '00000000:0051', '0A', 1000, 222)].join('\n') },
     fds: { 5: { 3: 'socket:[111]' }, 6: { 3: 'socket:[222]' } },
-    comm: { 5: 'a",pid=7,fd=0)\n' },
+    exe: { 5: '/tmp/a",pid=7,fd=0)' },
   }).list()
   assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.pid, entry.processName]), [[80, 5, 'a",pid=7,fd=0)'], [81, 6, null]])
 })
@@ -310,7 +315,7 @@ test('linux without ps or with a failing ps keeps ownership but has no start tim
   const fake: FakeProc = {
     net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:0050', '0A', 1000, 111)].join('\n') },
     fds: { 4: { 3: 'socket:[111]' } },
-    comm: { 4: 'node' },
+    exe: { 4: '/usr/bin/node' },
   }
   const noPs = await createPortInventory({ platform: 'linux', currentUid: 1000, now: () => NOW, fileExists: () => false, procFs: fakeProcFs(fake), runner: fakeRunner({}) }).list()
   const failing = await linuxInventory(fake, { ps: new Error('boom') }).list()
@@ -418,7 +423,7 @@ test('a process that started after the capture began is never owned (darwin, lin
   const linux = await linuxInventory({
     net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:0050', '0A', 1000, 111)].join('\n') },
     fds: { 4: { 3: 'socket:[111]' } },
-    comm: { 4: 'node' },
+    exe: { 4: '/usr/bin/node' },
   }, { ps: { stdout: `4 1000 ${lstart}\n` } }).list()
   assert.deepEqual(linux.entries.map(entry => [entry.pid, entry.processName, entry.startedAt, entry.ownedByCurrentUser]), [[null, null, null, false]])
   const win = await windowsInventory({ [POWERSHELL]: { stdout: WIN_PS.replace('9000 1700000000000', `9000 ${late}`) } }).list()
