@@ -98,6 +98,10 @@ test('every non-default Electron session rejects permission requests and checks'
 
   assert.match(hostSource, /pluginSession\.setPermissionRequestHandler\([^\n]+callback\(false\)/)
   assert.match(hostSource, /pluginSession\.setPermissionCheckHandler\(\(\) => false\)/)
+  for (const source of [hostSource, panelViewSource]) {
+    assert.match(source, /setProxy\(PLUGIN_NO_EGRESS_PROXY\)/)
+    assert.match(source, /setWebRTCIPHandlingPolicy\(PLUGIN_WEBRTC_IP_HANDLING_POLICY\)/)
+  }
   assert.match(mainSource, /defaultSession\.setPermissionCheckHandler\(\(\) => false\)/)
   assert.match(mainSource, /defaultSession\.setPermissionRequestHandler\([\s\S]{0,150}callback\(false\)/)
 })

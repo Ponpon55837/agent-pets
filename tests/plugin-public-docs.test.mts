@@ -40,7 +40,7 @@ test('example panel pages take every colour, radius and font from the --ap-* the
     const script = fs.readFileSync(path.join(ui, 'panel.js'), 'utf8')
     assert.match(script, /api\.theme\.onDidChange\(/, `${example.name} follows theme mode changes`)
   }
-  assert.equal(pages, 2)
+  assert.equal(pages, 3)
 })
 
 test('P16 public examples cover the documented timer APIs and skin-only package', () => {

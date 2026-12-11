@@ -38,7 +38,7 @@ The `--ap-*` theme tokens are set on the page's root before your first script ru
 
 The panel page receives `window.agentPetsPlugin`. It exposes `feed.notify`, `pet.status`, `storage.get/set/remove`, `settings.get`, `log.info/warn/error`, `net.fetch`, `links.openExternal`, `ports.list`, `ports.openInBrowser`, `ui.postMessage/onMessage`, and `theme.get/onDidChange`. It does not expose `secrets.get` or `net.requestHost`. `links.openExternal` requires a declared exact HTTPS host and a current trusted click or Enter/Space activation; it opens the system browser without giving the panel navigation rights. `ports.openInBrowser(id)` needs the same kind of trusted activation and takes only an `id` from `ports.list()`; the host builds the loopback address itself. Render process names with `textContent`, never `innerHTML`, because any program can choose its own name. Direct network APIs such as `fetch`, `XMLHttpRequest`, and `WebSocket` are blocked; `net.fetch` still uses the plugin's declared or user-approved HTTPS hosts.
 
-Successful calls return their value directly. Failed calls reject an `Error` with a `code` such as `not_permitted`, `host_not_allowed`, `rate_limited`, `too_large`, or `disabled`.
+Successful calls return their value directly. Failed calls reject an `Error` with a `code` such as `not_permitted`, `host_not_allowed`, `rate_limited`, `too_large`, or `disabled`. In the panel page the error crosses Electron's context bridge, which keeps only `message` (it equals the code) and drops custom properties, so read `error.code ?? error.message`.
 
 ### Message exchange with the Worker
 

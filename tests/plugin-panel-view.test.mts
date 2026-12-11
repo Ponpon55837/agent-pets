@@ -40,6 +40,8 @@ function fakeController(options: {
   let beforeRequest: ((details: { url: string; method?: string }, callback: (decision: { cancel: boolean }) => void) => void) | null = null
   let willDownload: ((event: PluginPanelViewCancelableEvent) => void) | null = null
   let openHandler: (() => { action: 'deny' }) | null = null
+  const proxyConfigs: unknown[] = []
+  const webrtcPolicies: string[] = []
   let removeCount = 0
   const views: Array<{
     view: PluginPanelNativeView
@@ -62,6 +64,7 @@ function fakeController(options: {
     webRequest: { onBeforeRequest: (_filter: { urls: string[] }, listener: typeof beforeRequest) => { beforeRequest = listener } },
     setPermissionRequestHandler: (handler: typeof permissionRequest) => { permissionRequest = handler },
     setPermissionCheckHandler: (handler: typeof permissionCheck) => { permissionCheck = handler },
+    setProxy: async config => { proxyConfigs.push(config) },
     on: (_event: 'will-download', listener: typeof willDownload) => { willDownload = listener },
   }
 
@@ -80,11 +83,12 @@ function fakeController(options: {
     createView: viewOptionsValue => {
       viewOptions = viewOptionsValue
       const contents: PluginPanelViewWebContents = {
+        setWebRTCIPHandlingPolicy: policy => { webrtcPolicies.push(policy) },
         setWindowOpenHandler: handler => { openHandler = handler },
         on: (event, listener) => { state.listeners.set(event, listener) },
         loadURL: async url => {
           state.loadedUrl = url
-          await options.loadURL?.(url, views.length)
+          await options.loadURL?.(url, views.indexOf(state))
         },
         send: (_channel, data) => { sentMessages.push(data) },
         destroy: () => { state.destroyed = true },
@@ -145,6 +149,8 @@ function fakeController(options: {
     get beforeRequest() { return beforeRequest },
     get willDownload() { return willDownload },
     get openHandler() { return openHandler },
+    proxyConfigs,
+    webrtcPolicies,
     get removeCount() { return removeCount },
     get views() { return views },
     get addedViews() { return addedViews },
@@ -155,6 +161,10 @@ function fakeController(options: {
     get closedEvents() { return closedEvents },
     get blockedRequestUrls() { return blockedRequestUrls },
   }
+}
+
+function settleSessionSetup(): Promise<void> {
+  return new Promise(resolve => setImmediate(resolve))
 }
 
 test('plugin panel uses an ephemeral plugin-specific WebContentsView and a token-scoped protocol', async () => {
@@ -193,6 +203,8 @@ test('plugin panel uses an ephemeral plugin-specific WebContentsView and a token
   fake.willDownload?.({ preventDefault: () => { downloadPrevented = true } })
   assert.equal(downloadPrevented, true)
   assert.deepEqual(fake.openHandler?.(), { action: 'deny' })
+  assert.deepEqual(fake.proxyConfigs, [{ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:1', proxyBypassRules: '<-loopback>' }])
+  assert.deepEqual(fake.webrtcPolicies, ['disable_non_proxied_udp'])
 
   for (const eventName of ['will-navigate', 'will-redirect', 'will-attach-webview']) {
     let blocked = false
@@ -241,6 +253,7 @@ test('cancelled panel loads tolerate Electron clearing the destroyed view webCon
     loadURL: () => new Promise<void>((_resolve, reject) => { rejectLoad = reject }),
   })
   const opening = fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  await settleSessionSetup()
   assert.equal(fake.views.length, 1)
   fake.controller.close()
   assert.equal(fake.destroyed, true)
@@ -251,6 +264,23 @@ test('cancelled panel loads tolerate Electron clearing the destroyed view webCon
   assert.equal(fake.controller.activePluginId(), null)
   assert.equal(fake.removeCount, 1)
   assert.equal(fake.closedEvents.length, 1)
+})
+
+test('closing or replacing a panel while its session isolation is still being applied creates no view', async () => {
+  const closed = fakeController()
+  const closing = closed.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  closed.controller.close()
+  assert.deepEqual(await closing, { ok: false, error: 'disabled' })
+  assert.equal(closed.views.length, 0)
+  assert.equal(closed.controller.activePluginId(), null)
+
+  const replaced = fakeController()
+  const first = replaced.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  const second = replaced.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 2, bounds: initialBounds })
+  assert.deepEqual(await first, { ok: false, error: 'disabled' })
+  assert.deepEqual(await second, { ok: true, value: { opened: true, openToken: 2 } })
+  assert.equal(replaced.views.length, 1)
+  replaced.controller.close()
 })
 
 test('plugin panel refuses to attach a view without valid frame bounds', async () => {
@@ -269,7 +299,7 @@ test('stale close after a rapid close-open cannot close the newer panel', async 
   const firstLoad = new Promise<void>(resolve => { finishFirstLoad = resolve })
   const fake = fakeController({ loadURL: (_url, viewIndex) => viewIndex === 0 ? firstLoad : Promise.resolve() })
   const firstOpen = fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
-  await Promise.resolve()
+  await settleSessionSetup()
   fake.controller.close('closed', 1)
 
   const secondResult = await fake.controller.open({ pluginId: 'another-plugin', entry: 'ui/index.html', openToken: 2, bounds: initialBounds })

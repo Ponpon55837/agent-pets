@@ -1,4 +1,5 @@
 import { createPluginPanelProtocolHandler, type PluginProtocolRequestLike } from './plugin-protocol.ts'
+import { PLUGIN_NO_EGRESS_PROXY, PLUGIN_WEBRTC_IP_HANDLING_POLICY } from './plugin-session-egress.ts'
 import { PLUGIN_PANEL_API_METHODS } from './plugin-panel-view-bridge.ts'
 import type { PluginPanelViewClosedEvent, PluginPanelViewCloseReason } from '../src/types/plugin.ts'
 import { isIpcErrorCode, PLUGIN_PANEL_IPC_ERROR_CODES } from '../src/types/ipc.ts'
@@ -49,10 +50,12 @@ export interface PluginPanelViewSession {
   }
   setPermissionRequestHandler: (handler: (contents: unknown, permission: string, callback: (allowed: boolean) => void) => void) => void
   setPermissionCheckHandler: (handler: (...args: unknown[]) => boolean) => void
+  setProxy: (config: typeof PLUGIN_NO_EGRESS_PROXY) => Promise<void>
   on: (event: 'will-download', listener: (event: PluginPanelViewCancelableEvent) => void) => void
 }
 
 export interface PluginPanelViewWebContents {
+  setWebRTCIPHandlingPolicy: (policy: typeof PLUGIN_WEBRTC_IP_HANDLING_POLICY) => void
   setWindowOpenHandler: (handler: () => { action: 'deny' }) => void
   on: (event: string, listener: (event?: PluginPanelViewCancelableEvent) => void) => void
   loadURL: (url: string) => Promise<void>
@@ -158,6 +161,7 @@ export class PluginPanelViewController {
   private readonly configuredPartitions = new Set<string>()
   private readonly activeTokens = new Map<string, string>()
   private active: ActivePanelView | null = null
+  private pendingOpenToken: number | null = null
   private lastOpenToken = 0
   private requestSequence = 0
 
@@ -177,6 +181,21 @@ export class PluginPanelViewController {
     this.close('replaced')
 
     const pluginId = descriptor.pluginId
+    const partition = `${PLUGIN_PANEL_PARTITION_PREFIX}${pluginId}`
+    let pluginSession: PluginPanelViewSession
+    try {
+      pluginSession = this.options.createSession(partition)
+      if (!this.configuredPartitions.has(pluginId)) {
+        this.pendingOpenToken = openToken
+        await this.configureSession(pluginId, pluginSession)
+        if (this.pendingOpenToken !== openToken) return errorResult('disabled')
+      }
+    } catch {
+      return errorResult('disabled')
+    } finally {
+      if (this.pendingOpenToken === openToken) this.pendingOpenToken = null
+    }
+
     let token: string
     try { token = this.options.createToken(pluginId) } catch { return errorResult('disabled') }
     if (!isUuidV4(token)) {
@@ -184,11 +203,8 @@ export class PluginPanelViewController {
       return errorResult('disabled')
     }
 
-    const partition = `${PLUGIN_PANEL_PARTITION_PREFIX}${pluginId}`
     let view: PluginPanelNativeView | null = null
     try {
-      const pluginSession = this.options.createSession(partition)
-      this.configureSession(pluginId, pluginSession)
       this.activeTokens.set(pluginId, token)
       view = this.options.createView({
         webPreferences: {
@@ -234,6 +250,7 @@ export class PluginPanelViewController {
   }
 
   close(reason: PluginPanelViewCloseReason = 'closed', openToken?: number): void {
+    if (this.pendingOpenToken !== null && (openToken === undefined || openToken === this.pendingOpenToken)) this.pendingOpenToken = null
     const active = this.active
     if (!active || (openToken !== undefined && active.openToken !== openToken)) return
     this.active = null
@@ -386,8 +403,9 @@ export class PluginPanelViewController {
     }, timeoutMs)
   }
 
-  private configureSession(pluginId: string, pluginSession: PluginPanelViewSession): void {
+  private async configureSession(pluginId: string, pluginSession: PluginPanelViewSession): Promise<void> {
     if (this.configuredPartitions.has(pluginId)) return
+    await pluginSession.setProxy(PLUGIN_NO_EGRESS_PROXY)
     const protocolHandler = createPluginPanelProtocolHandler({
       pluginRootForToken: this.options.pluginRootForToken,
       tokensCss: this.options.tokensCss,
@@ -411,6 +429,7 @@ export class PluginPanelViewController {
 
   private configureWebContents(active: ActivePanelView): void {
     const contents = active.view.webContents
+    contents.setWebRTCIPHandlingPolicy(PLUGIN_WEBRTC_IP_HANDLING_POLICY)
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     for (const eventName of ['will-navigate', 'will-redirect', 'will-attach-webview'] as const) {
       contents.on(eventName, event => event?.preventDefault())
