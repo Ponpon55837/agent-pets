@@ -40,6 +40,7 @@ import { ProjectRoutingStore } from '../project-routing'
 import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry'
 import { PanelSizeStore } from '../panel-size-store'
 import { PluginPreferencesStore } from '../plugin-preferences'
+import { effectivePluginGrantedHosts } from '../plugin-host-grants'
 import { PluginHostWindowController, type PluginHostDescriptor } from '../plugin-host-window'
 import { selectEnabledPluginDescriptors } from '../plugin-host-selection'
 import type { PluginBrokerContext } from '../plugin-broker.ts'
@@ -485,12 +486,17 @@ export async function refreshPluginRuntimeContexts(): Promise<void> {
         muted: preference.muted,
         rateLimitPer10Min: preference.rateLimitPer10Min,
         targetPetId: preference.targetPetId,
-        grantedHosts: [...(parsed.manifest.permissions.network?.hosts ?? []), ...preference.grantedHosts],
+        grantedHosts: effectivePluginGrantedHosts(parsed.manifest, preference.grantedHosts),
       })
     } catch {
     }
   }
+  const previous = mainState.pluginRuntimeContexts
   mainState.pluginRuntimeContexts = next
+  for (const pluginId of new Set([...previous.keys(), ...next.keys()])) {
+    const context = next.get(pluginId)
+    if (!context?.enabled || !context.pluginsEnabled) mainState.pluginLocalPortsController?.clearPlugin(pluginId)
+  }
 }
 
 export function enabledPluginDescriptors(): PluginHostDescriptor[] {
@@ -827,6 +833,7 @@ export const pluginRuntime = createPluginRuntime({
   pluginUiPreloadPath: join(__dirname, 'plugin-ui-preload.js'),
   tokensCss,
   electron: { ipcMain, session, safeStorage, nativeTheme, dialog, shell, app },
+  agentPetsPorts: () => Object.values(localPorts()),
   createWebContentsView: options => new WebContentsView(options),
   createPluginHostWindow: options => new PluginHostWindowController(options),
   translate: (key, params) => t(key, params),

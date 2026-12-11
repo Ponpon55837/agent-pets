@@ -59,6 +59,8 @@
   "plugins.hintLinks": "The plugin panel can ask your browser to open links on this domain, but cannot connect by itself.",
   "plugins.hintSecrets": "The plugin can read this secret that you enter in its settings.",
   "plugins.hintStorage": "The plugin can keep its own data on this device, within a size limit.",
+  "plugins.hintLocalPortsList": "The plugin can see which local ports are listening, the program names, and whether they are yours. It cannot connect to the network or open external links.",
+  "plugins.hintLocalPortsOpen": "After you click, the plugin panel can open a local service home page in your browser. Agent Pets decides the address.",
   "plugins.hintSchedule": "The plugin can run work in the background on a schedule.",
   "plugins.hintAgentStatus": "The plugin can see whether an agent is busy, idle or waiting.",
   "plugins.hintFeed": "The plugin can show notifications next to your pet.",

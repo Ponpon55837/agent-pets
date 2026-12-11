@@ -480,7 +480,7 @@ test('plugin panel preload bridge exposes only the approved API subset and unwra
     },
     onMessage: listener => { messages.add(listener); return () => messages.delete(listener) },
   })
-  assert.deepEqual(Object.keys(api).sort(), ['feed', 'links', 'log', 'net', 'pet', 'settings', 'storage', 'theme', 'ui'])
+  assert.deepEqual(Object.keys(api).sort(), ['feed', 'links', 'log', 'net', 'pet', 'ports', 'settings', 'storage', 'theme', 'ui'])
   assert.equal('secrets' in api, false)
   assert.equal('requestHost' in api.net, false)
   assert.deepEqual(await api.feed.notify({ title: 'test' }), { itemId: 'item-1' })
@@ -567,4 +567,43 @@ test('the initial theme snapshot is returned only to the open panel page', async
   assert.equal(fake.controller.initialTheme({}), null, 'another sender')
   fake.controller.close('closed')
   assert.equal(fake.controller.initialTheme(contents), null, 'after close')
+})
+
+test('panel ports calls are allow-listed with fixed argument shapes', async () => {
+  const fake = fakeController()
+  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  const contents = fake.addedView?.webContents
+  assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.list', []), { ok: true, value: { method: 'ports.list' } })
+  assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.list', ['plugin-b']), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.openInBrowser', ['token']), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.openInBrowser', ['token', true, 'x']), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.openInBrowser', ['token', true]), { ok: true, value: { method: 'ports.openInBrowser' } })
+  assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.terminate', ['token', true]), { ok: false, error: 'not_permitted' })
+  fake.controller.close()
+})
+
+test('panel bridge sends ports.list without arguments and appends the one-shot activation to openInBrowser', async () => {
+  let activated = true
+  const invocations: Array<{ method: string; args: unknown[] }> = []
+  const api = createPluginPanelPublicApi({
+    invoke: async (method, args) => {
+      invocations.push({ method, args })
+      if (method === 'ports.list') return { ok: true, value: { entries: [] } }
+      return args[1] === true ? { ok: true, value: { opened: true } } : { ok: false, error: 'denied' }
+    },
+    consumeUserActivation: () => {
+      const value = activated
+      activated = false
+      return value
+    },
+    onMessage: () => () => {},
+  })
+  assert.deepEqual(await api.ports.list(), { entries: [] })
+  assert.deepEqual(invocations.at(-1), { method: 'ports.list', args: [] })
+  assert.deepEqual(await api.ports.openInBrowser('token'), { opened: true })
+  assert.deepEqual(invocations.at(-1), { method: 'ports.openInBrowser', args: ['token', true] })
+  await assert.rejects(api.ports.openInBrowser('token'), (error: unknown) => error instanceof Error && 'code' in error && error.code === 'denied')
+  assert.deepEqual(invocations.at(-1), { method: 'ports.openInBrowser', args: ['token', false] })
+  assert.equal(Object.isFrozen(api.ports), true)
+  assert.deepEqual(Object.keys(api.ports).sort(), ['list', 'openInBrowser'])
 })

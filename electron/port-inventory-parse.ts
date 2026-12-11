@@ -34,6 +34,8 @@ export interface PsEntry {
 const MAX_NAME_CODE_POINTS = 64
 const MAX_PORT = 65535
 const WILDCARD_ADDRESSES: ReadonlySet<string> = new Set(['*', '0.0.0.0', '::'])
+const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/
+const IPV4_MAPPED = /^::ffff:\d{1,3}(?:\.\d{1,3}){3}$/
 const MONTH_INDEX: Readonly<Record<string, number>> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
 const PS_LINE = /^\s*(\d+)\s+(\d+)\s+[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})(?:\s+(.+?))?\s*$/
 const WINDOWS_SELF_LINE = /^self\s*(\d*)\s*$/
@@ -69,6 +71,11 @@ export function classifyBind(address: string): LocalPortBind {
   if (WILDCARD_ADDRESSES.has(bare)) return 'all'
   if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bare) || bare === '::1' || /^::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bare)) return 'loopback'
   return 'other'
+}
+
+export function isIpv4Address(address: string): boolean {
+  const bare = address.trim().replace(/^\[(.*)\]$/, '$1').replace(/%.*$/, '').toLowerCase()
+  return bare === '*' || IPV4_LITERAL.test(bare) || IPV4_MAPPED.test(bare)
 }
 
 export function sanitizeProcessName(raw: string): string | null {

@@ -22,6 +22,17 @@ export interface PermissionGroup {
 
 const RISK_ORDER: Record<PermissionRisk, number> = { high: 3, medium: 2, low: 1 }
 const GROUP_ORDER: PermissionGroupId[] = ['network', 'data', 'display']
+// 先查完整單位（例如 localPorts:list），再查種類（例如 network:<host> 的 network）。
+const PERMISSION_UNIT_CLASSES: ReadonlyMap<string, { group: PermissionGroupId; risk: PermissionRisk }> = new Map([
+  ['network', { group: 'network', risk: 'high' }],
+  ['links', { group: 'network', risk: 'high' }],
+  ['secrets', { group: 'data', risk: 'high' }],
+  ['localPorts:list', { group: 'data', risk: 'high' }],
+  ['localPorts:openInBrowser', { group: 'data', risk: 'medium' }],
+  ['storage', { group: 'data', risk: 'medium' }],
+  ['schedule', { group: 'data', risk: 'medium' }],
+  ['agentStatus', { group: 'data', risk: 'medium' }],
+])
 const KNOWN_CONTRIBUTIONS = new Set(['feed', 'reaction', 'panelView', 'commands', 'tray', 'badge', 'eventSource'])
 
 export function parsePermissionUnit(unit: string): PermissionEntry {
@@ -31,9 +42,8 @@ export function parsePermissionUnit(unit: string): PermissionEntry {
   const entry = (group: PermissionGroupId, risk: PermissionRisk, known = true): PermissionEntry => ({
     unit, kind, detail, group, risk, known,
   })
-  if (kind === 'network' || kind === 'links') return entry('network', 'high')
-  if (kind === 'secrets') return entry('data', 'high')
-  if (kind === 'storage' || kind === 'schedule' || kind === 'agentStatus') return entry('data', 'medium')
+  const known = PERMISSION_UNIT_CLASSES.get(unit) ?? PERMISSION_UNIT_CLASSES.get(kind)
+  if (known) return entry(known.group, known.risk)
   if (kind === 'contributes') {
     if (detail === 'panelThemeFonts') return entry('display', 'medium')
     const name = /^(?:skins|panelThemes):[1-9]\d*$/.test(detail) ? detail.slice(0, detail.indexOf(':')) : detail

@@ -58,6 +58,8 @@
   "plugins.hintLinks": "插件面板可請瀏覽器開啟此網域的連結，但不能自行連線。",
   "plugins.hintSecrets": "插件可讀取你在設定中填入的這項密鑰。",
   "plugins.hintStorage": "插件可在本機保存自己的資料，容量有上限。",
+  "plugins.hintLocalPortsList": "插件可看到本機正在監聽的連接埠、程式名稱與是否為你的程式，且不能連網或開啟外部連結。",
+  "plugins.hintLocalPortsOpen": "插件面板可在你點擊後用瀏覽器開啟本機服務的首頁，網址由 Agent Pets 決定。",
   "plugins.hintSchedule": "插件可定時在背景執行工作。",
   "plugins.hintAgentStatus": "插件可得知 Agent 目前是忙碌、閒置或等待中。",
   "plugins.hintFeed": "插件可在寵物旁顯示通知。",

@@ -363,7 +363,8 @@ export class PluginPanelViewController {
     if (typeof method !== 'string' || !PANEL_ENTRY_METHODS.has(method)
       || !Array.isArray(args) || args.length > 32 || !isJsonValue(args)) return errorResult('not_permitted')
     if (method === 'ui.postMessage' && args.length !== 1) return errorResult('invalid_request')
-    if (method === 'links.openExternal' && args.length !== 2) return errorResult('invalid_request')
+    if ((method === 'links.openExternal' || method === 'ports.openInBrowser') && args.length !== 2) return errorResult('invalid_request')
+    if (method === 'ports.list' && args.length !== 0) return errorResult('invalid_request')
     let serialized: string
     try { serialized = JSON.stringify(method === 'ui.postMessage' ? args[0] : args) } catch { return errorResult('invalid_request') }
     if (Buffer.byteLength(serialized, 'utf8') > PLUGIN_PANEL_MESSAGE_MAX_BYTES) return errorResult('too_large')

@@ -185,6 +185,7 @@ const api = Object.freeze({
       return () => statusListeners.delete(callback)
     },
   }),
+  ports: Object.freeze({ list: () => rpc('ports.list', []) }),
   agent: Object.freeze({ emit: (event) => rpc('agent.emit', [event]) }),
   net: Object.freeze({
     fetch: (url, options) => rpc('net.fetch', options === undefined ? [url] : [url, options]),

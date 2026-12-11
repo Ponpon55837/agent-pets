@@ -460,6 +460,8 @@
   "pluginPermissionNetwork": "Connect to {host}",
   "pluginPermissionLinks": "Open {host} in your browser",
   "pluginPermissionStorage": "Store plugin data on this device",
+  "pluginPermissionLocalPortsList": "List the local ports being listened on and the program names",
+  "pluginPermissionLocalPortsOpen": "Open locally running services in your browser (home page only)",
   "pluginPermissionAgentStatus": "Know when Agents are busy, idle, or waiting",
   "pluginPermissionSchedule": "Run on a schedule",
   "pluginPermissionSecret": "Read the secret setting “{name}”",

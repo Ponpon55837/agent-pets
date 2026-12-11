@@ -508,3 +508,91 @@ test('unsupported platforms are unavailable without running anything', async () 
   }
   assert.equal(calls.length, 0)
 })
+
+test('owned entries carry a host-only IPv4 flag derived from their socket addresses', async () => {
+  const mixed = await darwinInventory().list()
+  assert.equal(mixed.entries.find(entry => entry.pid === 200)?.ipv4, true)
+  assert.equal(mixed.entries.find(entry => entry.pid === 100)?.ipv4, true)
+  const v6Only = await darwinInventory({ '/usr/sbin/lsof': { stdout: ['p200', 'cnode', 'f21', 'n[::1]:5173', 'p100', 'cControlCenter', 'f7', 'n[::]:8080'].join('\n') } }).list()
+  assert.equal(v6Only.entries.find(entry => entry.pid === 200)?.ipv4, false)
+  assert.equal(v6Only.entries.find(entry => entry.pid === 100)?.ipv4, false)
+  const mapped = await darwinInventory({ '/usr/sbin/lsof': { stdout: ['p200', 'cnode', 'f21', 'n[::ffff:127.0.0.1]:5173'].join('\n') } }).list()
+  assert.equal(mapped.entries[0]?.ipv4, true)
+  assert.ok(!('ipv4' in (mixed.entries.find(entry => entry.port === 22) ?? {})))
+  const windows = await windowsInventory().list()
+  assert.equal(windows.entries.find(entry => entry.pid === 9000)?.ipv4, true)
+})
+
+function gatedInventory() {
+  let clock = 1_000
+  const lsofCalls: Array<() => void> = []
+  const runner: PortInventoryRunner = async file => {
+    if (file !== '/usr/sbin/lsof') return { stdout: PS_TEXT, exitCode: 0 }
+    await new Promise<void>(resolve => lsofCalls.push(resolve))
+    return { stdout: LSOF_TEXT, exitCode: 0 }
+  }
+  const inventory = createPortInventory({ platform: 'darwin', currentUid: 501, now: () => clock, runner })
+  return { inventory, lsofCalls, tick: (ms: number) => { clock += ms } }
+}
+
+const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+
+test('a fresh list never joins a capture that started before the call', async () => {
+  const { inventory, lsofCalls, tick } = gatedInventory()
+  const early = inventory.list()
+  await settle()
+  assert.equal(lsofCalls.length, 1)
+  tick(10)
+  const fresh = inventory.list({ fresh: true })
+  const alsoFresh = inventory.list({ fresh: true })
+  await settle()
+  assert.equal(lsofCalls.length, 1, 'the earlier capture is still the only one running')
+  lsofCalls[0]!()
+  const first = await early
+  tick(10)
+  await settle()
+  assert.equal(lsofCalls.length, 2, 'the fresh capture starts only after the call')
+  lsofCalls[1]!()
+  const [second, secondAgain] = await Promise.all([fresh, alsoFresh])
+  assert.notEqual(second, first)
+  assert.equal(second, secondAgain, 'fresh callers that arrived before it started share it')
+  assert.ok(second.capturedAt >= first.capturedAt + 10)
+  assert.equal(await inventory.list(), second, 'the fresh result becomes the cache')
+  assert.equal(lsofCalls.length, 2)
+})
+
+test('a fresh list arriving while a fresh capture runs starts another one and bypasses cache and failure', async () => {
+  const { inventory, lsofCalls } = gatedInventory()
+  const first = inventory.list({ fresh: true })
+  await settle()
+  lsofCalls[0]!()
+  const firstSnapshot = await first
+  assert.equal(await inventory.list(), firstSnapshot)
+  const second = inventory.list({ fresh: true })
+  await settle()
+  const third = inventory.list({ fresh: true })
+  await settle()
+  assert.equal(lsofCalls.length, 2)
+  lsofCalls[1]!()
+  const secondSnapshot = await second
+  await settle()
+  assert.equal(lsofCalls.length, 3, 'a call made after the second capture started needs its own capture')
+  lsofCalls[2]!()
+  const thirdSnapshot = await third
+  assert.notEqual(secondSnapshot, firstSnapshot)
+  assert.notEqual(thirdSnapshot, secondSnapshot)
+})
+
+test('a fresh list reports a failed capture and does not reuse a cached failure', async () => {
+  let fail = true
+  const runner: PortInventoryRunner = async file => {
+    if (file === '/usr/sbin/lsof' && fail) throw new Error('boom')
+    return { stdout: file === '/usr/sbin/lsof' ? LSOF_TEXT : PS_TEXT, exitCode: 0 }
+  }
+  const inventory = createPortInventory({ platform: 'darwin', currentUid: 501, now: () => 1_000, runner })
+  await assert.rejects(inventory.list({ fresh: true }), PortInventoryUnavailableError)
+  await assert.rejects(inventory.list(), PortInventoryUnavailableError)
+  fail = false
+  assert.ok((await inventory.list({ fresh: true })).entries.length > 0)
+  assert.ok((await inventory.list()).entries.length > 0)
+})

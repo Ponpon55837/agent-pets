@@ -457,6 +457,8 @@
   "pluginPermissionNetwork": "連線至 {host}",
   "pluginPermissionLinks": "在瀏覽器開啟 {host}",
   "pluginPermissionStorage": "在本機儲存插件資料",
+  "pluginPermissionLocalPortsList": "列出本機正在監聽的連接埠與程式名稱",
+  "pluginPermissionLocalPortsOpen": "在瀏覽器開啟本機正在執行的服務（只開首頁）",
   "pluginPermissionAgentStatus": "得知 Agent 忙碌、閒置或等待的狀態",
   "pluginPermissionSchedule": "依排程執行",
   "pluginPermissionSecret": "讀取密鑰設定「{name}」",

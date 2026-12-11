@@ -35,6 +35,11 @@ const KIND_COPY = {
   secrets: { label: 'pluginPermissionSecret', hint: 'plugins.hintSecrets', params: name => ({ name }) },
 } as const satisfies Record<string, PermissionCopy>
 
+const LOCAL_PORTS_COPY = {
+  list: { label: 'pluginPermissionLocalPortsList', hint: 'plugins.hintLocalPortsList' },
+  openInBrowser: { label: 'pluginPermissionLocalPortsOpen', hint: 'plugins.hintLocalPortsOpen' },
+} as const satisfies Record<string, PermissionCopy>
+
 const NETWORK_USER_GRANTED_COPY: PermissionCopy = { label: 'plugins.permNetworkUserGranted', hint: 'plugins.hintNetworkUserGranted' }
 
 const CONTRIBUTION_COPY = {
@@ -58,6 +63,8 @@ const UNKNOWN_COPY: PermissionCopy = { label: 'plugins.permUnknown', hint: 'plug
 function resolveCopy(unit: string): { copy: PermissionCopy; params: TranslationParams | undefined } {
   const { kind, detail } = parsePermissionUnit(unit)
   if (kind === 'network' && detail === 'userGranted') return { copy: NETWORK_USER_GRANTED_COPY, params: undefined }
+  const localPorts = kind === 'localPorts' ? lookupOwn(LOCAL_PORTS_COPY, detail) : undefined
+  if (localPorts) return { copy: localPorts, params: undefined }
   const exact: PermissionCopy | undefined = lookupOwn(KIND_COPY, kind) ?? lookupOwn(CONTRIBUTION_COPY, detail)
   if (exact) return { copy: exact, params: exact.params?.(detail, unit) }
   const counted = COUNTED_CONTRIBUTION_COPY.find(([prefix]) => detail.startsWith(prefix))

@@ -10,6 +10,7 @@ import {
 } from '../src/types/local-ports.ts'
 import {
   classifyBind,
+  isIpv4Address,
   parseLsof,
   parsePsProcesses,
   parseProcNetTcp,
@@ -22,7 +23,7 @@ import {
 const TOOL_TIMEOUT_MS = 10_000
 const MAX_BUFFER_BYTES = 8 * 1024 * 1024
 const MAX_ENTRIES = 512
-const CACHE_TTL_MS = 5000
+export const PORT_INVENTORY_CACHE_TTL_MS = 5000
 const DEFAULT_WINDOWS_ROOT = 'C:\\Windows'
 const WINDOWS_ROOT_PATTERN = /^[A-Za-z]:\\[^"<>|?*\r\n]+$/
 const POSIX_ENV: NodeJS.ProcessEnv = { LC_ALL: 'C', LANG: 'C', PATH: '/usr/sbin:/usr/bin:/sbin:/bin' }
@@ -272,6 +273,7 @@ interface Group {
   name: string | null
   startedAt: number | null
   owned: boolean
+  ipv4: boolean
 }
 
 function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEntry[]; truncated: boolean } {
@@ -285,6 +287,7 @@ function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEn
     const existing = groups.get(key)
     if (existing) {
       if (BIND_RANK[bind] > BIND_RANK[existing.bind]) existing.bind = bind
+      if (isIpv4Address(socket.address)) existing.ipv4 = true
       continue
     }
     const rawName = owned ? info?.name ?? socket.name : null
@@ -295,6 +298,7 @@ function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEn
       name: rawName === null ? null : sanitizeProcessName(rawName),
       startedAt: owned ? info?.startedAt ?? null : null,
       owned,
+      ipv4: isIpv4Address(socket.address),
     })
   }
   const sorted = Array.from(groups.values()).sort((a, b) => a.port - b.port || (a.pid ?? Infinity) - (b.pid ?? Infinity))
@@ -309,12 +313,22 @@ function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEn
       via: known.via,
       startedAt: group.startedAt,
       knownService: known.knownService,
+      ...(group.owned ? { ipv4: group.ipv4 } : {}),
     }
   })
   return { entries, truncated: sorted.length > MAX_ENTRIES }
 }
 
-export function createPortInventory(deps: PortInventoryDependencies = {}): { list(): Promise<PortInventorySnapshot> } {
+export interface PortInventoryListOptions {
+  /** 為 true 時一定在呼叫之後才開始新的查詢，不回傳也不加入較早開始的查詢。 */
+  fresh?: boolean
+}
+
+export interface PortInventory {
+  list(options?: PortInventoryListOptions): Promise<PortInventorySnapshot>
+}
+
+export function createPortInventory(deps: PortInventoryDependencies = {}): PortInventory {
   const platform = deps.platform ?? process.platform
   const now = deps.now ?? Date.now
   const context: CaptureContext = {
@@ -327,6 +341,7 @@ export function createPortInventory(deps: PortInventoryDependencies = {}): { lis
   let cached: PortInventorySnapshot | null = null
   let failure: { error: PortInventoryUnavailableError; at: number } | null = null
   let inFlight: Promise<PortInventorySnapshot> | null = null
+  let queuedFresh: Promise<PortInventorySnapshot> | null = null
 
   async function capture(): Promise<PortInventorySnapshot> {
     const t0 = now()
@@ -337,27 +352,43 @@ export function createPortInventory(deps: PortInventoryDependencies = {}): { lis
     return { entries, truncated, capturedAt: now(), platformSupport: PLATFORM_SUPPORT[key] }
   }
 
+  function start(): Promise<PortInventorySnapshot> {
+    const running = capture()
+      .then(snapshot => {
+        cached = snapshot
+        failure = null
+        return snapshot
+      })
+      .catch((error: unknown) => {
+        failure = { error: error instanceof PortInventoryUnavailableError ? error : unavailable(), at: now() }
+        throw failure.error
+      })
+      .finally(() => {
+        if (inFlight === running) inFlight = null
+      })
+    inFlight = running
+    return running
+  }
+
+  function startFresh(): Promise<PortInventorySnapshot> {
+    if (queuedFresh) return queuedFresh
+    const previous = inFlight
+    const queued: Promise<PortInventorySnapshot> = (previous ? previous.then(() => undefined, () => undefined) : Promise.resolve()).then(() => {
+      queuedFresh = null
+      return start()
+    })
+    queuedFresh = queued
+    return queued
+  }
+
   return {
-    list(): Promise<PortInventorySnapshot> {
+    list(options: PortInventoryListOptions = {}): Promise<PortInventorySnapshot> {
+      if (options.fresh === true) return startFresh()
       const age = cached ? now() - cached.capturedAt : -1
-      if (cached && age >= 0 && age < CACHE_TTL_MS) return Promise.resolve(cached)
+      if (cached && age >= 0 && age < PORT_INVENTORY_CACHE_TTL_MS) return Promise.resolve(cached)
       const failureAge = failure ? now() - failure.at : -1
-      if (failure && failureAge >= 0 && failureAge < CACHE_TTL_MS) return Promise.reject(failure.error)
-      if (inFlight) return inFlight
-      inFlight = capture()
-        .then(snapshot => {
-          cached = snapshot
-          failure = null
-          return snapshot
-        })
-        .catch((error: unknown) => {
-          failure = { error: error instanceof PortInventoryUnavailableError ? error : unavailable(), at: now() }
-          throw failure.error
-        })
-        .finally(() => {
-          inFlight = null
-        })
-      return inFlight
+      if (failure && failureAge >= 0 && failureAge < PORT_INVENTORY_CACHE_TTL_MS) return Promise.reject(failure.error)
+      return inFlight ?? queuedFresh ?? start()
     },
   }
 }

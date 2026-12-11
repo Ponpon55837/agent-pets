@@ -180,6 +180,11 @@ export interface PluginEventSourceStatusView {
   updatedAt: number
 }
 
+export interface PluginLocalPortsPermission {
+  list: true
+  openInBrowser?: boolean
+}
+
 export interface PluginManifest {
   id: string
   name: PluginLocalizedText
@@ -202,6 +207,7 @@ export interface PluginManifest {
     }
     storage?: boolean
     agentStatus?: boolean
+    localPorts?: PluginLocalPortsPermission
   }
   contributes: PluginContributions
 }
@@ -284,6 +290,7 @@ export const PLUGIN_ERROR_CODES = Object.freeze([
   'not_permitted', 'rate_limited', 'invalid_request', 'too_large', 'timeout', 'host_not_allowed', 'disabled',
   'queue_full', 'duplicate', 'not_found', 'too_many_enabled', 'host_unavailable', 'too_many_redirects',
   'secret_unavailable', 'secret_not_found', 'settings_invalid', 'schedule_invalid', 'agent_status_unavailable', 'denied',
+  'port_inventory_unavailable', 'entry_stale', 'not_openable',
 ] as const)
 
 export type PluginErrorCode = typeof PLUGIN_ERROR_CODES[number]

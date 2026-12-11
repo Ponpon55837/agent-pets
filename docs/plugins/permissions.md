@@ -10,6 +10,8 @@ Declare only the capabilities you need. The install confirmation lists requested
 | `schedule` | `Run on a schedule` |
 | `storage: true` | `Store plugin data on this device` |
 | `agentStatus: true` | `Know when Agents are busy, idle, or waiting` |
+| `localPorts.list: true` | `List the local ports being listened on and the program names` (high) |
+| `localPorts.openInBrowser: true` | `Open locally running services in your browser (home page only)` (medium) |
 | `contributes.feed: true` | `Show notifications in the pet status bubble` |
 | `contributes.reaction: true` | `Request a pet reaction` |
 | `contributes.commands` | `Provide command buttons in the plugin panel` |
@@ -24,10 +26,12 @@ Declare only the capabilities you need. The install confirmation lists requested
 
 `links.hosts` is a separate exact-host allowlist for `links.openExternal()` in a contributed panel page. It does not grant network access. The host opens only after a current trusted click or Enter/Space activation, must use HTTPS without credentials or a custom port, and is limited to five attempts per plugin per minute. Wildcards are not accepted.
 
+`localPorts` lets the plugin list local TCP listening ports (port, bind scope, program name, whether it is yours, start time) through `api.ports.list()`; `list` must be `true`, and `terminate` is not available. A manifest that declares `localPorts` is rejected with `invalid_permissions` if it also declares `network` (in any form, including `userGranted`) or `links`, so the data cannot leave the device through a host-mediated channel. `openInBrowser` lets a panel page open `http://127.0.0.1:<port>/` (or `http://[::1]:<port>/`) of one of the user's own services after a trusted click; the address is built by the host from an opaque id, never by the plugin, and Agent Pets' own ports and system services are refused. The storage directory of a plugin that declares `localPorts` is separate from the directory of a version that does not, so an update that drops `localPorts` and adds `network` cannot read data stored earlier. See the [local ports threat model](../security/plugin-local-ports-threat-model.md).
+
 `theme.get()`, `theme.onDidChange()` and the `--ap-*` tokens on panel pages need no permission and add nothing to the install sheet; they expose only the display values the user already sees (see [Panel themes](panel-themes.md#reading-the-theme-in-your-plugin---ap--host-api-theme)).
 
 ## What the install sheet shows
 
-Before installing, updating, downgrading or reinstalling, the sheet shows the source (catalog, local file or developer folder), the version change, the author signature state, and every permission as a plain-language sentence **grouped by risk**: network and links and secrets are high, storage, schedule and Agent status are medium, display contributions are low. For an update the new permissions are listed apart from the existing ones. Unknown permission units are always shown as high risk.
+Before installing, updating, downgrading or reinstalling, the sheet shows the source (catalog, local file or developer folder), the version change, the author signature state, and every permission as a plain-language sentence **grouped by risk**: network and links and secrets and local port listing are high, storage, schedule and Agent status are medium, display contributions are low. For an update the new permissions are listed apart from the existing ones. Unknown permission units are always shown as high risk.
 
 An update that adds any permission or contribution requires renewed consent. Declining leaves the installed version in place. High-risk changes also require ticking **I understand these changes**, with focus starting on Cancel: a changed signing key, a dropped signature, or new network, link or secret permissions. The first time a secret is saved, the app shows a one-time notice that secrets are encrypted with the system secure store (macOS may ask about Keychain access). `contributes.settings` allows the plugin to read non-secret values entered by the user in the panel. A `format: "secret"` field is read only with `api.secrets.get` and is omitted from the ordinary settings API.

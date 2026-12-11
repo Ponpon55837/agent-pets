@@ -6,7 +6,7 @@ import { isRecord } from './value-guards.ts'
 export const PLUGIN_PANEL_API_METHODS = Object.freeze([
   'feed.notify', 'pet.status', 'storage.get', 'storage.set', 'storage.remove',
   'settings.get', 'log.info', 'log.warn', 'log.error', 'net.fetch', 'ui.postMessage',
-  'links.openExternal', 'theme.get',
+  'links.openExternal', 'theme.get', 'ports.list', 'ports.openInBrowser',
 ] as const)
 export type PluginPanelApiMethod = typeof PLUGIN_PANEL_API_METHODS[number]
 
@@ -36,6 +36,10 @@ export interface PluginPanelPublicApi {
   }
   net: { fetch: (url: string, options?: unknown) => Promise<unknown> }
   links: { openExternal: (url: string) => Promise<{ opened: true }> }
+  ports: {
+    list: () => Promise<unknown>
+    openInBrowser: (id: string) => Promise<{ opened: true }>
+  }
   ui: {
     postMessage: (data: unknown) => Promise<{ delivered: boolean }>
     onMessage: (callback: (data: unknown) => void) => () => void
@@ -87,6 +91,13 @@ export function createPluginPanelPublicApi(transport: PluginPanelApiTransport): 
     links: Object.freeze({
       openExternal: async (url: string) => await invoke('links.openExternal', [
         url,
+        transport.consumeUserActivation?.() === true,
+      ]) as { opened: true },
+    }),
+    ports: Object.freeze({
+      list: () => invoke('ports.list', []),
+      openInBrowser: async (id: string) => await invoke('ports.openInBrowser', [
+        id,
         transport.consumeUserActivation?.() === true,
       ]) as { opened: true },
     }),
