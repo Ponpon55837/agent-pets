@@ -66,7 +66,7 @@ test('manifest is valid, keeps the id apart from the upstream example and declar
   const parsed = parsePluginManifest(manifest)
   assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error)
   assert.equal(manifest.id, 'local-port-manager')
-  assert.equal(manifest.version, '0.3.0')
+  assert.equal(manifest.version, '0.3.1')
   assert.deepEqual(Object.keys(manifest.permissions).sort(), ['localPorts', 'schedule', 'storage'])
   assert.equal(manifest.permissions.storage, true)
   assert.deepEqual(manifest.permissions.localPorts, { list: true, openInBrowser: true, terminate: true })
@@ -862,4 +862,137 @@ test('the panel reads the language setting at load and falls back to the system 
   assert.match(panel, /resolveLocale\(sanitizeSettings\(await api\.settings\.get\(\)\)\.settings\.language, navigator\.language\)/)
   assert.match(panel, /return pickLocale\(navigator\.language\)/)
   assert.match(panel, /Number\.isSafeInteger\(until\)/)
+})
+
+const { packPlugin } = await import('../port-manager/scripts/pack-plugin.mts')
+const { verifyPluginSignature } = await import('../electron/plugin-signature.ts')
+const { PluginBroker } = await import('../electron/plugin-broker.ts')
+const { PluginFeedController } = await import('../electron/plugin-feed.ts')
+const { generateKeyPairSync, createHash } = await import('node:crypto')
+const { spawnSync } = await import('node:child_process')
+const { unzipSync } = await import('fflate')
+const os = await import('node:os')
+
+function withTemp(run: (directory: string) => void) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lpm-test-'))
+  try { run(directory) } finally { fs.rmSync(directory, { recursive: true, force: true }) }
+}
+function writeKey(directory: string) {
+  const keyPath = path.join(directory, 'key.pem')
+  fs.writeFileSync(keyPath, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
+  return keyPath
+}
+function sourceCopy(directory: string) {
+  const source = path.join(directory, 'plugin')
+  fs.cpSync(pluginRoot, source, { recursive: true })
+  return source
+}
+
+test('pack: the archive is signed, accepted by the install planner and holds exactly the plugin files', () => {
+  withTemp(directory => {
+    const keyPath = writeKey(directory)
+    const result = packPlugin({ sourceDirectory: sourceCopy(directory), keyPath, outDirectory: path.join(directory, 'out') })
+    const files = new Map(Object.entries(unzipSync(fs.readFileSync(result.outputPath))))
+    assert.deepEqual([...files.keys()].sort(), ['dist/core.js', 'dist/main.js', 'plugin.json', 'signature.json', 'ui/index.html', 'ui/panel.css', 'ui/panel.js'])
+    assert.equal(verifyPluginSignature(files).status, 'valid')
+    assert.equal(result.version, readManifest().version)
+    assert.match(path.basename(result.outputPath), /^local-port-manager-\d+\.\d+\.\d+\.agentpet-plugin$/)
+    const key = fs.readFileSync(keyPath, 'utf8')
+    for (const bytes of files.values()) assert.equal(Buffer.from(bytes).includes(key.split('\n')[1]!), false, 'private key material in the archive')
+  })
+})
+
+test('pack: the same content gives the same SHA-256 in any time zone', () => {
+  withTemp(directory => {
+    const keyPath = writeKey(directory)
+    const source = sourceCopy(directory)
+    const hashes = ['UTC', 'Asia/Taipei', 'America/Los_Angeles'].map(zone => {
+      const out = path.join(directory, zone.replace('/', '-'))
+      const run = spawnSync(process.execPath, ['--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--input-type=module', '-e',
+        `import { packPlugin } from ${JSON.stringify(path.resolve('port-manager/scripts/pack-plugin.mts'))}; packPlugin({ sourceDirectory: ${JSON.stringify(source)}, keyPath: ${JSON.stringify(keyPath)}, outDirectory: ${JSON.stringify(out)} })`],
+      { env: { ...process.env, TZ: zone }, encoding: 'utf8' })
+      assert.equal(run.status, 0, run.stderr)
+      const archive = fs.readdirSync(out).find(name => name.endsWith('.agentpet-plugin'))!
+      return createHash('sha256').update(fs.readFileSync(path.join(out, archive))).digest('hex')
+    })
+    assert.equal(new Set(hashes).size, 1, JSON.stringify(hashes))
+  })
+})
+
+test('pack: refuses a missing key, symlinks, a stale signature, a wrong id, and skips dot files', () => {
+  withTemp(directory => {
+    const keyPath = writeKey(directory)
+    const out = path.join(directory, 'out')
+    assert.throws(() => packPlugin({ sourceDirectory: sourceCopy(directory), keyPath: path.join(directory, 'missing.pem'), outDirectory: out }), /Signing key not found/)
+
+    const linked = sourceCopy(path.join(directory, 'a'))
+    fs.symlinkSync(path.join(linked, 'plugin.json'), path.join(linked, 'ui', 'link.js'))
+    assert.throws(() => packPlugin({ sourceDirectory: linked, keyPath, outDirectory: out }), /symlink/)
+
+    const signed = sourceCopy(path.join(directory, 'b'))
+    fs.writeFileSync(path.join(signed, 'signature.json'), '{}')
+    assert.throws(() => packPlugin({ sourceDirectory: signed, keyPath, outDirectory: out }), /signature\.json/)
+
+    const renamed = sourceCopy(path.join(directory, 'c'))
+    fs.writeFileSync(path.join(renamed, 'plugin.json'), JSON.stringify({ ...readManifest(), id: 'someone-else' }))
+    assert.throws(() => packPlugin({ sourceDirectory: renamed, keyPath, outDirectory: out }), /must declare id local-port-manager/)
+
+    const dotted = sourceCopy(path.join(directory, 'd'))
+    fs.writeFileSync(path.join(dotted, '.DS_Store'), 'x')
+    fs.writeFileSync(path.join(dotted, 'ui', '.hidden.js'), 'x')
+    const result = packPlugin({ sourceDirectory: dotted, keyPath, outDirectory: out })
+    assert.equal(result.files.some(name => name.split('/').some(part => part.startsWith('.'))), false)
+  })
+})
+
+test('prefs saved through the host broker survive a restart and stay in the localPorts directory', () => {
+  withTemp(userData => {
+    const parsed = parsePluginManifest(readManifest())
+    assert.ok(parsed.ok)
+    const manifest = parsed.manifest
+    fs.mkdirSync(path.join(userData, 'plugins', manifest.id), { recursive: true })
+    const NAME = manifest.name
+    const createBroker = () => new PluginBroker({
+      userDataDirectory: userData,
+      getContext: () => ({ manifest, enabled: true, pluginsEnabled: true, dndEnabled: false, storageBytesPerPlugin: 1024 * 1024 }),
+      feed: new PluginFeedController({
+        emit: () => {}, isPetVisible: () => true, getGlobalState: () => ({ pluginsEnabled: true, dndEnabled: false, rateLimitPer10Min: 60 }),
+        getPluginState: () => ({ enabled: true, muted: false, rateLimitPer10Min: 5, name: NAME }), isLinkHostAllowed: () => false,
+      }),
+      onReaction: () => ({ ok: true }),
+    })
+    const prefs = serializePrefs(prefsWith({ pins: [{ kind: 'port', port: 3000 }], ignores: [{ kind: 'process', name: 'rapportd' }] })).value
+    const first = createBroker()
+    assert.deepEqual(first.handle(manifest.id, { id: '1', method: 'storage.set', args: ['prefs', prefs] }), { id: '1', ok: true, value: { stored: true } })
+    first.destroy()
+    assert.equal(fs.existsSync(path.join(userData, 'plugins', manifest.id, 'data-local-ports', 'storage.json')), true)
+    assert.equal(fs.existsSync(path.join(userData, 'plugins', manifest.id, 'data', 'storage.json')), false)
+
+    const second = createBroker()
+    const read = second.handle(manifest.id, { id: '2', method: 'storage.get', args: ['prefs'] }) as { ok: true; value: { found: boolean; value: unknown } }
+    assert.equal(read.value.found, true)
+    assert.deepEqual(sanitizePrefs(read.value.value), { prefs: sanitizePrefs(prefs).prefs, dropped: 0, readOnly: false })
+    second.destroy()
+  })
+})
+
+test('both READMEs mention every setting, command and permission, and list the known limits', () => {
+  const readme = fs.readFileSync(path.resolve('port-manager/README.md'), 'utf8')
+  const [zh, en] = readme.split(/^## English$/m)
+  assert.ok(zh && en, 'README needs a Traditional Chinese part followed by "## English"')
+  const manifest = readManifest()
+  for (const key of Object.keys(manifest.contributes.settings.properties)) {
+    assert.ok(zh.includes(`\`${key}\``), `zh ${key}`)
+    assert.ok(en.includes(`\`${key}\``), `en ${key}`)
+  }
+  for (const command of manifest.contributes.commands) {
+    assert.ok(zh.includes(command.title['zh-TW']), `zh ${command.id}`)
+    assert.ok(en.includes(command.title['en-US']), `en ${command.id}`)
+  }
+  for (const permission of ['localPorts', 'schedule', 'storage']) {
+    assert.ok(zh.includes(`\`${permission}\``) && en.includes(`\`${permission}\``), permission)
+  }
+  for (const [part, words] of [[zh, ['rapportd', 'macOS', '暫停', '系統語系']], [en, ['rapportd', 'macOS', 'pause', 'system language']]] as const) {
+    for (const word of words) assert.ok(part.includes(word), word)
+  }
 })

@@ -300,7 +300,13 @@ async function loadPrefs() {
 }
 
 function updateAgo() {
-  updated.textContent = lastSnapshotAt === null ? text.neverUpdated : `${text.updatedAgo} ${formatAgo(lastSnapshotAt, Date.now(), locale)}`
+  if (lastSnapshotAt === null) {
+    updated.textContent = text.neverUpdated
+    return
+  }
+  const time = element('time', '', formatAgo(lastSnapshotAt, Date.now(), locale))
+  time.dateTime = new Date(lastSnapshotAt).toISOString()
+  updated.replaceChildren(`${text.updatedAgo} `, time)
 }
 
 function onSnapshot(next) {
