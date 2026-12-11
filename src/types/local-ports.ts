@@ -15,6 +15,8 @@ export interface PortInventoryEntry {
   knownService: string | null
   /** 只給宿主：該 pid 在此 port 有 IPv4 socket；只在 pid 已綁定的項目設定，不會交給插件。 */
   ipv4?: boolean
+  /** 只給宿主（結束確認框）：已淨化的完整執行檔路徑；不會交給插件。 */
+  executablePath?: string | null
 }
 
 export interface PortInventorySnapshot {

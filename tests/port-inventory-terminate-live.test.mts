@@ -140,3 +140,24 @@ test('terminate on a token whose process already exited is gone and signals noth
   await server.exited
   assert.deepEqual(await controller.terminate(PLUGIN, id, true), { ok: true, value: { result: 'gone' } })
 })
+
+test('process control signals only the process whose start time matches, and the start time is stable between reads', { skip: !SUPPORTED.has(process.platform), timeout: 90_000 }, async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-terminate-live-'))
+  const server = await start(SIMPLE_SERVER, directory)
+  t.after(() => {
+    killQuietly(server.child.pid)
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  const pid = server.child.pid!
+  const read = async () => (await createPortInventory().list({ fresh: true })).entries.find(item => item.pid === pid && item.port === server.port)
+  const first = await read()
+  assert.ok(first && first.startedAt !== null, 'the spawned server has a start time')
+  assert.equal((await read())?.startedAt, first.startedAt)
+  if (process.platform === 'linux') assert.equal(first.startedAt % 10, 0, 'Linux start times come from /proc ticks, not whole seconds')
+  const control = createProcessControl()
+  assert.equal(await control.signal(pid, first.startedAt + 1000, true), 'gone')
+  assert.equal(control.isAlive(pid), true)
+  assert.equal(await control.signal(pid, first.startedAt, true), 'sent')
+  await server.exited
+  assert.equal(control.isAlive(pid), false)
+})

@@ -145,6 +145,7 @@ export function createPluginRuntime(deps: PluginRuntimeDeps): PluginRuntime {
       title: t('pluginPortsTerminateTitle'),
       message: t(force ? 'pluginPortsForceMessage' : 'pluginPortsTerminateMessage', {
         name, port: request.port, process: request.processName, pid: request.pid,
+        path: request.executablePath ?? t('pluginPortsPathUnknown'),
       }),
       buttons: [t('cancel'), t(force ? 'pluginPortsForceConfirm' : 'pluginPortsTerminateConfirm')],
       defaultId: 0,
@@ -462,23 +463,19 @@ export function createPluginRuntime(deps: PluginRuntimeDeps): PluginRuntime {
       messageGuard: mainState.pluginUiMessageGuard,
       onApiRequest: (pluginId, request) => {
         if (request.method === 'ui.postMessage') {
-          if (request.args.length !== 1) return { ok: false, error: 'invalid_request' }
           const response = mainState.pluginHostWindow?.postUiMessageToWorker(pluginId, request.args[0])
             ?? { ok: false as const, error: 'disabled' }
           return { id: request.id, ...response }
         }
         if (request.method === 'links.openExternal') {
-          if (request.args.length !== 2) return { ok: false, error: 'invalid_request' }
           return mainState.pluginExternalLinkController?.open(pluginId, request.args[0], request.args[1])
             ?? { ok: false, error: 'disabled' }
         }
         if (request.method === 'ports.openInBrowser') {
-          if (request.args.length !== 2) return { ok: false, error: 'invalid_request' }
           return mainState.pluginLocalPortsController?.openInBrowser(pluginId, request.args[0], request.args[1])
             ?? { ok: false, error: 'disabled' }
         }
         if (request.method === 'ports.terminate') {
-          if (request.args.length !== 2) return { ok: false, error: 'invalid_request' }
           return mainState.pluginLocalPortsController?.terminate(pluginId, request.args[0], request.args[1])
             ?? { ok: false, error: 'disabled' }
         }

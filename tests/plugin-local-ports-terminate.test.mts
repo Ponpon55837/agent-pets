@@ -42,13 +42,14 @@ function setup(options: Options = {}) {
   let onFresh: (() => void) | null = null
   let onConfirm: (() => void) | null = null
   const processControl: ProcessControl = {
-    signal: async (pid, force) => {
+    signal: async (pid, _startedAt, force) => {
       events.push(force ? 'signal-force' : 'signal-graceful')
       signals.push({ pid, force })
       if (!(force ? aliveAfterSignals.force : aliveAfterSignals.graceful)) {
         alive = false
         entries = entries.filter(item => item.pid !== pid)
       }
+      return 'sent'
     },
     isAlive: () => alive,
   }
@@ -109,7 +110,7 @@ test('a confirmed terminate signals once, waits, re-captures and reports termina
   const id = await idOf(harness, 5173)
   assert.deepEqual(await terminate(harness, id), { ok: true, value: { result: 'terminated' } })
   assert.deepEqual(harness.signals, [{ pid: 4242, force: false }])
-  assert.deepEqual(harness.requests, [{ stage: 'graceful', pluginId: 'plugin-a', port: 5173, processName: 'node', pid: 4242 }])
+  assert.deepEqual(harness.requests, [{ stage: 'graceful', pluginId: 'plugin-a', port: 5173, processName: 'node', pid: 4242, executablePath: null }])
   assert.deepEqual(harness.audits, [{ pluginId: 'plugin-a', port: 5173, processName: 'node', result: 'terminated' }])
 })
 
@@ -300,7 +301,7 @@ test('a pending dialog blocks a concurrent call from the same plugin', async () 
     getContext: () => ({ enabled: true, pluginsEnabled: true, list: true, openInBrowser: false, terminate: true }),
     inventory: { list: async () => ({ entries: [entry({})], truncated: false, capturedAt: START, platformSupport: 'stable' }) },
     ownPids: () => [], ownPorts: () => [], openExternal: async () => {},
-    terminate: { processControl: { signal: async () => {}, isAlive: () => false }, confirm: () => gate, sleep: async () => {} },
+    terminate: { processControl: { signal: async () => 'sent', isAlive: () => false }, confirm: () => gate, sleep: async () => {} },
     signer: createLocalPortTokenSigner(Buffer.alloc(32, 2)),
     now: () => START + 1,
   })
@@ -326,7 +327,7 @@ test('a graceful signal that does not end the process leads to a second force di
   assert.deepEqual(harness.signals, [{ pid: 4242, force: false }, { pid: 4242, force: true }])
   assert.deepEqual(harness.events, [
     'capture-cached', 'confirm-graceful', 'capture-fresh', 'signal-graceful',
-    'confirm-force', 'capture-fresh', 'signal-force', 'capture-fresh',
+    'capture-fresh', 'confirm-force', 'capture-fresh', 'signal-force', 'capture-fresh',
   ])
 })
 
@@ -349,9 +350,53 @@ test('the force stage revalidates again and a changed process is entry_stale', a
   harness.aliveAfterSignals.graceful = true
   const id = await idOf(harness, 5173)
   let captures = 0
-  harness.setOnFresh(() => { captures += 1; if (captures === 2) harness.setEntries([entry({ startedAt: START + 1 })]) })
+  harness.setOnFresh(() => { captures += 1; if (captures === 3) harness.setEntries([entry({ startedAt: START + 1 })]) })
   assert.deepEqual(await terminate(harness, id), { ok: false, error: 'entry_stale' })
   assert.deepEqual(harness.signals, [{ pid: 4242, force: false }])
+})
+
+test('the force dialog is never shown for an entry that is gone: the exact (pid, port, startedAt) is re-checked first', async () => {
+  const harness = setup()
+  harness.aliveAfterSignals.graceful = true
+  const id = await idOf(harness, 5173)
+  let captures = 0
+  harness.setOnFresh(() => { captures += 1; if (captures === 2) harness.setEntries([]) })
+  assert.deepEqual(await terminate(harness, id), { ok: true, value: { result: 'terminated' } })
+  assert.deepEqual(harness.requests.map(item => item.stage), ['graceful'])
+  assert.deepEqual(harness.signals, [{ pid: 4242, force: false }])
+
+  const reused = setup()
+  reused.aliveAfterSignals.graceful = true
+  const reusedId = await idOf(reused, 5173)
+  let reusedCaptures = 0
+  reused.setOnFresh(() => { reusedCaptures += 1; if (reusedCaptures === 2) reused.setEntries([entry({ startedAt: START + 5 })]) })
+  assert.deepEqual(await terminate(reused, reusedId), { ok: true, value: { result: 'still_listening' } })
+  assert.deepEqual(reused.requests.map(item => item.stage), ['graceful'])
+})
+
+test('a failed final capture does not undo an observed exit: terminated when the process is gone, still_listening when it is not', async () => {
+  const harness = setup()
+  const id = await idOf(harness, 5173)
+  let captures = 0
+  harness.setOnFresh(() => { captures += 1; if (captures === 2) harness.setFail(true) })
+  assert.deepEqual(await terminate(harness, id), { ok: true, value: { result: 'terminated' } })
+
+  const survivor = setup()
+  survivor.aliveAfterSignals.graceful = true
+  survivor.aliveAfterSignals.force = true
+  const survivorId = await idOf(survivor, 5173)
+  let survivorCaptures = 0
+  survivor.setOnFresh(() => { survivorCaptures += 1; if (survivorCaptures === 4) survivor.setFail(true) })
+  assert.deepEqual(await terminate(survivor, survivorId), { ok: true, value: { result: 'still_listening' } })
+})
+
+test('the confirmation dialog request carries the host-known executable path and never the plugin', async () => {
+  const harness = setup({ entries: [entry({ executablePath: '/usr/local/bin/node' })] })
+  const id = await idOf(harness, 5173)
+  await terminate(harness, id)
+  assert.equal(harness.requests[0]?.executablePath, '/usr/local/bin/node')
+  const listed = await harness.controller.list('plugin-a')
+  assert.ok(listed.ok && listed.value.entries.every(item => !('executablePath' in item) && !JSON.stringify(item).includes('/usr/local/bin')))
 })
 
 test('a process that survives both signals is still_listening after at most 30 polls per stage', async () => {
@@ -397,7 +442,7 @@ test('a dialog that throws is host_unavailable and does not count as a cancel', 
     getContext: () => ({ enabled: true, pluginsEnabled: true, list: true, openInBrowser: false, terminate: true }),
     inventory: { list: async () => ({ entries: [entry({})], truncated: false, capturedAt: START, platformSupport: 'stable' }) },
     ownPids: () => [], ownPorts: () => [], openExternal: async () => {},
-    terminate: { processControl: { signal: async () => {}, isAlive: () => false }, confirm: async () => { throw new Error('no window') } },
+    terminate: { processControl: { signal: async () => 'sent' as const, isAlive: () => false }, confirm: async () => { throw new Error('no window') } },
     now: () => START + 1,
   })
   const listed = await controller.list('plugin-a')
@@ -416,31 +461,41 @@ test('audit records carry only plugin id, port, name and result and never throw 
   assert.deepEqual(harness.audits[1], { pluginId: 'plugin-a', port: null, processName: null, result: 'invalid_request' })
 })
 
-test('process control: Windows uses the fixed taskkill path with exact args, POSIX uses signals, and a failed graceful exit is not an error', async () => {
-  const runs: Array<{ file: string; args: readonly string[] }> = []
-  const windows = createProcessControl({ platform: 'win32', systemRoot: 'C:\\Windows', runTaskkill: async (file, args) => { runs.push({ file, args }) } })
-  await windows.signal(4242, false)
-  await windows.signal(4242, true)
-  assert.deepEqual(runs, [
-    { file: 'C:\\Windows\\System32\\taskkill.exe', args: ['/PID', '4242'] },
-    { file: 'C:\\Windows\\System32\\taskkill.exe', args: ['/PID', '4242', '/F'] },
+test('process control (Windows): one fixed PowerShell command, pid and start time only through the environment, a mismatch is gone', async () => {
+  const runs: Array<{ file: string; args: readonly string[]; env: NodeJS.ProcessEnv }> = []
+  let exitCode = 0
+  const windows = createProcessControl({ platform: 'win32', systemRoot: 'C:\\Windows', runPowerShell: async (file, args, env) => { runs.push({ file, args, env }); return exitCode } })
+  assert.equal(await windows.signal(4242, 1_700_000_000_123, false), 'sent')
+  assert.equal(await windows.signal(4242, 1_700_000_000_123, true), 'sent')
+  exitCode = 3
+  assert.equal(await windows.signal(4242, 1_700_000_000_123, true), 'gone')
+  assert.equal(runs[0]!.file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+  assert.deepEqual(runs.map(run => run.args), [runs[0]!.args, runs[0]!.args, runs[0]!.args])
+  assert.deepEqual(runs[0]!.args.slice(0, 4), ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command'])
+  assert.ok(!/4242|1700000000123/.test(runs[0]!.args.join(' ')))
+  assert.deepEqual(runs.map(run => [run.env.AGENT_PETS_SIGNAL_PID, run.env.AGENT_PETS_SIGNAL_STARTED, run.env.AGENT_PETS_SIGNAL_FORCE]), [
+    ['4242', '1700000000123', '0'], ['4242', '1700000000123', '1'], ['4242', '1700000000123', '1'],
   ])
-  const hostileRuns: Array<{ file: string; args: readonly string[] }> = []
-  const hostile = createProcessControl({ platform: 'win32', systemRoot: 'C:\\x" & calc & "', runTaskkill: async (file, args) => { hostileRuns.push({ file, args }) } })
-  await hostile.signal(7, false)
-  assert.equal(hostileRuns.at(-1)?.file, 'C:\\Windows\\System32\\taskkill.exe')
+  const hostile = createProcessControl({ platform: 'win32', systemRoot: 'C:\\x" & calc & "', runPowerShell: async file => { runs.push({ file, args: [], env: {} }); return 0 } })
+  await hostile.signal(7, 1, false)
+  assert.equal(runs.at(-1)?.file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+})
+
+test('process control (POSIX): the start time is re-read right before the signal, and a different or unreadable identity sends nothing', async () => {
   const calls: Array<[number, unknown]> = []
-  const posix = createProcessControl({ platform: 'linux', kill: (pid, signal) => { calls.push([pid, signal]) } })
-  await posix.signal(10, false)
-  await posix.signal(10, true)
+  let identity: number | null = 1_700_000_000_000
+  const posix = createProcessControl({ platform: 'linux', readIdentity: async () => identity, kill: (pid, signal) => { calls.push([pid, signal]) } })
+  assert.equal(await posix.signal(10, 1_700_000_000_000, false), 'sent')
+  assert.equal(await posix.signal(10, 1_700_000_000_000, true), 'sent')
   assert.deepEqual(calls, [[10, 'SIGTERM'], [10, 'SIGKILL']])
-  for (const pid of [0, 1, -5, 1.5, Number.NaN]) {
-    await posix.signal(pid, true)
-    await windows.signal(pid, true)
-  }
+  identity = 1_700_000_000_010
+  assert.equal(await posix.signal(10, 1_700_000_000_000, true), 'gone')
+  identity = null
+  assert.equal(await posix.signal(10, 1_700_000_000_000, true), 'gone')
   assert.equal(calls.length, 2)
-  assert.equal(runs.length, 2)
-  assert.equal(hostileRuns.length, 1)
+  for (const pid of [0, 1, -5, 1.5, Number.NaN]) assert.equal(await posix.signal(pid, 1_700_000_000_000, true), 'gone')
+  assert.equal(await posix.signal(10, Number.NaN, true), 'gone')
+  assert.equal(calls.length, 2)
   const missing = createProcessControl({ platform: 'linux', kill: () => { throw Object.assign(new Error('x'), { code: 'ESRCH' }) } })
   assert.equal(missing.isAlive(10), false)
   const denied = createProcessControl({ platform: 'linux', kill: () => { throw Object.assign(new Error('x'), { code: 'EPERM' }) } })

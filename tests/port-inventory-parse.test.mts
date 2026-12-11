@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  classifyBind,
+  classifyAddress,
   parseLsof,
+  parseProcBootTime,
+  parseProcStatStartTicks,
+  procStartedAtMs,
+  sanitizeExecutablePath,
   parseProcNetTcp,
   parsePsProcesses,
   parseWindowsNetstat,
@@ -11,7 +15,7 @@ import {
 } from '../electron/port-inventory-parse.ts'
 import { LOCAL_PORT_PROCESS_REGISTRY, localPortProcessInfo } from '../src/types/local-ports.ts'
 
-test('classifyBind separates loopback, wildcard and other addresses', () => {
+test('classifyAddress separates loopback, wildcard and other addresses', () => {
   const cases: Array<[string, 'loopback' | 'all' | 'other']> = [
     ['*', 'all'],
     ['0.0.0.0', 'all'],
@@ -30,7 +34,23 @@ test('classifyBind separates loopback, wildcard and other addresses', () => {
     ['128.0.0.1', 'other'],
     ['::ffff:10.0.0.1', 'other'],
   ]
-  for (const [address, expected] of cases) assert.equal(classifyBind(address), expected, address)
+  for (const [address, expected] of cases) assert.equal(classifyAddress(address, 'ipv6').bind, expected, address)
+})
+
+test('classifyAddress derives the family from the literal and takes it from lsof only for the bare wildcard', () => {
+  const cases: Array<[string, 'ipv4' | 'ipv6' | undefined, 'ipv4' | 'ipv6']> = [
+    ['127.0.0.1', undefined, 'ipv4'],
+    ['0.0.0.0', undefined, 'ipv4'],
+    ['::ffff:127.0.0.1', undefined, 'ipv4'],
+    ['::1', undefined, 'ipv6'],
+    ['[::]', undefined, 'ipv6'],
+    ['fe80::1%en0', undefined, 'ipv6'],
+    ['*', 'ipv4', 'ipv4'],
+    ['*', 'ipv6', 'ipv6'],
+    ['127.0.0.1', 'ipv6', 'ipv4'],
+    ['::1', 'ipv4', 'ipv6'],
+  ]
+  for (const [address, hint, expected] of cases) assert.equal(classifyAddress(address, hint).family, expected, `${address} ${hint}`)
 })
 
 test('sanitizeProcessName strips controls, bidi and zero-width characters, keeps the basename and caps length', () => {
@@ -49,42 +69,56 @@ test('sanitizeProcessName strips controls, bidi and zero-width characters, keeps
   assert.equal(Array.from(sanitizeProcessName('😀'.repeat(100)) ?? '').length, 64)
 })
 
-test('parseLsof reads pid, command and address:port records', () => {
+test('parseLsof reads pid, command, socket family and address:port records', () => {
   const stdout = [
     'p100',
     'cControlCenter',
     'f7',
+    'tIPv4',
     'n*:5000',
     'f8',
+    'tIPv6',
     'n*:7000',
     'p200',
     'cnode',
     'f21',
+    'tIPv4',
     'n127.0.0.1:5173',
     'f22',
+    'tIPv6',
     'n[::1]:5173',
     'f23',
+    'tIPv6',
     'n[fe80::1%lo0]:8080',
     '',
   ].join('\n')
   assert.deepEqual(parseLsof(stdout), [
-    { pid: 100, name: 'ControlCenter', address: '*', port: 5000 },
-    { pid: 100, name: 'ControlCenter', address: '*', port: 7000 },
-    { pid: 200, name: 'node', address: '127.0.0.1', port: 5173 },
-    { pid: 200, name: 'node', address: '[::1]', port: 5173 },
-    { pid: 200, name: 'node', address: '[fe80::1%lo0]', port: 8080 },
+    { pid: 100, name: 'ControlCenter', address: '*', port: 5000, family: 'ipv4' },
+    { pid: 100, name: 'ControlCenter', address: '*', port: 7000, family: 'ipv6' },
+    { pid: 200, name: 'node', address: '127.0.0.1', port: 5173, family: 'ipv4' },
+    { pid: 200, name: 'node', address: '[::1]', port: 5173, family: 'ipv6' },
+    { pid: 200, name: 'node', address: '[fe80::1%lo0]', port: 8080, family: 'ipv6' },
   ])
+})
+
+test('parseLsof takes the family from the same file entry in either field order and never carries it to the next entry', () => {
+  const afterName = parseLsof(['p1', 'cx', 'f3', 'n*:80', 'tIPv6', 'f4', 'n*:81', 'tIPv4'].join('\n'))
+  assert.deepEqual(afterName.map(record => [record.port, record.family]), [[80, 'ipv6'], [81, 'ipv4']])
+  assert.throws(() => parseLsof(['p1', 'cx', 'f3', 'tIPv6', 'n*:80', 'f4', 'n*:81'].join('\n')), /family/)
+  assert.throws(() => parseLsof(['p1', 'cx', 'f3', 'tIPv6', 'n127.0.0.1:80', 'p2', 'cy', 'f3', 'n*:81'].join('\n')), /family/)
+  assert.deepEqual(parseLsof(['p1', 'cx', 'f3', 'tunix', 'n127.0.0.1:80'].join('\n')).map(record => record.family), [undefined])
 })
 
 test('parseLsof accepts empty output and rejects malformed lines', () => {
   assert.deepEqual(parseLsof(''), [])
   assert.deepEqual(parseLsof('\n'), [])
   assert.throws(() => parseLsof('p1\ncnode\nnnoport'))
-  assert.throws(() => parseLsof('p1\ncnode\nn*:notaport'))
-  assert.throws(() => parseLsof('p1\ncnode\nn*:70000'))
-  assert.throws(() => parseLsof('pabc\ncnode\nn*:80'))
-  assert.throws(() => parseLsof('n*:80'))
+  assert.throws(() => parseLsof('p1\ncnode\ntIPv4\nn*:notaport'))
+  assert.throws(() => parseLsof('p1\ncnode\ntIPv4\nn*:70000'))
+  assert.throws(() => parseLsof('pabc\ncnode\ntIPv4\nn*:80'))
+  assert.throws(() => parseLsof('tIPv4\nn*:80'))
   assert.throws(() => parseLsof('p1\ncnode\nxsurprise'))
+  assert.throws(() => parseLsof('p1\ncnode\nn*:80'), /family/)
 })
 
 test('parseWindowsNetstat keeps only listening TCP rows from the real layout', () => {
@@ -124,9 +158,9 @@ test('parseWindowsNetstat reads the pid from the last column when the localized 
 test('parseWindowsProcesses reads self, start time, logon session and names with spaces or non-ASCII', () => {
   const stdout = [
     'self 999999',
-    '4 1700000000000 997 System',
-    '1696 1700000001234 999999 Program Files app.exe',
-    '77 - - 中文 程序.exe',
+    '4 1700000000000 997 System\t',
+    '1696 1700000001234 999999 Program Files app.exe\tC:\\Program Files\\app\\Program Files app.exe',
+    '77 - - 中文 程序.exe\tC:\\工具\\中文 程序.exe',
     'not a line',
     'x 1 2 bad',
     '12 abc 5 bad',
@@ -137,10 +171,28 @@ test('parseWindowsProcesses reads self, start time, logon session and names with
   const table = parseWindowsProcesses(stdout)
   assert.equal(table.self, '999999')
   assert.deepEqual(Array.from(table.processes), [
-    [4, { startedAt: 1700000000000, logonId: '997', name: 'System' }],
-    [1696, { startedAt: 1700000001234, logonId: '999999', name: 'Program Files app.exe' }],
-    [77, { startedAt: null, logonId: null, name: '中文 程序.exe' }],
+    [4, { startedAt: 1700000000000, logonId: '997', name: 'System', path: null }],
+    [1696, { startedAt: 1700000001234, logonId: '999999', name: 'Program Files app.exe', path: 'C:\\Program Files\\app\\Program Files app.exe' }],
+    [77, { startedAt: null, logonId: null, name: '中文 程序.exe', path: 'C:\\工具\\中文 程序.exe' }],
   ])
+})
+
+test('sanitizeExecutablePath keeps absolute paths only, strips controls and bidi, and caps the length', () => {
+  assert.equal(sanitizeExecutablePath('/usr/bin/node'), '/usr/bin/node')
+  assert.equal(sanitizeExecutablePath('C:\\Program Files\\a\\b.exe'), 'C:\\Program Files\\a\\b.exe')
+  assert.equal(sanitizeExecutablePath('/opt/\u202Eapp\u0000/x'), '/opt/app/x')
+  for (const value of ['node', 'MainThread', '', '  ', 'relative/path', null, undefined]) assert.equal(sanitizeExecutablePath(value), null)
+  assert.equal(Array.from(sanitizeExecutablePath('/' + 'x'.repeat(400)) ?? '').length, 260)
+})
+
+test('parseProcStatStartTicks and parseProcBootTime read /proc the way the kernel prints it', () => {
+  const stat = '1234 (my (weird) app) S 1 1234 1234 0 -1 4194304 100 0 0 0 1 2 0 0 20 0 1 0 987654 12345678 500 18446744073709551615'
+  assert.equal(parseProcStatStartTicks(stat), 987654)
+  assert.equal(parseProcStatStartTicks('garbage'), null)
+  assert.equal(parseProcStatStartTicks('1 (x) S 1'), null)
+  assert.equal(parseProcBootTime('cpu  1 2 3\nbtime 1700000000\nprocesses 5\n'), 1700000000)
+  assert.equal(parseProcBootTime('cpu 1\n'), null)
+  assert.equal(procStartedAtMs(1700000000, 987654), 1700000000000 + 9_876_540)
 })
 
 test('parseWindowsProcesses treats a missing or blank self line as no identity', () => {
@@ -176,7 +228,7 @@ test('parseProcNetTcp decodes little-endian IPv4 and IPv6 listening sockets', ()
     { address: '::', port: 443, uid: 1000, inode: 666 },
     { address: 'fe80:0:0:0:0:0:a00:1', port: 8081, uid: 1000, inode: 777 },
   ].map(item => item))
-  assert.equal(classifyBind('fe80:0:0:0:0:0:a00:1'), 'other')
+  assert.equal(classifyAddress('fe80:0:0:0:0:0:a00:1').bind, 'other')
   assert.deepEqual(parseProcNetTcp(header + '\n'), [])
   assert.deepEqual(parseProcNetTcp(''), [])
 })

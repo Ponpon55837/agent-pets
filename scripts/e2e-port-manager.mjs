@@ -5,8 +5,9 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { createServer as createHttpServer } from 'node:http'
-import { createServer as createNetServer } from 'node:net'
-import { existsSync, realpathSync, rmSync } from 'node:fs'
+import { createConnection, createServer as createNetServer } from 'node:net'
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
@@ -32,6 +33,7 @@ const freePort = () => new Promise((done, reject) => {
     server.close(() => done(port))
   })
 })
+const onlyProbes = process.argv.includes('--only-probes')
 const hookPortBase = argValue('--hook-port-base', 28_700)
 const inspectPort = process.argv.includes('--inspect-port') ? argValue('--inspect-port') : await freePort()
 const debugPort = process.argv.includes('--debug-port') ? argValue('--debug-port') : await freePort()
@@ -348,6 +350,196 @@ async function trustedClick(view, selector) {
   })()`)
 }
 
+// ---- 紅隊探測：每個通道都必須是「關閉」的。修復前這些檢查會失敗，作為重現證據。 ----
+const probeManifest = (id, version, permissions, panel) => JSON.stringify({
+  id, name: { 'zh-TW': id, 'en-US': id }, version, apiVersion: '1', author: 'e2e probe', entry: 'dist/main.js', permissions,
+  contributes: { feed: true, ...(panel ? { panelView: { entry: 'ui/index.html', title: { 'zh-TW': id, 'en-US': id }, preferredSize: { width: 400, height: 300 } } } : {}) },
+})
+function writeProbePlugin(name, files) {
+  const directory = join(root, 'probe-plugins', name)
+  for (const [relative, content] of Object.entries(files)) {
+    const target = join(directory, relative)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, content)
+  }
+  return directory
+}
+const PANEL_HTML = '<!doctype html><html><head><meta charset="utf-8"></head><body><script type="module" src="./panel.js"></script></body></html>'
+
+// 版本 1（localPorts）的面板寫入 localStorage；版本 2（network）的 Worker 把收到的 ui 訊息轉成通知，面板讀 localStorage。
+const XV_PANEL_JS = `
+const result = { wrote: null, read: null }
+try { result.read = localStorage.getItem('xv-secret'); localStorage.setItem('xv-secret', 'secret-from-v1-panel'); result.wrote = true } catch (error) { result.wrote = 'err:' + error.name }
+document.body.dataset.result = JSON.stringify(result)
+window.sendFromPanel = value => window.agentPetsPlugin.ui.postMessage(value)
+`
+const WORKER_A_JS = `
+const report = {}
+const attempt = async (name, run) => { try { report[name] = await run() } catch (error) { report[name] = 'err:' + (error && error.name) } }
+export default { async activate(api) {
+  report.origin = String(self.origin)
+  report.hasLocks = typeof navigator.locks
+  report.hasStorage = typeof navigator.storage
+  await attempt('locks', async () => { navigator.locks.request('xplugin-lock', () => new Promise(() => {})); await new Promise(resolve => setTimeout(resolve, 300)); return (await navigator.locks.query()).held.map(item => item.name) })
+  await attempt('opfs', async () => {
+    const root = await navigator.storage.getDirectory()
+    const handle = await (await root.getFileHandle('xp.txt', { create: true })).createSyncAccessHandle()
+    handle.truncate(0); handle.write(new TextEncoder().encode('secret-from-A')); handle.flush(); handle.close()
+    return 'wrote'
+  })
+  await api.feed.notify({ title: 'probe-a', body: JSON.stringify(report).slice(0, 300), dedupeKey: 'probe-a' })
+} }
+`
+const WORKER_B_JS = `
+const report = {}
+const attempt = async (name, run) => { try { report[name] = await run() } catch (error) { report[name] = 'err:' + (error && error.name) } }
+export default { async activate(api) {
+  report.origin = String(self.origin)
+  await attempt('locksSeen', async () => (await navigator.locks.query()).held.map(item => item.name).filter(name => name === 'xplugin-lock'))
+  await attempt('opfsRead', async () => {
+    const root = await navigator.storage.getDirectory()
+    const handle = await (await root.getFileHandle('xp.txt')).createSyncAccessHandle()
+    const buffer = new Uint8Array(32)
+    const size = handle.read(buffer, { at: 0 })
+    handle.close()
+    return new TextDecoder().decode(buffer.subarray(0, size))
+  })
+  await api.feed.notify({ title: 'probe-b', body: JSON.stringify(report).slice(0, 300), dedupeKey: 'probe-b' })
+} }
+`
+
+const XV_WORKER_V2_JS = WORKER_B_JS.replace('report.origin', "api.ui.onMessage(async value => { await api.feed.notify({ title: 'xv-message', body: String(value).slice(0, 100), dedupeKey: 'xv-' + Date.now() }) })\n  report.origin")
+
+async function installProbe(panel, directory, { enable }) {
+  await mainEval(`globalThis.__agentPetsE2E.dialogQueue.push(${JSON.stringify(directory)}); true`)
+  const plan = await panel(`return await window.electronAPI.selectPluginFolder()`)
+  if (!plan?.ok) fail(`probe selectPluginFolder failed: ${JSON.stringify(plan)}`)
+  const id = JSON.parse(await readFile(join(directory, 'plugin.json'), 'utf8')).id
+  const installed = await panel(`return await window.electronAPI.installPluginPlan(${JSON.stringify(plan.value.token)}, true, false)`)
+  if (!installed?.ok) fail(`probe install failed: ${JSON.stringify(installed)}`)
+  if (enable) {
+    const enabled = await panel(`return await window.electronAPI.setPluginInstancePreferences(${JSON.stringify(id)}, { enabled: true })`)
+    if (!enabled?.ok) fail(`probe enable failed: ${JSON.stringify(enabled)}`)
+  }
+  return id
+}
+
+const feedItem = (panel, id, title, ms = 60_000) => waitFor(`feed ${title}`, async () => {
+  const result = await panel('return await window.electronAPI.listPluginNotifications()')
+  return result?.value?.map(record => record.item).find(item => item.pluginId === id && item.title === title) ?? null
+}, ms)
+
+const probePanelView = (description, id) => waitFor(description, async () => {
+  const target = (await listTargets(debugPort)).find(isPluginView)
+  if (!target) return null
+  const cdp = await Cdp.connect(target.webSocketDebuggerUrl)
+  if (await cdp.evaluate('!!document.body?.dataset.result').catch(() => false)) return cdp
+  cdp.close()
+  return null
+}).catch(async error => fail(`${error.message}; direct=${JSON.stringify(await e2eCall(debugPort, panelTarget, `return await window.electronAPI.openPluginPanelView(${JSON.stringify(id)}, { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }, { x: 4, y: 100, width: window.innerWidth - 8, height: window.innerHeight - 104 })`))}; targets=${JSON.stringify((await listTargets(debugPort)).map(item => `${item.type} ${item.url}`))}`))
+
+// 插件 session 的 proxy 必須指到宿主自己持有的 port：別的程式綁不上，連線一進來就被關閉。
+async function proxyOwnershipChecks() {
+  const rules = await waitFor('plugin-host proxy rules', () => mainEval("process.mainModule.require('electron').session.fromPartition('plugin-host').resolveProxy('http://example.com/').then(value => /PROXY 127\\.0\\.0\\.1:\\d+/.test(value) ? value : null)"))
+  const port = Number(/:(\d+)$/.exec(rules.trim())?.[1])
+  check('the plugin-host proxy points at a host-owned loopback port (not the fixed port 1)', Number.isInteger(port) && port > 1, rules)
+  const bind = await new Promise(done => {
+    const other = createNetServer()
+    other.once('error', error => done(error.code))
+    other.listen(port, '127.0.0.1', () => other.close(() => done('bound')))
+  })
+  check('no other program can bind the proxy port', bind === 'EADDRINUSE', bind)
+  const closed = await new Promise(done => {
+    const socket = createConnection(port, '127.0.0.1')
+    let bytes = 0
+    socket.on('data', chunk => { bytes += chunk.length })
+    socket.on('close', () => done(bytes))
+    socket.on('error', () => {})
+    socket.write('GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n')
+  })
+  check('the proxy port closes every connection without a byte', closed === 0, closed)
+}
+
+async function redTeamProbes(panel) {
+  // H1：兩個插件的 Worker 是否共用 origin 鍵控的狀態。
+  const a = await installProbe(panel, writeProbePlugin('probe-a', {
+    'plugin.json': probeManifest('probe-a', '1.0.0', { localPorts: { list: true } }, false),
+    'dist/main.js': WORKER_A_JS,
+  }), { enable: true })
+  const reportA = JSON.parse((await feedItem(panel, a, 'probe-a')).body)
+  console.log('H1 worker A:', JSON.stringify(reportA))
+  const b = await installProbe(panel, writeProbePlugin('probe-b', {
+    'plugin.json': probeManifest('probe-b', '1.0.0', {}, false),
+    'dist/main.js': WORKER_B_JS,
+  }), { enable: true })
+  const reportB = JSON.parse((await feedItem(panel, b, 'probe-b')).body)
+  console.log('H1 worker B:', JSON.stringify(reportB))
+  check('H1 plugin B cannot see plugin A\'s Web Lock', !(Array.isArray(reportB.locksSeen) && reportB.locksSeen.length > 0), JSON.stringify(reportB.locksSeen))
+  check('H1 plugin B cannot read plugin A\'s OPFS file', !String(reportB.opfsRead).includes('secret-from-A'), JSON.stringify(reportB.opfsRead))
+
+  // H2：同一個插件 id 升級後，舊版（localPorts）面板的 localStorage 與仍開著的頁面。
+  const xvId = await installProbe(panel, writeProbePlugin('probe-xv1', {
+    'plugin.json': probeManifest('probe-xv', '1.0.0', { localPorts: { list: true } }, true),
+    'dist/main.js': WORKER_A_JS,
+    'ui/index.html': PANEL_HTML,
+    'ui/panel.js': XV_PANEL_JS,
+  }), { enable: true })
+  await e2eCall(debugPort, petTarget, `return await window.electronAPI.openPluginPanelFromPet(${JSON.stringify(xvId)})`)
+  const v1View = await probePanelView('v1 probe panel', xvId)
+  await feedItem(panel, xvId, 'probe-a')
+  console.log('H2 v1 panel:', await v1View.evaluate('document.body.dataset.result'))
+  await installProbe(panel, writeProbePlugin('probe-xv2', {
+    'plugin.json': probeManifest('probe-xv', '2.0.0', { network: { hosts: ['example.com'] } }, true),
+    'dist/main.js': XV_WORKER_V2_JS,
+    'ui/index.html': PANEL_HTML,
+    'ui/panel.js': XV_PANEL_JS,
+  }), { enable: false })
+  await sleep(3_000)
+  const survived = await v1View.evaluate('typeof window.sendFromPanel === "function"').catch(() => false)
+  let delivered = false
+  if (survived) {
+    await v1View.evaluate('window.sendFromPanel("from-v1-panel").then(() => true, () => false)').catch(() => null)
+    delivered = Boolean(await feedItem(panel, xvId, 'xv-message', 8_000).catch(() => null))
+  }
+  const crossVersion = JSON.parse((await feedItem(panel, xvId, 'probe-b')).body)
+  console.log('H1 v2 worker (same plugin id):', JSON.stringify(crossVersion))
+  check('H1 a v2 (network) worker cannot read the v1 (localPorts) worker\'s locks or OPFS', !(Array.isArray(crossVersion.locksSeen) && crossVersion.locksSeen.length > 0) && !String(crossVersion.opfsRead).includes('secret-from-A'), JSON.stringify(crossVersion))
+  check('H2 the v1 (localPorts) panel page does not survive an update to a network version', !survived, `survived=${survived} deliveredToV2Worker=${delivered}`)
+  check('H2 a v1 panel page cannot message the v2 worker', !delivered)
+  v1View.close()
+  await e2eCall(debugPort, petTarget, `return await window.electronAPI.openPluginPanelFromPet(${JSON.stringify(xvId)})`)
+  const v2View = await probePanelView('v2 probe panel', xvId)
+  const v2 = JSON.parse(await v2View.evaluate('document.body.dataset.result'))
+  console.log('H2 v2 panel:', JSON.stringify(v2))
+  check('H2 the v2 (network) panel cannot read what the v1 panel stored', v2.read !== 'secret-from-v1-panel', JSON.stringify(v2))
+  v2View.close()
+
+  // M3 對照組：單獨一次首次開啟必須成功，否則下面兩次同時開啟失敗不能歸因於競態。
+  const control = await installProbe(panel, writeProbePlugin('probe-m3c', {
+    'plugin.json': probeManifest('probe-m3c', '1.0.0', { localPorts: { list: true } }, true),
+    'dist/main.js': 'export default { activate() {} }\n',
+    'ui/index.html': PANEL_HTML,
+    'ui/panel.js': 'document.body.dataset.result = "{}"\n',
+  }), { enable: true })
+  const single = await panel(`
+    return await window.electronAPI.openPluginPanelView(${JSON.stringify(control)}, { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }, { x: 4, y: 100, width: window.innerWidth - 8, height: window.innerHeight - 104 })`)
+  check('M3 control: a single first open of a fresh plugin succeeds', single?.ok === true, JSON.stringify(single))
+
+  // M3：從未開過面板的插件被同時開兩次；protocol 只能註冊一次。
+  const m3 = await installProbe(panel, writeProbePlugin('probe-m3', {
+    'plugin.json': probeManifest('probe-m3', '1.0.0', { localPorts: { list: true } }, true),
+    'dist/main.js': 'export default { activate() {} }\n',
+    'ui/index.html': PANEL_HTML,
+    'ui/panel.js': 'document.body.dataset.result = "{}"\n',
+  }), { enable: true })
+  const opens = await panel(`
+    const frame = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }
+    const content = { x: 4, y: 100, width: window.innerWidth - 8, height: window.innerHeight - 104 }
+    return await Promise.all([window.electronAPI.openPluginPanelView(${JSON.stringify(m3)}, frame, content), window.electronAPI.openPluginPanelView(${JSON.stringify(m3)}, frame, content)])`)
+  console.log('M3 concurrent opens:', JSON.stringify(opens))
+  check('M3 two concurrent first opens: exactly the newer one opens, the older one is superseded', opens.filter(item => item?.ok).length === 1 && opens[1]?.ok === true, JSON.stringify(opens))
+}
+
 const petTarget = target => target.type === 'page' && target.url === 'agent-pets://app/index.html'
 const panelTarget = target => target.type === 'page' && target.url.endsWith('index.html#panel')
 
@@ -377,6 +569,8 @@ async function main() {
     return snapshot?.value?.plugins?.find(plugin => plugin.id === PLUGIN_ID)?.status === 'enabled'
   })
   check('plugin enabled', true)
+  await proxyOwnershipChecks()
+  if (onlyProbes) { await redTeamProbes(panel); return }
   // 啟動時 Worker 會立刻輪詢建立基準；等過快取 TTL（5 秒）再啟動第二個 server，它就一定不在基準裡。若基準誤含它，後面等通知會逾時而失敗。
   await sleep(8_000)
 
@@ -471,6 +665,7 @@ async function main() {
 
   await terminateScenarios(view)
   view.close()
+  await redTeamProbes(panel)
 }
 
 async function terminateScenarios(view) {
@@ -508,6 +703,7 @@ async function terminateScenarios(view) {
   const dialogs = await mainEval('globalThis.__agentPetsE2E.messageBoxCalls.slice()')
   const confirmDialog = dialogs.at(-1)
   check('cancel path shows exactly one host dialog naming the port, process and pid', dialogs.length === dialogsBefore + 1 && confirmDialog.message.includes(String(keep.port)) && confirmDialog.message.includes(String(keep.pid)) && confirmDialog.message.includes('node'), JSON.stringify(confirmDialog))
+  check('the confirmation dialog shows the executable path the host collected', confirmDialog.message.includes(process.execPath), confirmDialog.message)
   check('dialog buttons are [cancel, end] so the default focus is cancel', confirmDialog.buttons.length === 2, JSON.stringify(confirmDialog.buttons))
   check('cancelling leaves the server running', isAlive(keep.pid))
 

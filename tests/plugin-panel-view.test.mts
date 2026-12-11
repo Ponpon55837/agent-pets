@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { pluginNoEgressProxy } from '../electron/plugin-session-egress.ts'
 import {
   PluginPanelViewController,
   PLUGIN_PANEL_MESSAGE_MAX_BYTES,
@@ -30,7 +31,9 @@ function fakeController(options: {
   ackTimeoutMs?: number
   loadTimeoutMs?: number
   parentVisible?: boolean
+  failProxyOnce?: boolean
 } = {}) {
+  let proxyFailed = false
   let parentVisible = options.parentVisible ?? true
   let sessionPartition = ''
   let viewOptions: { webPreferences: PluginPanelViewWebPreferences } | null = null
@@ -59,13 +62,21 @@ function fakeController(options: {
   const closedEvents: Array<{ pluginId: string; openToken: number; reason: string }> = []
   const blockedRequestUrls: string[] = []
 
-  const session: PluginPanelViewSession = {
-    protocol: { handle: () => {} },
+  // Electron 對同一個 session 註冊同一個 scheme 兩次會丟錯；每個分割區各有自己的 session。
+  const sessions = new Map<string, PluginPanelViewSession>()
+  const createSessionFor = (): PluginPanelViewSession => {
+    const registered = new Set<string>()
+    return {
+    protocol: { handle: scheme => { if (registered.has(scheme)) throw new Error(`The scheme '${scheme}' has been registered before`); registered.add(scheme) } },
     webRequest: { onBeforeRequest: (_filter: { urls: string[] }, listener: typeof beforeRequest) => { beforeRequest = listener } },
     setPermissionRequestHandler: (handler: typeof permissionRequest) => { permissionRequest = handler },
     setPermissionCheckHandler: (handler: typeof permissionCheck) => { permissionCheck = handler },
-    setProxy: async config => { proxyConfigs.push(config) },
+    setProxy: async config => {
+      if (options.failProxyOnce && !proxyFailed) { proxyFailed = true; throw new Error('proxy failed') }
+      proxyConfigs.push(config)
+    },
     on: (_event: 'will-download', listener: typeof willDownload) => { willDownload = listener },
+    }
   }
 
   const parent = {
@@ -79,7 +90,12 @@ function fakeController(options: {
     preloadPath: '/app/plugin-ui-preload.js',
     tokensCss: ':root {}',
     getParentWindow: () => parent,
-    createSession: partition => { sessionPartition = partition; return session },
+    createSession: partition => {
+      sessionPartition = partition
+      const existing = sessions.get(partition) ?? createSessionFor()
+      sessions.set(partition, existing)
+      return existing
+    },
     createView: viewOptionsValue => {
       viewOptions = viewOptionsValue
       const contents: PluginPanelViewWebContents = {
@@ -140,6 +156,7 @@ function fakeController(options: {
     parent,
     setParentVisible: (visible: boolean) => { parentVisible = visible },
     get sessionPartition() { return sessionPartition },
+    get sessions() { return sessions },
     get viewOptions() { return viewOptions },
     get loadedUrl() { return views[0]?.loadedUrl ?? '' },
     get addedView() { return addedViews.at(-1) ?? null },
@@ -169,9 +186,9 @@ function settleSessionSetup(): Promise<void> {
 
 test('plugin panel uses an ephemeral plugin-specific WebContentsView and a token-scoped protocol', async () => {
   const fake = fakeController()
-  const result = await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  const result = await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   assert.deepEqual(result, { ok: true, value: { opened: true, openToken: 1 } })
-  assert.equal(fake.sessionPartition, `${PLUGIN_PANEL_PARTITION_PREFIX}sample-plugin`)
+  assert.equal(fake.sessionPartition, `${PLUGIN_PANEL_PARTITION_PREFIX}sample-plugin/data`)
   assert.deepEqual(fake.viewOptions?.webPreferences, {
     preload: '/app/plugin-ui-preload.js',
     sandbox: true,
@@ -179,7 +196,7 @@ test('plugin panel uses an ephemeral plugin-specific WebContentsView and a token
     nodeIntegration: false,
     webviewTag: false,
     webSecurity: true,
-    partition: 'plugin-ui-sample-plugin',
+    partition: 'plugin-ui-sample-plugin/data',
     devTools: false,
   })
   assert.equal(fake.loadedUrl, `agent-pets://plugin/${token}/ui/index.html`)
@@ -203,7 +220,8 @@ test('plugin panel uses an ephemeral plugin-specific WebContentsView and a token
   fake.willDownload?.({ preventDefault: () => { downloadPrevented = true } })
   assert.equal(downloadPrevented, true)
   assert.deepEqual(fake.openHandler?.(), { action: 'deny' })
-  assert.deepEqual(fake.proxyConfigs, [{ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:1', proxyBypassRules: '<-loopback>' }])
+  assert.deepEqual(fake.proxyConfigs, [await pluginNoEgressProxy()])
+  assert.notEqual((await pluginNoEgressProxy()).proxyRules, 'http://127.0.0.1:1')
   assert.deepEqual(fake.webrtcPolicies, ['disable_non_proxied_udp'])
 
   for (const eventName of ['will-navigate', 'will-redirect', 'will-attach-webview']) {
@@ -252,7 +270,7 @@ test('cancelled panel loads tolerate Electron clearing the destroyed view webCon
   const fake = fakeController({
     loadURL: () => new Promise<void>((_resolve, reject) => { rejectLoad = reject }),
   })
-  const opening = fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  const opening = fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   await settleSessionSetup()
   assert.equal(fake.views.length, 1)
   fake.controller.close()
@@ -268,25 +286,66 @@ test('cancelled panel loads tolerate Electron clearing the destroyed view webCon
 
 test('closing or replacing a panel while its session isolation is still being applied creates no view', async () => {
   const closed = fakeController()
-  const closing = closed.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  const closing = closed.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   closed.controller.close()
   assert.deepEqual(await closing, { ok: false, error: 'disabled' })
   assert.equal(closed.views.length, 0)
   assert.equal(closed.controller.activePluginId(), null)
 
   const replaced = fakeController()
-  const first = replaced.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
-  const second = replaced.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 2, bounds: initialBounds })
+  const first = replaced.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
+  const second = replaced.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 2, bounds: initialBounds })
   assert.deepEqual(await first, { ok: false, error: 'disabled' })
   assert.deepEqual(await second, { ok: true, value: { opened: true, openToken: 2 } })
   assert.equal(replaced.views.length, 1)
   replaced.controller.close()
 })
 
+const openOptions = { entry: 'ui/index.html', revision: '1.0.0:1', bounds: initialBounds }
+
+test('every partition registers the protocol exactly once, however many opens race or follow', async () => {
+  const fake = fakeController()
+  const results = await Promise.all([1, 2, 3].map(openToken => fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: 'data', openToken, ...openOptions })))
+  assert.deepEqual(results.map(result => result.ok), [false, false, true])
+  assert.equal(fake.proxyConfigs.length, 1)
+  assert.deepEqual(await fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: 'data', openToken: 4, ...openOptions }), { ok: true, value: { opened: true, openToken: 4 } })
+  assert.equal(fake.proxyConfigs.length, 1)
+})
+
+test('a failed proxy setup may be retried because nothing was registered yet', async () => {
+  const fake = fakeController({ failProxyOnce: true })
+  assert.deepEqual(await fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: 'data', openToken: 1, ...openOptions }), { ok: false, error: 'disabled' })
+  assert.equal(fake.views.length, 0)
+  assert.deepEqual(await fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: 'data', openToken: 2, ...openOptions }), { ok: true, value: { opened: true, openToken: 2 } })
+})
+
+test('the panel partition follows the storage class: localPorts and network versions never share browser storage', async () => {
+  const fake = fakeController()
+  await fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: 'data-local-ports', openToken: 1, ...openOptions })
+  assert.equal(fake.sessionPartition, 'plugin-ui-sample-plugin/data-local-ports')
+  assert.equal(fake.viewOptions?.webPreferences.partition, 'plugin-ui-sample-plugin/data-local-ports')
+  await fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: 'data', openToken: 2, ...openOptions })
+  assert.equal(fake.viewOptions?.webPreferences.partition, 'plugin-ui-sample-plugin/data')
+  assert.deepEqual([...fake.sessions.keys()].sort(), ['plugin-ui-sample-plugin/data', 'plugin-ui-sample-plugin/data-local-ports'])
+  for (const storageDirectory of ['', 'other', '../data', undefined]) {
+    assert.deepEqual(await fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: storageDirectory as string, openToken: 3, ...openOptions }), { ok: false, error: 'invalid_request' })
+  }
+})
+
+test('an open panel is closed when the plugin revision changes, even though the plugin stays allowed', async () => {
+  const fake = fakeController()
+  await fake.controller.open({ pluginId: 'sample-plugin', storageDirectory: 'data', openToken: 1, ...openOptions })
+  fake.controller.closeIfNotAllowed((_pluginId, revision) => revision === '1.0.0:1')
+  assert.equal(fake.controller.activePluginId(), 'sample-plugin')
+  fake.controller.closeIfNotAllowed((_pluginId, revision) => revision === '2.0.0:2')
+  assert.equal(fake.controller.activePluginId(), null)
+  assert.deepEqual(fake.closedEvents, [{ pluginId: 'sample-plugin', openToken: 1, reason: 'disabled' }])
+})
+
 test('plugin panel refuses to attach a view without valid frame bounds', async () => {
   const fake = fakeController()
   const result = await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1,
     bounds: { x: 0, y: 0, width: 0, height: 1 },
   })
   assert.deepEqual(result, { ok: false, error: 'invalid_request' })
@@ -298,11 +357,11 @@ test('stale close after a rapid close-open cannot close the newer panel', async 
   let finishFirstLoad: () => void = () => undefined
   const firstLoad = new Promise<void>(resolve => { finishFirstLoad = resolve })
   const fake = fakeController({ loadURL: (_url, viewIndex) => viewIndex === 0 ? firstLoad : Promise.resolve() })
-  const firstOpen = fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  const firstOpen = fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   await settleSessionSetup()
   fake.controller.close('closed', 1)
 
-  const secondResult = await fake.controller.open({ pluginId: 'another-plugin', entry: 'ui/index.html', openToken: 2, bounds: initialBounds })
+  const secondResult = await fake.controller.open({ pluginId: 'another-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 2, bounds: initialBounds })
   assert.deepEqual(secondResult, { ok: true, value: { opened: true, openToken: 2 } })
   finishFirstLoad()
   assert.deepEqual(await firstOpen, { ok: false, error: 'disabled' })
@@ -316,7 +375,7 @@ test('stale close after a rapid close-open cannot close the newer panel', async 
 test('plugin panel remains hidden until the renderer acknowledges legal bounds', async () => {
   const fake = fakeController()
   const result = await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   assert.deepEqual(result, { ok: true, value: { opened: true, openToken: 1 } })
   assert.deepEqual(fake.views[0]?.visibility, [false])
@@ -332,7 +391,7 @@ test('plugin panel remains hidden until the renderer acknowledges legal bounds',
 test('plugin panel relayouts from insets on window resize and only hides while too small', async () => {
   const fake = fakeController()
   await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   const insets = { left: 10, top: 60, right: 10, bottom: 20 }
   assert.equal(fake.controller.setLayout(2, insets, { width: 720, height: 580 }), false)
@@ -355,7 +414,7 @@ test('plugin panel relayouts from insets on window resize and only hides while t
 test('plugin panel closes after the renderer bounds acknowledgement times out', async () => {
   const fake = fakeController({ ackTimeoutMs: 5 })
   await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   await new Promise(resolve => setTimeout(resolve, 25))
 
@@ -373,7 +432,7 @@ test('plugin panel acknowledgement timeout starts after the renderer finishes lo
     loadURL: () => new Promise(resolve => { finishLoading = resolve }),
   })
   const opening = fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   await new Promise(resolve => setTimeout(resolve, 25))
 
@@ -399,7 +458,7 @@ test('plugin panel closes when the renderer never finishes loading', async () =>
     loadURL: () => new Promise(resolve => { finishLoading = resolve }),
   })
   const opening = fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   await new Promise(resolve => setTimeout(resolve, 25))
 
@@ -415,7 +474,7 @@ test('plugin panel closes when the renderer never finishes loading', async () =>
 test('plugin panel closes when the host window is hidden before acknowledging bounds', async () => {
   const fake = fakeController()
   await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   fake.setParentVisible(false)
   fake.controller.onPanelWindowHidden()
@@ -427,7 +486,7 @@ test('plugin panel closes when the host window is hidden before acknowledging bo
 test('plugin panel closes when its host renderer reloads', async () => {
   const fake = fakeController()
   await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   fake.controller.onPanelRendererReload()
 
@@ -438,7 +497,7 @@ test('plugin panel closes when its host renderer reloads', async () => {
 test('plugin panel ignores bounds acknowledgements with a mismatched open token', async () => {
   const fake = fakeController()
   await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   assert.equal(fake.controller.setBounds(2, initialBounds), false)
   assert.deepEqual(fake.views[0]?.visibility, [false])
@@ -449,7 +508,7 @@ test('plugin panel ignores bounds acknowledgements with a mismatched open token'
 test('plugin panel refuses to open while the host window is hidden', async () => {
   const fake = fakeController({ parentVisible: false })
   const result = await fake.controller.open({
-    pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds,
+    pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds,
   })
   assert.deepEqual(result, { ok: false, error: 'panel_unavailable' })
   assert.equal(fake.views.length, 0)
@@ -459,20 +518,20 @@ test('plugin panel refuses to open while the host window is hidden', async () =>
 test('plugin panel reports load failures and renderer crashes to the host', async () => {
   const loadFailure = fakeController({ loadURL: async () => { throw new Error('load failed') } })
   assert.deepEqual(
-    await loadFailure.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds }),
+    await loadFailure.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds }),
     { ok: false, error: 'panel_load_failed' },
   )
   assert.deepEqual(loadFailure.closedEvents, [{ pluginId: 'sample-plugin', openToken: 1, reason: 'load_failed' }])
   assert.equal(loadFailure.controller.activePluginId(), null)
 
   const crashed = fakeController()
-  await crashed.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  await crashed.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   crashed.views[0]?.listeners.get('render-process-gone')?.()
   assert.deepEqual(crashed.closedEvents, [{ pluginId: 'sample-plugin', openToken: 1, reason: 'renderer_crashed' }])
   assert.equal(crashed.controller.activePluginId(), null)
 
   const destroyed = fakeController()
-  await destroyed.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  await destroyed.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   destroyed.views[0]?.listeners.get('destroyed')?.()
   assert.deepEqual(destroyed.closedEvents, [{ pluginId: 'sample-plugin', openToken: 1, reason: 'destroyed' }])
   assert.equal(destroyed.controller.activePluginId(), null)
@@ -541,7 +600,7 @@ test('plugin panel preload bridge exposes only the approved API subset and unwra
 
 test('hiding the settings panel before acknowledgement closes the view with a silent hidden reason', async () => {
   const fake = fakeController()
-  const result = await fake.controller.open({ pluginId: 'sample-plugin', entry: 'panel/index.html', openToken: 1, bounds: initialBounds })
+  const result = await fake.controller.open({ pluginId: 'sample-plugin', entry: 'panel/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   assert.equal(result.ok, true)
   fake.controller.onPanelWindowHidden()
   assert.deepEqual(fake.closedEvents, [{ pluginId: 'sample-plugin', openToken: 1, reason: 'hidden' }])
@@ -549,7 +608,7 @@ test('hiding the settings panel before acknowledgement closes the view with a si
 
 test('hiding the settings panel suspends an acknowledged view and restores it on relayout', async () => {
   const fake = fakeController()
-  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'panel/index.html', openToken: 1, bounds: initialBounds })
+  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'panel/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   const insets = { left: 8, top: 64, right: 8, bottom: 8 }
   assert.equal(fake.controller.setLayout(1, insets, { width: 496, height: 432 }), true)
 
@@ -577,7 +636,7 @@ test('theme changes reach only the open panel page, and theme.get is allowed for
   const snapshot = themeSnapshot()
   fake.controller.notifyThemeChanged(snapshot)
   assert.deepEqual(fake.sentMessages, [], 'no page open: nothing is sent')
-  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   const contents = fake.addedView?.webContents
   assert.deepEqual(await fake.controller.handleApiRequest(contents, 'theme.get', []), { ok: true, value: { method: 'theme.get' } })
   assert.deepEqual(await fake.controller.handleApiRequest({}, 'theme.get', []), { ok: false, error: 'not_permitted' })
@@ -591,7 +650,7 @@ test('theme changes reach only the open panel page, and theme.get is allowed for
 test('the initial theme snapshot is returned only to the open panel page', async () => {
   const fake = fakeController()
   assert.equal(fake.controller.initialTheme({}), null, 'no page open')
-  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   const contents = fake.addedView?.webContents
   assert.deepEqual(fake.controller.initialTheme(contents), themeSnapshot())
   assert.equal(fake.controller.initialTheme({}), null, 'another sender')
@@ -601,7 +660,7 @@ test('the initial theme snapshot is returned only to the open panel page', async
 
 test('panel ports calls are allow-listed with fixed argument shapes', async () => {
   const fake = fakeController()
-  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', openToken: 1, bounds: initialBounds })
+  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   const contents = fake.addedView?.webContents
   assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.list', []), { ok: true, value: { method: 'ports.list' } })
   assert.deepEqual(await fake.controller.handleApiRequest(contents, 'ports.list', ['plugin-b']), { ok: false, error: 'invalid_request' })

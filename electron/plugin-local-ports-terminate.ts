@@ -1,10 +1,10 @@
 import { isProtectedProcessName, type PortInventoryEntry, type PortInventorySnapshot } from '../src/types/local-ports.ts'
 import type { PluginErrorCode } from '../src/types/plugin.ts'
-import type { PluginLocalPortsContext } from './plugin-local-ports.ts'
+import { consumeWindow, findExactEntry, localPortsGateError, type PluginLocalPortsContext } from './plugin-local-ports-shared.ts'
 import type { LocalPortTokenClaim, LocalPortTokenSigner } from './plugin-local-ports-token.ts'
 import type { PortInventoryListOptions } from './port-inventory.ts'
 import type { ProcessControl } from './port-inventory-process-control.ts'
-import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
+import type { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 
 export const PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW = 10
 export const PLUGIN_LOCAL_PORTS_TERMINATE_WINDOW_MS = 60_000
@@ -22,6 +22,7 @@ export interface TerminateConfirmRequest {
   port: number
   processName: string
   pid: number
+  executablePath: string | null
 }
 
 export interface TerminateAuditRecord {
@@ -120,12 +121,9 @@ export class PluginLocalPortTerminator {
   }
 
   private gateError(pluginId: string): PluginErrorCode | null {
-    const context = this.options.getContext(pluginId)
-    if (!context?.pluginsEnabled || !context.enabled) {
-      this.clearPlugin(pluginId)
-      return 'disabled'
-    }
-    return context.terminate === true ? null : 'not_permitted'
+    const error = localPortsGateError(this.options.getContext(pluginId), 'terminate')
+    if (error === 'disabled') this.clearPlugin(pluginId)
+    return error
   }
 
   private coolingDown(pluginId: string): boolean {
@@ -134,13 +132,6 @@ export class PluginLocalPortTerminator {
     if (this.now() - state.lastAt < TERMINATE_CANCEL_COOLDOWN_MS) return true
     this.cancels.delete(pluginId)
     return false
-  }
-
-  private consume(pluginId: string): boolean {
-    const limiter = this.limiters.get(pluginId)
-      ?? new SlidingWindowLimiter(PLUGIN_LOCAL_PORTS_TERMINATE_WINDOW_MS, PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW)
-    this.limiters.set(pluginId, limiter)
-    return limiter.consume(this.now(), PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW).allowed
   }
 
   private async run(
@@ -153,7 +144,7 @@ export class PluginLocalPortTerminator {
     const gateError = this.gateError(pluginId)
     if (gateError) return fail(gateError)
     if (this.coolingDown(pluginId)) return fail('denied')
-    if (this.pending.has(pluginId) || !this.consume(pluginId)) return fail('rate_limited')
+    if (this.pending.has(pluginId) || !consumeWindow(this.limiters, pluginId, PLUGIN_LOCAL_PORTS_TERMINATE_WINDOW_MS, PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW, this.now())) return fail('rate_limited')
     this.pending.add(pluginId)
     try {
       const verified = this.options.signer.verify(pluginId, id, this.now())
@@ -171,7 +162,7 @@ export class PluginLocalPortTerminator {
   ): Promise<PluginPortTerminateResult> {
     const snapshot = await this.capture(false)
     if (!snapshot) return fail('port_inventory_unavailable')
-    const listed = this.findExact(snapshot, claim)
+    const listed = findExactEntry(snapshot, claim)
     if (!listed) return fail('entry_stale')
     subject.port = listed.port
     subject.processName = listed.processName
@@ -184,25 +175,29 @@ export class PluginLocalPortTerminator {
     if (fresh.kind !== 'match') return fail(REVALIDATION_FAILURE[fresh.kind])
     if (this.isProtected(fresh.entry)) return fail('process_protected')
     const pid = claim.pid as number
-    await this.options.processControl.signal(pid, false)
-    let exited = await this.waitForExit(pid)
+    const startedAt = claim.startedAt as number
+    let exited = await this.signalAndWait(pid, startedAt, false)
 
     if (!exited) {
-      const second = await this.confirmStage(pluginId, 'force', fresh.entry)
-      if (!second.ok) return second.value
-      const again = await this.revalidate(claim)
-      if (again.kind === 'gone') exited = true
-      else if (again.kind !== 'match') return fail(REVALIDATION_FAILURE[again.kind])
-      else if (this.isProtected(again.entry)) return fail('process_protected')
+      const pending = await this.revalidate(claim)
+      if (pending.kind === 'unavailable') return fail('port_inventory_unavailable')
+      if (pending.kind !== 'match') exited = true
       else {
-        await this.options.processControl.signal(pid, true)
-        exited = await this.waitForExit(pid)
+        const second = await this.confirmStage(pluginId, 'force', pending.entry)
+        if (!second.ok) return second.value
+        const again = await this.revalidate(claim)
+        if (again.kind === 'gone') exited = true
+        else if (again.kind !== 'match') return fail(REVALIDATION_FAILURE[again.kind])
+        else if (this.isProtected(again.entry)) return fail('process_protected')
+        else {
+          exited = await this.signalAndWait(pid, startedAt, true)
+        }
       }
     }
 
+    // 已觀察到目標結束時，最後一次擷取只用來找其他仍在監聽的程序；擷取失敗不推翻已觀察到的結束。
     const after = await this.capture(true)
-    if (!after) return fail('port_inventory_unavailable')
-    const stillListening = !exited || after.entries.some(entry => entry.port === claim.port)
+    const stillListening = !exited || (after?.entries.some(entry => entry.port === claim.port) ?? false)
     return done(stillListening ? 'still_listening' : 'terminated')
   }
 
@@ -211,6 +206,7 @@ export class PluginLocalPortTerminator {
     try {
       confirmed = await this.options.confirm({
         stage, pluginId, port: entry.port, processName: entry.processName as string, pid: entry.pid as number,
+        executablePath: entry.executablePath ?? null,
       })
     } catch {
       return { ok: false, value: fail('host_unavailable') }
@@ -229,19 +225,20 @@ export class PluginLocalPortTerminator {
   private async revalidate(claim: LocalPortTokenClaim): Promise<Revalidation> {
     const snapshot = await this.capture(true)
     if (!snapshot) return { kind: 'unavailable' }
-    const entry = this.findExact(snapshot, claim)
+    const entry = findExactEntry(snapshot, claim)
     if (entry) return { kind: 'match', entry }
     const absent = !snapshot.truncated && !snapshot.entries.some(item => item.pid === claim.pid || item.port === claim.port)
     return { kind: absent ? 'gone' : 'stale' }
   }
 
-  private findExact(snapshot: PortInventorySnapshot, claim: LocalPortTokenClaim): PortInventoryEntry | undefined {
-    return snapshot.entries.find(entry => entry.pid === claim.pid && entry.port === claim.port && entry.startedAt === claim.startedAt)
-  }
-
   private isProtected(entry: PortInventoryEntry): boolean {
     const own: OwnProcesses = { pids: new Set(this.options.ownPids()), ports: new Set(this.options.ownPorts()) }
     return PROTECTION_RULES.some(rule => rule(entry, own))
+  }
+
+  private async signalAndWait(pid: number, startedAt: number, force: boolean): Promise<boolean> {
+    const outcome = await this.options.processControl.signal(pid, startedAt, force)
+    return outcome === 'gone' || await this.waitForExit(pid)
   }
 
   // 有界輪詢：最多 TERMINATE_EXIT_WAIT_MS ÷ TERMINATE_EXIT_POLL_MS 次睡眠、再多一次存活探測。

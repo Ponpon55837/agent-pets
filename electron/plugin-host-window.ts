@@ -1,5 +1,5 @@
 import { app, BrowserWindow, MessageChannelMain, session } from 'electron'
-import { PLUGIN_NO_EGRESS_PROXY, PLUGIN_WEBRTC_IP_HANDLING_POLICY } from './plugin-session-egress.ts'
+import { pluginNoEgressProxy, PLUGIN_WEBRTC_IP_HANDLING_POLICY } from './plugin-session-egress.ts'
 import type { MessagePortMain } from 'electron'
 import { IPC_CHANNELS } from './ipc/channels.ts'
 import { createPluginHostProtocolHandler } from './plugin-protocol.ts'
@@ -152,7 +152,7 @@ export class PluginHostWindowController {
 
   private createHost(): void {
     const pluginSession = session.fromPartition('plugin-host')
-    const isolation = isolatedPluginSessions.get(pluginSession) ?? pluginSession.setProxy(PLUGIN_NO_EGRESS_PROXY)
+    const isolation = isolatedPluginSessions.get(pluginSession) ?? pluginNoEgressProxy().then(proxy => pluginSession.setProxy(proxy))
     isolatedPluginSessions.set(pluginSession, isolation)
     isolation.catch(() => isolatedPluginSessions.delete(pluginSession))
     if (!configuredPluginSessions.has(pluginSession)) {

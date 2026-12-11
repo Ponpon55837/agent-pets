@@ -217,3 +217,23 @@ test('openInBrowser maps a failing shell call to host_unavailable', async () => 
   const harness = setup({ openError: true })
   assert.deepEqual(await harness.controller.openInBrowser('plugin-a', await idOf(harness, 5173), true), { ok: false, error: 'host_unavailable' })
 })
+
+test('an id is valid for 30 seconds from the list call, not from the possibly older cached snapshot', async () => {
+  let clock = START + 100_000
+  const controller = new PluginLocalPortsController({
+    getContext: () => ({ enabled: true, pluginsEnabled: true, list: true, openInBrowser: true }),
+    inventory: { list: async () => ({ entries: ENTRIES, truncated: false, capturedAt: clock - 4_900, platformSupport: 'stable' }) },
+    ownPids: () => [999],
+    ownPorts: () => [17373],
+    openExternal: async () => {},
+    signer: createLocalPortTokenSigner(Buffer.alloc(32, 1)),
+    now: () => clock,
+  })
+  const listed = await controller.list('plugin-a')
+  assert.ok(listed.ok)
+  const id = listed.value.entries.find(item => item.port === 5173)!.id
+  clock += 29_999
+  assert.deepEqual(await controller.openInBrowser('plugin-a', id, true), { ok: true, value: { opened: true } })
+  clock += 2
+  assert.deepEqual(await controller.openInBrowser('plugin-a', id, true), { ok: false, error: 'entry_stale' })
+})

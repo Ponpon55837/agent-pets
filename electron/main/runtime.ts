@@ -45,6 +45,7 @@ import { PluginHostWindowController, type PluginHostDescriptor } from '../plugin
 import { selectEnabledPluginDescriptors } from '../plugin-host-selection'
 import type { PluginBrokerContext } from '../plugin-broker.ts'
 import { effectivePluginScheduleMinimum } from '../plugin-schedule.ts'
+import { pluginStorageDirectoryName } from '../plugin-storage-directory.ts'
 
 import { shouldRecordUserPanelSize, validatePluginPanelViewBounds, type PluginPanelRect } from '../plugin-panel-window.ts'
 import { isPluginPanelPluginId, pluginPanelErrorCode } from '../plugin-panel-validation.ts'
@@ -499,14 +500,18 @@ export async function refreshPluginRuntimeContexts(): Promise<void> {
   }
 }
 
+export function pluginRuntimeRevision(pluginId: string): string | undefined {
+  const entry = mainState.pluginRegistry?.list().find(item => item.id === pluginId)
+  return entry ? `${entry.currentVersion}:${entry.installedAt}` : undefined
+}
+
 export function enabledPluginDescriptors(): PluginHostDescriptor[] {
   const preferences = mainState.pluginPreferencesSnapshot
   if (!preferences?.pluginsEnabled) return []
-  const registryById = new Map((mainState.pluginRegistry?.list() ?? []).map(entry => [entry.id, entry] as const))
   const candidates = [...mainState.pluginRuntimeContexts.entries()]
     .filter(([, context]) => context.enabled && typeof context.manifest.entry === 'string')
     .map(([id, context]) => {
-      const registryEntry = registryById.get(id)
+      const revision = pluginRuntimeRevision(id)
       return {
         id,
         entry: context.manifest.entry!,
@@ -517,7 +522,7 @@ export function enabledPluginDescriptors(): PluginHostDescriptor[] {
           preferences.resources.scheduleMinIntervalSeconds,
         ),
         agentStatusEnabled: context.manifest.permissions.agentStatus === true,
-        ...(registryEntry ? { revision: `${registryEntry.currentVersion}:${registryEntry.installedAt}` } : {}),
+        ...(revision ? { revision } : {}),
       }
     })
   for (const descriptor of candidates) {
@@ -659,9 +664,10 @@ export async function syncPluginHost(): Promise<void> {
   }
   mainState.pluginBadgeController?.syncEnabledPlugins()
   syncDeveloperWatchers()
-  mainState.pluginPanelViewController?.closeIfNotAllowed(pluginId => {
+  mainState.pluginPanelViewController?.closeIfNotAllowed((pluginId, revision) => {
     const context = mainState.pluginRuntimeContexts.get(pluginId)
-    return Boolean(context?.pluginsEnabled && context.enabled && context.manifest.contributes.panelView && enabledPluginRoot(pluginId))
+    return Boolean(context?.pluginsEnabled && context.enabled && context.manifest.contributes.panelView && enabledPluginRoot(pluginId)
+      && (pluginRuntimeRevision(pluginId) ?? '') === revision)
   })
   mainState.pluginHostWindow?.sync(enabledPluginDescriptors())
   mainState.desktopTray?.rebuild()
@@ -1235,7 +1241,14 @@ export async function openPluginPanelViewForPlugin(
   )
   if (!bounds) return { ok: false as const, error: 'panel_unavailable' }
   mainState.pluginPanelViewController.close('replaced')
-  return mainState.pluginPanelViewController.open({ pluginId, entry: panelView.entry, openToken, bounds })
+  return mainState.pluginPanelViewController.open({
+    pluginId,
+    entry: panelView.entry,
+    storageDirectory: pluginStorageDirectoryName(context.manifest),
+    revision: pluginRuntimeRevision(pluginId) ?? '',
+    openToken,
+    bounds,
+  })
 }
 
 // Resize events are frequent (status-line count flaps), so writes are coalesced.

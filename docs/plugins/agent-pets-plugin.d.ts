@@ -285,7 +285,7 @@ export interface PluginThemeApi {
 
 /** One TCP listening socket. Render `processName` with textContent: any program can choose its own name. */
 export interface LocalPortEntry {
-  /** Opaque token for `ports.openInBrowser` and `ports.terminate`. Valid for 30 seconds and only for the plugin that received it. */
+  /** Opaque token for `ports.openInBrowser` and `ports.terminate`. Valid for 30 seconds from the `ports.list` call and only for the plugin that received it. */
   id: string
   /** 1–65535. */
   port: number
