@@ -12,6 +12,7 @@
 | `agentStatus: true` | `得知 Agent 忙碌、閒置或等待的狀態` |
 | `localPorts.list: true` | `列出本機正在監聽的連接埠與程式名稱`（高風險） |
 | `localPorts.openInBrowser: true` | `在瀏覽器開啟本機正在執行的服務（只開首頁）`（中風險） |
+| `localPorts.terminate: true` | `結束占用連接埠的程式（每次都會再向你確認）`（高風險，安裝畫面需勾選「我已了解這些變更」） |
 | `contributes.feed: true` | `在寵物狀態泡泡顯示通知` |
 | `contributes.reaction: true` | `要求寵物做出反應` |
 | `contributes.commands` | `在插件面板提供指令按鈕` |
@@ -26,7 +27,7 @@
 
 `links.hosts` 是供面板頁呼叫 `links.openExternal()` 的獨立精確網域白名單，不會賦予網路存取能力。只有目前這次可信任的點擊或 Enter／Space 鍵盤操作才能開啟；網址必須是 HTTPS、不得含帳密或自訂 port，每插件每分鐘最多嘗試 5 次，且不接受萬用字元。
 
-`localPorts` 讓插件透過 `api.ports.list()` 列出本機 TCP 監聽連接埠（連接埠、綁定範圍、程式名稱、是否為你的程式、啟動時間）；`list` 必須是 `true`，目前沒有 `terminate`。宣告 `localPorts` 的 manifest 不得同時宣告 `network`（含 `userGranted`）或 `links`，否則以 `invalid_permissions` 拒絕，讓資料無法經由宿主代為連線的管道離開本機。`openInBrowser` 讓面板頁在可信任的點擊之後，用瀏覽器開啟使用者自己服務的 `http://127.0.0.1:<port>/`（或 `http://[::1]:<port>/`）；網址由宿主依不透明 id 組出，插件不能指定，Agent Pets 自己的連接埠與系統服務一律拒絕。宣告 `localPorts` 的插件使用獨立的儲存目錄，與沒有宣告的版本互不相通，所以更新時拿掉 `localPorts`、改宣告 `network`，也讀不到先前存下的資料。詳見[本機連接埠威脅模型](../security/plugin-local-ports-threat-model.md)。
+`localPorts` 讓插件透過 `api.ports.list()` 列出本機 TCP 監聽連接埠（連接埠、綁定範圍、程式名稱、是否為你的程式、啟動時間）；`list` 必須是 `true`。宣告 `localPorts` 的 manifest 不得同時宣告 `network`（含 `userGranted`）或 `links`，否則以 `invalid_permissions` 拒絕，讓資料無法經由宿主代為連線的管道離開本機。`openInBrowser` 讓面板頁在可信任的點擊之後，用瀏覽器開啟使用者自己服務的 `http://127.0.0.1:<port>/`（或 `http://[::1]:<port>/`）；網址由宿主依不透明 id 組出，插件不能指定，Agent Pets 自己的連接埠與系統服務一律拒絕。`terminate` 讓面板頁在可信任的點擊之後，請求結束某個項目背後的程式；Agent Pets 每次都用自己的確認框顯示連接埠、程式名稱與 pid（預設按鈕是「取消」），你按下確認後還會重新檢查一次該程式。系統、容器與 WSL 的程式、其他使用者的程序、Agent Pets 自己，以及不知道啟動時間的項目，一律以 `process_protected` 拒絕。程式沒有理會第一次要求時，要再確認一次才會強制結束。連續取消 3 次後，這個插件 10 分鐘內都會被拒絕（只存在記憶體，重新啟動 App 會歸零）。宣告 `localPorts` 的插件使用獨立的儲存目錄，與沒有宣告的版本互不相通，所以更新時拿掉 `localPorts`、改宣告 `network`，也讀不到先前存下的資料。詳見[本機連接埠威脅模型](../security/plugin-local-ports-threat-model.md)。
 
 `theme.get()`、`theme.onDidChange()` 與面板頁上的 `--ap-*` token 不需要權限，安裝確認也不會多出項目；它們只提供使用者已經看得到的顯示數值（見[面板主題](panel-themes.zh-TW.md#在插件中讀取主題--ap-host-api-theme)）。
 

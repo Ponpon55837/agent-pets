@@ -37,7 +37,8 @@ test('IPC inventory matches main registrations, preload APIs, and sender guards'
   assert.doesNotMatch(pluginUiPreloadSource, /ipcRenderer\.(?:invoke|send|on|removeListener)\(\s*['"]/)
   assert.equal(readFileSync(path.resolve('docs/security/ipc-inventory.md'), 'utf8'), renderIpcInventory())
   assert.match(sharedElectronApiSource, /export interface ElectronAPI \{/)
-  assert.match(pluginUiPreloadSource, /contextBridge\.exposeInMainWorld\('agentPetsPlugin', api\)/)
+  assert.match(pluginUiPreloadSource, /contextBridge\.executeInMainWorld\(\{ func: installPluginPanelApi, args: \[api, PLUGIN_ERROR_CODES\] \}\)/)
+  assert.doesNotMatch(pluginUiPreloadSource, /exposeInMainWorld/)
   assert.match(pluginUiBridgeSource, /export interface PluginPanelPublicApi/)
 })
 

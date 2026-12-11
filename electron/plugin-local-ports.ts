@@ -3,6 +3,11 @@ import type { PluginErrorCode } from '../src/types/plugin.ts'
 import { PORT_INVENTORY_CACHE_TTL_MS, type PortInventoryListOptions } from './port-inventory.ts'
 import { createLocalPortTokenSigner, type LocalPortTokenSigner } from './plugin-local-ports-token.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
+import {
+  PluginLocalPortTerminator,
+  type PluginPortTerminateResult,
+  type PluginPortTerminatorOptions,
+} from './plugin-local-ports-terminate.ts'
 
 export const PLUGIN_LOCAL_PORTS_WINDOW_MS = 60_000
 // 快取存活 5 秒，所以同一個插件在一個視窗內最多只可能看到 60 s ÷ 5 s 份不同的快照。
@@ -14,6 +19,7 @@ export interface PluginLocalPortsContext {
   pluginsEnabled: boolean
   list: boolean
   openInBrowser: boolean
+  terminate?: boolean
 }
 
 export interface PluginLocalPortsControllerOptions {
@@ -22,6 +28,7 @@ export interface PluginLocalPortsControllerOptions {
   ownPids: () => Iterable<number>
   ownPorts: () => Iterable<number>
   openExternal: (url: string) => Promise<void>
+  terminate?: Pick<PluginPortTerminatorOptions, 'processControl' | 'confirm' | 'audit' | 'sleep'>
   signer?: LocalPortTokenSigner
   now?: () => number
 }
@@ -37,10 +44,22 @@ export class PluginLocalPortsController {
   private readonly signer: LocalPortTokenSigner
   private readonly listLimiters = new Map<string, SlidingWindowLimiter>()
   private readonly openLimiters = new Map<string, SlidingWindowLimiter>()
+  private readonly terminator: PluginLocalPortTerminator | null
 
   constructor(options: PluginLocalPortsControllerOptions) {
     this.options = options
     this.signer = options.signer ?? createLocalPortTokenSigner()
+    this.terminator = options.terminate
+      ? new PluginLocalPortTerminator({
+        getContext: options.getContext,
+        inventory: options.inventory,
+        ownPids: options.ownPids,
+        ownPorts: options.ownPorts,
+        signer: this.signer,
+        now: options.now,
+        ...options.terminate,
+      })
+      : null
   }
 
   async list(pluginId: string): Promise<PluginLocalPortsResult<LocalPortSnapshot>> {
@@ -81,14 +100,20 @@ export class PluginLocalPortsController {
     }
   }
 
+  async terminate(pluginId: string, id: unknown, userActivated: unknown): Promise<PluginPortTerminateResult> {
+    return this.terminator?.terminate(pluginId, id, userActivated) ?? { ok: false, error: 'not_permitted' }
+  }
+
   clearPlugin(pluginId: string): void {
     this.listLimiters.delete(pluginId)
     this.openLimiters.delete(pluginId)
+    this.terminator?.clearPlugin(pluginId)
   }
 
   clear(): void {
     this.listLimiters.clear()
     this.openLimiters.clear()
+    this.terminator?.clear()
   }
 
   private now(): number {

@@ -718,7 +718,7 @@ const PERMISSION_COPY: Array<[string, TranslationKey | PluralLabelKey, Record<st
   ['agentStatus', 'pluginPermissionAgentStatus', undefined, 'plugins.hintAgentStatus'],
   ['localPorts:list', 'pluginPermissionLocalPortsList', undefined, 'plugins.hintLocalPortsList'],
   ['localPorts:openInBrowser', 'pluginPermissionLocalPortsOpen', undefined, 'plugins.hintLocalPortsOpen'],
-  ['localPorts:terminate', 'plugins.permUnknown', { unit: 'localPorts:terminate' }, 'plugins.hintUnknown'],
+  ['localPorts:terminate', 'pluginPermissionLocalPortsTerminate', undefined, 'plugins.hintLocalPortsTerminate'],
   ['schedule', 'pluginPermissionSchedule', undefined, 'plugins.hintSchedule'],
   ['secrets:token', 'pluginPermissionSecret', { name: 'token' }, 'plugins.hintSecrets'],
   ['contributes:feed', 'pluginPermissionFeed', undefined, 'plugins.hintFeed'],

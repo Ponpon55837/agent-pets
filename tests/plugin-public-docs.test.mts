@@ -273,19 +273,22 @@ test('local ports docs, schema and declarations describe the same permission and
   }
   const localPorts = schema.properties.permissions.properties.localPorts
   assert.deepEqual(localPorts.required, ['list'])
-  assert.deepEqual(Object.keys(localPorts.properties).sort(), ['list', 'openInBrowser'])
+  assert.deepEqual(Object.keys(localPorts.properties).sort(), ['list', 'openInBrowser', 'terminate'])
   assert.equal(localPorts.additionalProperties, false)
   assert.deepEqual(schema.properties.permissions.dependentSchemas.localPorts.not.anyOf.map(item => item.required[0]).sort(), ['links', 'network'])
   assert.match(declarations, /list\(\): Promise<LocalPortSnapshot>/)
   assert.match(declarations, /openInBrowser\(id: string\): Promise<\{ opened: true \}>/)
-  assert.match(declarations, /'port_inventory_unavailable' \| 'entry_stale' \| 'not_openable'/)
+  assert.match(declarations, /terminate\(id: string\): Promise<\{ result: 'terminated' \| 'still_listening' \| 'cancelled' \| 'gone' \}>/)
+  assert.match(declarations, /'port_inventory_unavailable' \| 'entry_stale' \| 'not_openable' \| 'process_protected'/)
   for (const suffix of ['', '.zh-TW']) {
     assert.match(read(`api-reference${suffix}.md`), /`ports\.list\(\)`/)
     assert.match(read(`api-reference${suffix}.md`), /`ports\.openInBrowser\(id\)`/)
     assert.match(read(`permissions${suffix}.md`), /`localPorts\.list: true`/)
     assert.match(read(`permissions${suffix}.md`), /invalid_permissions/)
     assert.match(read(`manifest${suffix}.md`), /localPorts/)
+    assert.match(read(`api-reference${suffix}.md`), /`ports\.terminate\(id\)`/)
     assert.match(read(`panel-view${suffix}.md`), /ports\.openInBrowser/)
+    assert.match(read(`panel-view${suffix}.md`), /ports\.terminate/)
     assert.match(read(`panel-view${suffix}.md`), /textContent/)
   }
   assert.match(read('permissions.zh-TW.md'), /列出本機正在監聽的連接埠與程式名稱/)

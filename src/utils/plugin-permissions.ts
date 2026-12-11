@@ -29,6 +29,7 @@ const PERMISSION_UNIT_CLASSES: ReadonlyMap<string, { group: PermissionGroupId; r
   ['secrets', { group: 'data', risk: 'high' }],
   ['localPorts:list', { group: 'data', risk: 'high' }],
   ['localPorts:openInBrowser', { group: 'data', risk: 'medium' }],
+  ['localPorts:terminate', { group: 'data', risk: 'high' }],
   ['storage', { group: 'data', risk: 'medium' }],
   ['schedule', { group: 'data', risk: 'medium' }],
   ['agentStatus', { group: 'data', risk: 'medium' }],
@@ -78,6 +79,7 @@ export type InstallAcknowledgementReason =
   | 'signature-removed'
   | 'added-network'
   | 'added-secrets'
+  | 'added-terminate'
 
 // 只會讓流程更嚴格：主行程仍照原本的 requiresReconsent / requiresSignatureConfirmation 驗證。
 export function installAcknowledgementReasons(
@@ -92,6 +94,8 @@ export function installAcknowledgementReasons(
     if (plan.addedPermissions.some(unit => unit.startsWith('network:') || unit.startsWith('links:'))) reasons.push('added-network')
     if (plan.addedPermissions.some(unit => unit.startsWith('secrets:'))) reasons.push('added-secrets')
   }
+  // 新安裝沒有舊授權，addedPermissions 就是全部權限，所以首次安裝也會要求勾選。
+  if (plan.addedPermissions.includes('localPorts:terminate')) reasons.push('added-terminate')
   return reasons
 }
 

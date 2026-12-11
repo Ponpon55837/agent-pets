@@ -6,7 +6,7 @@
   "author": "Agent Pets example",
   "entry": "dist/main.js",
   "permissions": {
-    "localPorts": { "list": true, "openInBrowser": true },
+    "localPorts": { "list": true, "openInBrowser": true, "terminate": true },
     "schedule": { "minIntervalSec": 30 }
   },
   "contributes": {

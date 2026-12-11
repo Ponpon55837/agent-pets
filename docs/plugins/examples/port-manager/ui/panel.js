@@ -9,6 +9,7 @@ const TEXT = {
     refresh: '重新整理',
     empty: '目前沒有正在監聽的連接埠。',
     open: '在瀏覽器開啟',
+    end: '結束',
     experimental: '實驗性',
     lan: '區網可連線：同一個網路的人都連得到這個服務。建議改綁 127.0.0.1。',
     unknownProcess: '其他使用者或系統的程序',
@@ -18,6 +19,12 @@ const TEXT = {
     truncated: '清單過長，只顯示一部分。',
     error: '失敗：',
     opened: '已在瀏覽器開啟。',
+    results: {
+      terminated: '已結束。',
+      still_listening: '程式已結束，但連接埠仍被占用（可能有其他程序在監聽）。',
+      cancelled: '已取消。',
+      gone: '這個程式已經不在了。',
+    },
     services: {
       'airplay-receiver': 'AirPlay 接收器。可在「系統設定 → 一般 → AirDrop 與接力」關閉，請不要結束這個系統程序。',
     },
@@ -27,6 +34,7 @@ const TEXT = {
     refresh: 'Refresh',
     empty: 'Nothing is listening right now.',
     open: 'Open in browser',
+    end: 'End',
     experimental: 'Experimental',
     lan: 'Reachable from your network: anyone on the same network can connect. Consider binding to 127.0.0.1.',
     unknownProcess: 'Another user or system process',
@@ -36,6 +44,12 @@ const TEXT = {
     truncated: 'The list is long; only part of it is shown.',
     error: 'Failed: ',
     opened: 'Opened in your browser.',
+    results: {
+      terminated: 'Ended.',
+      still_listening: 'The program ended, but the port is still in use (another process may be listening).',
+      cancelled: 'Cancelled.',
+      gone: 'That program is already gone.',
+    },
     services: {
       'airplay-receiver': 'AirPlay Receiver. Turn it off in System Settings → General → AirDrop & Handoff instead of ending this system process.',
     },
@@ -57,8 +71,7 @@ function ago(startedAt) {
   return ''
 }
 
-// 面板頁的錯誤經過 contextBridge，只保留 message（內容就是錯誤碼），不一定有 code 屬性。
-const errorCode = error => String(error?.code ?? error?.message ?? 'error')
+const errorCode = error => String(error?.code ?? 'error')
 const element = (tag, className, content) => {
   const node = document.createElement(tag)
   if (className) node.className = className
@@ -67,6 +80,9 @@ const element = (tag, className, content) => {
 }
 const openable = entry => entry.ownedByCurrentUser && entry.pid !== null && entry.knownService === null
   && (entry.bind === 'loopback' || entry.bind === 'all')
+// 是否受保護由宿主判斷（process_protected）；這裡只隱藏明顯不能結束的項目，避免按了才失敗。
+const terminable = entry => entry.ownedByCurrentUser && entry.pid !== null && entry.startedAt !== null
+  && entry.via === null && entry.knownService === null
 
 function render(snapshot) {
   const rows = snapshot.entries.map(entry => {
@@ -91,6 +107,12 @@ function render(snapshot) {
       button.addEventListener('click', () => open(entry.id))
       row.append(button)
     }
+    if (terminable(entry)) {
+      const button = element('button', 'end', text.end)
+      button.type = 'button'
+      button.addEventListener('click', () => end(entry.id))
+      row.append(button)
+    }
     return row
   })
   list.replaceChildren(...rows)
@@ -110,6 +132,16 @@ async function open(id) {
   try {
     await api.ports.openInBrowser(id)
     status.textContent = text.opened
+  } catch (error) {
+    status.textContent = `${text.error}${errorCode(error)}`
+  }
+}
+
+async function end(id) {
+  try {
+    const { result } = await api.ports.terminate(id)
+    await load()
+    status.textContent = text.results[result] ?? result
   } catch (error) {
     status.textContent = `${text.error}${errorCode(error)}`
   }

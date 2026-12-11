@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
-import type { App, BrowserWindow, Dialog, IpcMain, IpcMainEvent, IpcMainInvokeEvent, NativeTheme, SafeStorage, Session, Shell, WebContentsView } from 'electron'
+import type { App, BrowserWindow, Dialog, IpcMain, IpcMainEvent, IpcMainInvokeEvent, MessageBoxOptions, MessageBoxReturnValue, NativeTheme, SafeStorage, Session, Shell, WebContentsView } from 'electron'
 import { IPC_CHANNELS } from '../ipc/channels.ts'
 import { registerPluginFeedIpc } from '../ipc/plugin-feed.ts'
 import { registerPluginPanelUiIpc } from '../ipc/plugin-panel-ui.ts'
@@ -30,6 +30,8 @@ import { PluginEventSourceController } from '../plugin-event-source.ts'
 import { PluginExternalLinkController } from '../plugin-external-links.ts'
 import { PluginLocalPortsController } from '../plugin-local-ports.ts'
 import { createPortInventory } from '../port-inventory.ts'
+import { createProcessControl } from '../port-inventory-process-control.ts'
+import type { TerminateConfirmRequest } from '../plugin-local-ports-terminate.ts'
 import { DEFAULT_PLUGIN_ISSUE_REPORT_URL } from '../plugin-report.ts'
 import { PluginDeveloperModeWatcher } from '../plugin-developer-mode.ts'
 import { catalogFingerprintMatches, isPluginCatalogUrl, selectLatestCompatiblePluginVersion } from '../plugin-catalog.ts'
@@ -128,6 +130,29 @@ export function createPluginRuntime(deps: PluginRuntimeDeps): PluginRuntime {
   const { ipcMain, session, safeStorage, nativeTheme, dialog, shell, app } = deps.electron
   const appUserDataPaths = deps.userDataPaths
   const t = deps.translate
+
+  function showHostDialog(options: MessageBoxOptions): Promise<MessageBoxReturnValue> {
+    const parent = mainState.panelWindow && !mainState.panelWindow.isDestroyed() ? mainState.panelWindow
+      : mainState.petWindow && !mainState.petWindow.isDestroyed() ? mainState.petWindow : undefined
+    return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options)
+  }
+
+  async function confirmPortTerminate(request: TerminateConfirmRequest): Promise<boolean> {
+    const name = mainState.pluginRuntimeContexts.get(request.pluginId)?.manifest.name[locale.value] ?? request.pluginId
+    const force = request.stage === 'force'
+    const response = await showHostDialog({
+      type: 'warning',
+      title: t('pluginPortsTerminateTitle'),
+      message: t(force ? 'pluginPortsForceMessage' : 'pluginPortsTerminateMessage', {
+        name, port: request.port, process: request.processName, pid: request.pid,
+      }),
+      buttons: [t('cancel'), t(force ? 'pluginPortsForceConfirm' : 'pluginPortsTerminateConfirm')],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    return response.response === 1
+  }
 
   async function start(): Promise<void> {
     if (mainState.pluginRegistry || mainState.pluginPreferences || mainState.pluginHostWindow) return
@@ -275,11 +300,7 @@ export function createPluginRuntime(deps: PluginRuntimeDeps): PluginRuntime {
             cancelId: 1,
             noLink: true,
           }
-          const parent = mainState.panelWindow && !mainState.panelWindow.isDestroyed() ? mainState.panelWindow
-            : mainState.petWindow && !mainState.petWindow.isDestroyed() ? mainState.petWindow : undefined
-          const response = parent
-            ? await dialog.showMessageBox(parent, options)
-            : await dialog.showMessageBox(options)
+          const response = await showHostDialog(options)
           if (response.response !== 0) {
             mainState.pluginHostGrantController.finish(pluginId, decision.host, false)
             return { ok: false, error: 'denied' }
@@ -456,6 +477,11 @@ export function createPluginRuntime(deps: PluginRuntimeDeps): PluginRuntime {
           return mainState.pluginLocalPortsController?.openInBrowser(pluginId, request.args[0], request.args[1])
             ?? { ok: false, error: 'disabled' }
         }
+        if (request.method === 'ports.terminate') {
+          if (request.args.length !== 2) return { ok: false, error: 'invalid_request' }
+          return mainState.pluginLocalPortsController?.terminate(pluginId, request.args[0], request.args[1])
+            ?? { ok: false, error: 'disabled' }
+        }
         return mainState.pluginBroker?.handle(pluginId, request) ?? { ok: false, error: 'disabled' }
       },
       onClosed: event => {
@@ -492,11 +518,17 @@ export function createPluginRuntime(deps: PluginRuntimeDeps): PluginRuntime {
           pluginsEnabled: context.pluginsEnabled,
           list: grants?.list === true,
           openInBrowser: grants?.openInBrowser === true,
+          terminate: grants?.terminate === true,
         } : null
       },
       inventory: createPortInventory(),
-      ownPids: () => [process.pid, ...app.getAppMetrics().map(metric => metric.pid)],
+      ownPids: () => [process.pid, process.ppid, ...app.getAppMetrics().map(metric => metric.pid)],
       ownPorts: agentPetsPorts,
+      terminate: {
+        processControl: createProcessControl(),
+        confirm: request => confirmPortTerminate(request),
+        audit: record => logMain('info', 'plugin-ports', `terminate plugin=${record.pluginId} port=${record.port ?? '-'} process=${record.processName ?? '-'} result=${record.result}`),
+      },
       openExternal: url => shell.openExternal(url),
     })
 

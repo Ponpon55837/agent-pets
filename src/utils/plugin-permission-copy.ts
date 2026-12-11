@@ -38,6 +38,7 @@ const KIND_COPY = {
 const LOCAL_PORTS_COPY = {
   list: { label: 'pluginPermissionLocalPortsList', hint: 'plugins.hintLocalPortsList' },
   openInBrowser: { label: 'pluginPermissionLocalPortsOpen', hint: 'plugins.hintLocalPortsOpen' },
+  terminate: { label: 'pluginPermissionLocalPortsTerminate', hint: 'plugins.hintLocalPortsTerminate' },
 } as const satisfies Record<string, PermissionCopy>
 
 const NETWORK_USER_GRANTED_COPY: PermissionCopy = { label: 'plugins.permNetworkUserGranted', hint: 'plugins.hintNetworkUserGranted' }

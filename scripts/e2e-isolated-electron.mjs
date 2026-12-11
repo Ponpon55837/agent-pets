@@ -250,10 +250,13 @@ dialog.showOpenDialog = async (...args) => (dialogQueue.length > 0
   : realShowOpenDialog(...args))
 // 訊息框一律不彈出：記錄呼叫並回傳「取消」，避免驗收時卡在使用者看得到的對話框。
 const messageBoxCalls = []
+// 情境可把按鈕索引排進 messageBoxResponses；佇列空了就回 cancelId。
+const messageBoxResponses = []
 dialog.showMessageBox = async (...args) => {
   const options = args.find(arg => arg && typeof arg === 'object' && !('webContents' in arg)) ?? {}
   messageBoxCalls.push({ message: String(options.message ?? ''), buttons: options.buttons ?? [] })
-  return { response: Number.isInteger(options.cancelId) ? options.cancelId : 0, checkboxChecked: false }
+  const queued = messageBoxResponses.length > 0 ? messageBoxResponses.shift() : null
+  return { response: Number.isInteger(queued) ? queued : Number.isInteger(options.cancelId) ? options.cancelId : 0, checkboxChecked: false }
 }
 const saveDialogQueue = []
 const realShowSaveDialog = dialog.showSaveDialog.bind(dialog)
@@ -319,6 +322,7 @@ globalThis.__agentPetsE2E = {
   pluginIssueReportBaseUrl: 'https://github.com/example/agent-pets-plugins/issues/new',
   shellOpenExternalCalls,
   messageBoxCalls,
+  messageBoxResponses,
   dialogQueue,
   saveDialogQueue,
   panelViewBlockedRequests: 0,

@@ -235,7 +235,7 @@ async function captureLinux(context: CaptureContext): Promise<CaptureResult> {
   return { sockets, processes }
 }
 
-function windowsRoot(systemRoot: string | undefined): string {
+export function windowsRoot(systemRoot: string | undefined): string {
   return systemRoot !== undefined && WINDOWS_ROOT_PATTERN.test(systemRoot) ? systemRoot : DEFAULT_WINDOWS_ROOT
 }
 

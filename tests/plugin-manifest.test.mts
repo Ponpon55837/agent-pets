@@ -328,17 +328,17 @@ function withPermissions(permissions: Record<string, unknown>) {
 }
 
 test('manifest accepts localPorts with list true and an optional boolean openInBrowser', () => {
-  for (const localPorts of [{ list: true }, { list: true, openInBrowser: false }, { list: true, openInBrowser: true }]) {
+  for (const localPorts of [{ list: true }, { list: true, openInBrowser: false }, { list: true, openInBrowser: true }, { list: true, terminate: true }, { list: true, openInBrowser: true, terminate: false }]) {
     const result = withPermissions({ storage: true, localPorts })
     assert.equal(result.ok, true, JSON.stringify(localPorts))
     if (result.ok) assert.deepEqual(result.manifest.permissions.localPorts, localPorts)
   }
 })
 
-test('manifest rejects malformed localPorts, including terminate which is not available yet', () => {
+test('manifest rejects malformed localPorts', () => {
   for (const localPorts of [
     {}, { list: false }, { list: 'true' }, { openInBrowser: true }, { list: true, openInBrowser: 'yes' },
-    { list: true, terminate: true }, { list: true, terminate: false }, { list: true, extra: 1 }, true, null, [], 'list',
+    { list: true, terminate: 'yes' }, { list: true, terminate: 1 }, { list: true, extra: 1 }, true, null, [], 'list',
   ]) {
     const result = withPermissions({ localPorts })
     assert.deepEqual(result, { ok: false, error: 'invalid_permissions' }, JSON.stringify(localPorts))

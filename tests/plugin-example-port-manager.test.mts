@@ -39,7 +39,7 @@ test('the manifest is valid, declares localPorts with the minimum schedule and n
   const parsed = parsePluginManifest(manifest)
   assert.equal(parsed.ok, true)
   const permissions = manifest.permissions as Record<string, unknown>
-  assert.deepEqual(permissions.localPorts, { list: true, openInBrowser: true })
+  assert.deepEqual(permissions.localPorts, { list: true, openInBrowser: true, terminate: true })
   assert.deepEqual(permissions.schedule, { minIntervalSec: 30 })
   assert.equal('network' in permissions || 'links' in permissions, false)
 })

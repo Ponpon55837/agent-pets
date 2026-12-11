@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 以 e2e-isolated-electron.mjs 啟動隔離的真實 Electron（一律螢幕外、showInactive），安裝 docs/plugins/examples/port-manager，
-// 驗證面板列出本測試自己啟動的 server、可信任點擊才會開啟，以及宣告 localPorts 的面板頁無法把資料送出本機。
-// 只會對本腳本自己啟動的 server 動作；shell.openExternal 與 dialog.showMessageBox 由啟動器攔截，不會開啟真實瀏覽器或對話框。
+// 驗證面板列出本測試自己啟動的 server、可信任點擊才會開啟或結束，以及宣告 localPorts 的面板頁無法把資料送出本機。
+// 只會對本腳本自己啟動的 server 動作（結束程序只對另外啟動的子程序）；shell.openExternal 與 dialog.showMessageBox 由啟動器攔截，不會開啟真實瀏覽器或對話框。
 import { spawn, spawnSync } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { createServer as createHttpServer } from 'node:http'
@@ -16,7 +16,7 @@ const PLUGIN_ID = 'port-manager'
 const REQUEST_TIMEOUT_MS = 5_000
 const STEP_TIMEOUT_MS = 30_000
 const NOTIFICATION_TIMEOUT_MS = 100_000
-const WATCHDOG_MS = 240_000
+const WATCHDOG_MS = 420_000
 
 const argValue = (name, fallback) => {
   const index = process.argv.indexOf(name)
@@ -41,6 +41,7 @@ let launcher = null
 let appPid = null
 let root = null
 const servers = []
+const children = []
 const checks = []
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
@@ -159,6 +160,19 @@ function turnUnauthorized(message) {
   message.copy(header, 4, 4, 20)
   return Buffer.concat([header, body])
 }
+
+// 要被結束的 server 一定是獨立的子程序，不能是本驅動程序自己。
+function startChildServer() {
+  const child = spawn(process.execPath, ['-e', "const s = require('node:net').createServer(() => {}); s.listen(0, '127.0.0.1', () => console.log(s.address().port)); setInterval(() => {}, 1 << 30)"], { stdio: ['ignore', 'pipe', 'ignore'] })
+  children.push(child)
+  const exited = new Promise(done => child.once('exit', () => done(true)))
+  return new Promise((done, reject) => {
+    child.once('error', reject)
+    child.stdout.once('data', chunk => done({ child, pid: child.pid, port: Number(String(chunk).trim()), exited }))
+  })
+}
+
+const isAlive = pid => { try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' } }
 
 function startServer() {
   return new Promise(done => {
@@ -279,6 +293,10 @@ const exfilProbe = ({ httpPort, udpPort, tcpPort }) => `(async () => {
   return results
 })()`
 
+function killChildren() {
+  for (const child of children) { try { child.kill('SIGKILL') } catch {} }
+}
+
 function killApp() {
   if (appPid === null) return
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(appPid), '/t', '/f'], { stdio: 'ignore' })
@@ -316,6 +334,20 @@ async function launch() {
   if (log.includes('AGENT_PETS_E2E_ABORT')) fail('isolation check aborted the app')
 }
 
+// webContents.sendInputEvent 走與真實滑鼠相同的輸入管線，事件的 isTrusted 為 true；程式化的 element.click() 則不是。
+async function trustedClick(view, selector) {
+  const rect = await view.evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView(); const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  await mainEval(`(() => {
+    const wc = process.mainModule.require('electron').webContents.getAllWebContents()
+      .find(item => !item.isDestroyed() && item.getURL().startsWith('agent-pets://plugin/') && !item.getURL().includes('/_shared/'))
+    const point = { x: Math.round(${rect.x}), y: Math.round(${rect.y}) }
+    wc.sendInputEvent({ type: 'mouseMove', ...point })
+    wc.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+    wc.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+    return true
+  })()`)
+}
+
 const petTarget = target => target.type === 'page' && target.url === 'agent-pets://app/index.html'
 const panelTarget = target => target.type === 'page' && target.url.endsWith('index.html#panel')
 
@@ -335,7 +367,7 @@ async function main() {
   await mainEval(`globalThis.__agentPetsE2E.dialogQueue.push(${JSON.stringify(exampleRoot)}); true`)
   const plan = await panel(`const plan = await window.electronAPI.selectPluginFolder(); return plan`)
   if (!plan?.ok) fail(`selectPluginFolder failed: ${JSON.stringify(plan)}`)
-  check('install plan lists localPorts', JSON.stringify(plan.value.permissions?.localPorts) === '{"list":true,"openInBrowser":true}', JSON.stringify(plan.value.permissions))
+  check('install plan lists localPorts', JSON.stringify(plan.value.permissions?.localPorts) === '{"list":true,"openInBrowser":true,"terminate":true}', JSON.stringify(plan.value.permissions))
   const installed = await panel(`return await window.electronAPI.installPluginPlan(${JSON.stringify(plan.value.token)}, true, false)`)
   if (!installed?.ok) fail(`installPluginPlan failed: ${JSON.stringify(installed)}`)
   const enabled = await panel(`return await window.electronAPI.setPluginInstancePreferences(${JSON.stringify(PLUGIN_ID)}, { enabled: true })`)
@@ -385,17 +417,7 @@ async function main() {
   const statusAfter = await view.evaluate(`document.querySelector('#status').textContent`)
   check('programmatic click (untrusted) opens nothing', afterProgrammatic.length === 0 && /denied/.test(statusAfter), `${JSON.stringify(afterProgrammatic)} status=${statusAfter}`)
 
-  const rect = await view.evaluate(`(() => { const node = document.querySelector(${JSON.stringify(buttonSelector)}); node.scrollIntoView(); const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
-  // webContents.sendInputEvent 走與真實滑鼠相同的輸入管線，事件的 isTrusted 為 true；程式化的 element.click() 則不是。
-  await mainEval(`(() => {
-    const wc = process.mainModule.require('electron').webContents.getAllWebContents()
-      .find(item => !item.isDestroyed() && item.getURL().startsWith('agent-pets://plugin/') && !item.getURL().includes('/_shared/'))
-    const point = { x: Math.round(${rect.x}), y: Math.round(${rect.y}) }
-    wc.sendInputEvent({ type: 'mouseMove', ...point })
-    wc.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
-    wc.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
-    return true
-  })()`)
+  await trustedClick(view, buttonSelector)
   const opened = await waitFor('shell.openExternal call', async () => {
     const calls = await mainEval('globalThis.__agentPetsE2E.shellOpenExternalCalls.slice()')
     return calls.length > 0 ? calls : null
@@ -438,12 +460,87 @@ async function main() {
   const baselineLeak = notifications.value.map(record => record.item).filter(item => item.pluginId === PLUGIN_ID && String(item.body).includes(`:${fixture.port}`))
   check('the baseline poll did not notify about the pre-existing server', baselineLeak.length === 0, JSON.stringify(baselineLeak.map(item => item.body)))
 
+  const rejection = await view.evaluate(`(async () => {
+    const api = window.agentPetsPlugin
+    const { entries } = await api.ports.list()
+    try { await api.ports.openInBrowser(entries[0].id); return { resolved: true } } catch (error) {
+      return { resolved: false, isError: error instanceof Error, code: error.code, message: error.message }
+    }
+  })()`)
+  check('a panel-page rejection is an Error in the page world carrying error.code', rejection.resolved === false && rejection.isError === true && rejection.code === 'denied' && rejection.message === 'denied', JSON.stringify(rejection))
+
+  await terminateScenarios(view)
   view.close()
+}
+
+async function terminateScenarios(view) {
+  const endSelector = port => `.port-row[data-port="${port}"] .end`
+  const statusText = () => view.evaluate(`document.querySelector('#status').textContent`)
+  const dialogCount = () => mainEval('globalThis.__agentPetsE2E.messageBoxCalls.length')
+  // 清單每插件每 60 秒最多載入 12 次，token 效期 30 秒；所以只在上次載入超過 12 秒時才重新載入，並等到該列被換成新的元素。
+  let lastLoadAt = 0
+  async function refreshRow(port) {
+    if (Date.now() - lastLoadAt < 12_000 && await view.evaluate(`!!document.querySelector('.port-row[data-port="${port}"] .end')`)) return
+    await view.evaluate(`document.querySelector('.port-row[data-port="${port}"]')?.setAttribute('data-stale', '1'); document.querySelector('#refresh').click(); true`)
+    await waitFor(`refreshed row ${port}`, () => view.evaluate(`(() => { const row = document.querySelector('.port-row[data-port="${port}"]'); return !!row && !row.hasAttribute('data-stale') && !!row.querySelector('.end') })()`), 60_000)
+      .catch(async error => fail(`${error.message}; status=${await statusText()} row=${await view.evaluate(`document.querySelector('.port-row[data-port="${port}"]')?.outerHTML ?? null`)}`))
+    lastLoadAt = Date.now()
+  }
+  async function clickEnd(port, pattern, { reload = true } = {}) {
+    if (reload) await refreshRow(port)
+    await view.evaluate(`document.querySelector('#status').textContent = ''; true`)
+    await trustedClick(view, endSelector(port))
+    return waitFor(`status after ending ${port}`, async () => {
+      const text = await statusText()
+      return pattern.test(text) ? text : null
+    }, 90_000)
+  }
+  const CANCELLED = /(已取消|Cancelled)/
+  const ENDED = /(已結束|Ended)/
+
+  const keep = await startChildServer()
+  // 清單有 5 秒快取；等過 TTL 再重新載入，才一定看得到剛啟動的子程序。
+  await sleep(6_000)
+  await refreshRow(keep.port)
+  check('an end button is shown for our own child server', await view.evaluate(`!!document.querySelector('${endSelector(keep.port)}')`))
+  const dialogsBefore = await dialogCount()
+  await clickEnd(keep.port, CANCELLED)
+  const dialogs = await mainEval('globalThis.__agentPetsE2E.messageBoxCalls.slice()')
+  const confirmDialog = dialogs.at(-1)
+  check('cancel path shows exactly one host dialog naming the port, process and pid', dialogs.length === dialogsBefore + 1 && confirmDialog.message.includes(String(keep.port)) && confirmDialog.message.includes(String(keep.pid)) && confirmDialog.message.includes('node'), JSON.stringify(confirmDialog))
+  check('dialog buttons are [cancel, end] so the default focus is cancel', confirmDialog.buttons.length === 2, JSON.stringify(confirmDialog.buttons))
+  check('cancelling leaves the server running', isAlive(keep.pid))
+
+  const victim = await startChildServer()
+  await sleep(6_000)
+  await refreshRow(victim.port)
+  // Windows 上不帶 /F 的 taskkill 通常結束不了主控台程式，會出現第二個強制結束確認框，所以排兩次「確認」。
+  await mainEval('globalThis.__agentPetsE2E.messageBoxResponses.push(1, 1); true')
+  const before = await dialogCount()
+  await clickEnd(victim.port, ENDED)
+  lastLoadAt = Date.now()
+  await mainEval('globalThis.__agentPetsE2E.messageBoxResponses.length = 0; true')
+  await Promise.race([victim.exited, sleep(15_000)])
+  check('confirming ends exactly the chosen child server', !isAlive(victim.pid) && isAlive(keep.pid), `victim alive=${isAlive(victim.pid)} keep alive=${isAlive(keep.pid)}`)
+  check('the driver and the app were not ended', isAlive(process.pid) && appPid !== null && isAlive(appPid))
+  const used = (await dialogCount()) - before
+  check('one dialog on POSIX, one or two on Windows (second one force-ends)', process.platform === 'win32' ? used >= 1 && used <= 2 : used === 1, used)
+
+  await mainEval('globalThis.__agentPetsE2E.messageBoxResponses.length = 0; true')
+  await clickEnd(keep.port, CANCELLED)
+  await clickEnd(keep.port, CANCELLED)
+  await clickEnd(keep.port, CANCELLED)
+  const beforeLocked = await dialogCount()
+  const denied = await clickEnd(keep.port, /(denied)/, { reload: false })
+  const afterLocked = await dialogCount()
+  check('after three consecutive cancels the next call is denied without a dialog', beforeLocked === afterLocked, `${beforeLocked}/${afterLocked} status=${denied}`)
+  check('the locked-out call left the server running', isAlive(keep.pid))
 }
 
 const printLogTail = () => { console.error('--- app log tail ---'); console.error(log.split('\n').slice(-40).join('\n')) }
 function teardown() {
   for (const server of servers) { try { server.close() } catch {} }
+  killChildren()
   killApp()
   try { removeRoot() } catch (error) { console.error(`could not remove temp root: ${error.message}`) }
 }

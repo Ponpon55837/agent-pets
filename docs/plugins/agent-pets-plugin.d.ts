@@ -4,7 +4,7 @@ export type PluginErrorCode =
   | 'host_not_allowed' | 'disabled' | 'queue_full' | 'duplicate' | 'not_found'
   | 'too_many_enabled' | 'host_unavailable' | 'too_many_redirects' | 'secret_unavailable'
   | 'secret_not_found' | 'settings_invalid' | 'schedule_invalid' | 'agent_status_unavailable' | 'denied'
-  | 'port_inventory_unavailable' | 'entry_stale' | 'not_openable'
+  | 'port_inventory_unavailable' | 'entry_stale' | 'not_openable' | 'process_protected'
 
 export interface PluginCodedError extends Error {
   code: PluginErrorCode
@@ -285,7 +285,7 @@ export interface PluginThemeApi {
 
 /** One TCP listening socket. Render `processName` with textContent: any program can choose its own name. */
 export interface LocalPortEntry {
-  /** Opaque token for `ports.openInBrowser`. Valid for 30 seconds and only for the plugin that received it. */
+  /** Opaque token for `ports.openInBrowser` and `ports.terminate`. Valid for 30 seconds and only for the plugin that received it. */
   id: string
   /** 1–65535. */
   port: number
@@ -507,6 +507,14 @@ export interface AgentPetsPluginPanelApi {
      * Rejects: denied, not_permitted, invalid_request, entry_stale, not_openable, rate_limited, port_inventory_unavailable, host_unavailable, disabled.
      */
     openInBrowser(id: string): Promise<{ opened: true }>
+    /**
+     * Ask to end the program that holds a port. Requires permissions.localPorts.terminate and a current trusted click or keyboard activation.
+     * The host shows its own confirmation dialog every time (default button: Cancel) and asks a second time before force-ending a program that did not exit within 3 seconds.
+     * Results: `terminated`; `still_listening` (the program ended or survived but something still listens on the port, for example a cluster worker); `cancelled` (the user said no); `gone` (the program was already gone).
+     * At most 10 calls per minute per plugin and one open dialog at a time (a second call rejects with rate_limited). After three consecutive cancels every call rejects with denied for 10 minutes without a dialog.
+     * Rejects: denied, not_permitted, invalid_request, entry_stale, process_protected, rate_limited, port_inventory_unavailable, host_unavailable, disabled.
+     */
+    terminate(id: string): Promise<{ result: 'terminated' | 'still_listening' | 'cancelled' | 'gone' }>
   }
   ui: {
     postMessage(data: PluginJsonValue): Promise<{ delivered: boolean }>
