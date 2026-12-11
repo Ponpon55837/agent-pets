@@ -9,12 +9,16 @@ import {
   type PortInventorySnapshot,
 } from '../src/types/local-ports.ts'
 import {
-  classifyBind,
+  classifyAddress,
   parseLsof,
+  parseProcBootTime,
+  parseProcStatStartTicks,
   parsePsProcesses,
   parseProcNetTcp,
   parseWindowsNetstat,
   parseWindowsProcesses,
+  procStartedAtMs,
+  sanitizeExecutablePath,
   sanitizeProcessName,
   type SocketRecord,
 } from './port-inventory-parse.ts'
@@ -22,7 +26,7 @@ import {
 const TOOL_TIMEOUT_MS = 10_000
 const MAX_BUFFER_BYTES = 8 * 1024 * 1024
 const MAX_ENTRIES = 512
-const CACHE_TTL_MS = 5000
+export const PORT_INVENTORY_CACHE_TTL_MS = 5000
 const DEFAULT_WINDOWS_ROOT = 'C:\\Windows'
 const WINDOWS_ROOT_PATTERN = /^[A-Za-z]:\\[^"<>|?*\r\n]+$/
 const POSIX_ENV: NodeJS.ProcessEnv = { LC_ALL: 'C', LANG: 'C', PATH: '/usr/sbin:/usr/bin:/sbin:/bin' }
@@ -30,7 +34,7 @@ const WINDOWS_PROCESS_SCRIPT = [
   '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
   '$m = @{}; Get-CimInstance -ClassName Win32_SessionProcess | ForEach-Object { $m[[int]$_.Dependent.Handle] = $_.Antecedent.LogonId }',
   "'self {0}' -f $m[$PID]",
-  "Get-CimInstance -ClassName Win32_Process -Property ProcessId,CreationDate,Name | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { '-' }), $(if ($m.ContainsKey([int]$_.ProcessId)) { $m[[int]$_.ProcessId] } else { '-' }), $_.Name }",
+  "Get-CimInstance -ClassName Win32_Process -Property ProcessId,CreationDate,Name,ExecutablePath | ForEach-Object { \"{0} {1} {2} {3}`t{4}\" -f $_.ProcessId, $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { '-' }), $(if ($m.ContainsKey([int]$_.ProcessId)) { $m[[int]$_.ProcessId] } else { '-' }), $_.Name, $_.ExecutablePath }",
 ].join('\n')
 const LSOF_PATH = '/usr/sbin/lsof'
 const PS_ARGS = ['-A', '-o', 'pid=,uid=,lstart=,comm='] as const
@@ -38,7 +42,6 @@ const PS_ARGS = ['-A', '-o', 'pid=,uid=,lstart=,comm='] as const
 const DELETED_EXE_SUFFIX = / \(deleted\)$/
 const PS_ENV: NodeJS.ProcessEnv = { ...POSIX_ENV, TZ: 'UTC0' }
 const SOCKET_LINK = /^socket:\[(\d+)\]$/
-const LINUX_PS_CANDIDATES = ['/bin/ps', '/usr/bin/ps'] as const
 const BIND_RANK: Readonly<Record<LocalPortBind, number>> = { loopback: 0, other: 1, all: 2 }
 
 type SupportedPlatform = 'darwin' | 'linux' | 'win32'
@@ -78,6 +81,7 @@ interface ProcessInfo {
   owned: boolean
   name: string | null
   startedAt: number | null
+  path: string | null
 }
 
 interface CapturedSocket extends SocketRecord {
@@ -157,22 +161,18 @@ function strictParse<T>(parse: (stdout: string) => T, stdout: string): T {
   }
 }
 
-function firstExisting(context: CaptureContext, candidates: readonly string[]): string | null {
-  return candidates.find(candidate => context.fileExists(candidate)) ?? null
-}
-
 function posixProcesses(psStdout: string | null, currentUid: number | null): Map<number, ProcessInfo> {
   const processes = new Map<number, ProcessInfo>()
   if (psStdout === null || currentUid === null) return processes
   for (const [pid, entry] of parsePsProcesses(psStdout)) {
-    processes.set(pid, { owned: entry.uid === currentUid, name: entry.name, startedAt: entry.startedAt })
+    processes.set(pid, { owned: entry.uid === currentUid, name: entry.name, startedAt: entry.startedAt, path: entry.name })
   }
   return processes
 }
 
 async function captureDarwin(context: CaptureContext): Promise<CaptureResult> {
   const [lsof, ps] = await Promise.all([
-    runTool(context, LSOF_PATH, ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcn'], POSIX_ENV),
+    runTool(context, LSOF_PATH, ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcnt'], POSIX_ENV),
     runOptional(context, '/bin/ps', PS_ARGS, PS_ENV),
   ])
   // lsof 在沒有任何監聽 socket 時以 1 結束，輸出為空，仍交給嚴格解析。
@@ -217,13 +217,13 @@ async function captureLinux(context: CaptureContext): Promise<CaptureResult> {
   const owners = mine.length === 0 ? new Map<number, Set<number>>() : await socketInodePids(context.procFs, new Set(mine.map(socket => socket.inode)))
   const pids = new Set<number>()
   for (const socket of mine) for (const pid of owners.get(socket.inode) ?? []) pids.add(pid)
-  const psPath = pids.size === 0 ? null : firstExisting(context, LINUX_PS_CANDIDATES)
-  const psStdout = psPath === null ? null : await runOptional(context, psPath, PS_ARGS, PS_ENV)
-  const starts = psStdout === null ? new Map() : parsePsProcesses(psStdout)
+  const bootTime = pids.size === 0 ? null : parseProcBootTime(await readOptional(() => context.procFs.readFile('/proc/stat')) ?? '')
   const processes = new Map<number, ProcessInfo>()
   await Promise.all(Array.from(pids).map(async pid => {
     const exe = await readOptional(() => context.procFs.readlink(`/proc/${pid}/exe`))
-    processes.set(pid, { owned: true, name: exe === null ? null : exe.replace(DELETED_EXE_SUFFIX, ''), startedAt: starts.get(pid)?.startedAt ?? null })
+    const ticks = bootTime === null ? null : parseProcStatStartTicks(await readOptional(() => context.procFs.readFile(`/proc/${pid}/stat`)) ?? '')
+    const path = exe === null ? null : exe.replace(DELETED_EXE_SUFFIX, '')
+    processes.set(pid, { owned: true, name: path, startedAt: bootTime === null || ticks === null ? null : procStartedAtMs(bootTime, ticks), path })
   }))
   const sockets: CapturedSocket[] = []
   for (const socket of listening) {
@@ -234,7 +234,7 @@ async function captureLinux(context: CaptureContext): Promise<CaptureResult> {
   return { sockets, processes }
 }
 
-function windowsRoot(systemRoot: string | undefined): string {
+export function windowsRoot(systemRoot: string | undefined): string {
   return systemRoot !== undefined && WINDOWS_ROOT_PATTERN.test(systemRoot) ? systemRoot : DEFAULT_WINDOWS_ROOT
 }
 
@@ -247,7 +247,7 @@ async function captureWin32(context: CaptureContext): Promise<CaptureResult> {
   const table = powershell === null ? null : parseWindowsProcesses(powershell)
   const processes = new Map<number, ProcessInfo>()
   for (const [pid, entry] of table?.processes ?? []) {
-    processes.set(pid, { owned: table?.self != null && entry.logonId === table.self, name: entry.name, startedAt: entry.startedAt })
+    processes.set(pid, { owned: table?.self != null && entry.logonId === table.self, name: entry.name, startedAt: entry.startedAt, path: entry.path })
   }
   const sockets = strictParse(parseWindowsNetstat, netstat).map((socket): CapturedSocket => ({ ...socket, ownedHint: null }))
   return { sockets, processes }
@@ -272,6 +272,8 @@ interface Group {
   name: string | null
   startedAt: number | null
   owned: boolean
+  ipv4: boolean
+  path: string | null
 }
 
 function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEntry[]; truncated: boolean } {
@@ -281,10 +283,11 @@ function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEn
     const reused = info?.startedAt != null && info.startedAt > t0
     const owned = socket.pid !== null && info !== undefined && !reused && (socket.ownedHint ?? info.owned)
     const key = owned ? `p:${socket.pid}:${socket.port}` : `u:${socket.port}`
-    const bind = classifyBind(socket.address)
+    const { bind, family } = classifyAddress(socket.address, socket.family)
     const existing = groups.get(key)
     if (existing) {
       if (BIND_RANK[bind] > BIND_RANK[existing.bind]) existing.bind = bind
+      if (family === 'ipv4') existing.ipv4 = true
       continue
     }
     const rawName = owned ? info?.name ?? socket.name : null
@@ -295,6 +298,8 @@ function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEn
       name: rawName === null ? null : sanitizeProcessName(rawName),
       startedAt: owned ? info?.startedAt ?? null : null,
       owned,
+      ipv4: family === 'ipv4',
+      path: owned ? sanitizeExecutablePath(info?.path) : null,
     })
   }
   const sorted = Array.from(groups.values()).sort((a, b) => a.port - b.port || (a.pid ?? Infinity) - (b.pid ?? Infinity))
@@ -309,12 +314,22 @@ function assemble(result: CaptureResult, t0: number): { entries: PortInventoryEn
       via: known.via,
       startedAt: group.startedAt,
       knownService: known.knownService,
+      ...(group.owned ? { ipv4: group.ipv4, executablePath: group.path } : {}),
     }
   })
   return { entries, truncated: sorted.length > MAX_ENTRIES }
 }
 
-export function createPortInventory(deps: PortInventoryDependencies = {}): { list(): Promise<PortInventorySnapshot> } {
+export interface PortInventoryListOptions {
+  /** 為 true 時一定在呼叫之後才開始新的查詢，不回傳也不加入較早開始的查詢。 */
+  fresh?: boolean
+}
+
+export interface PortInventory {
+  list(options?: PortInventoryListOptions): Promise<PortInventorySnapshot>
+}
+
+export function createPortInventory(deps: PortInventoryDependencies = {}): PortInventory {
   const platform = deps.platform ?? process.platform
   const now = deps.now ?? Date.now
   const context: CaptureContext = {
@@ -327,6 +342,7 @@ export function createPortInventory(deps: PortInventoryDependencies = {}): { lis
   let cached: PortInventorySnapshot | null = null
   let failure: { error: PortInventoryUnavailableError; at: number } | null = null
   let inFlight: Promise<PortInventorySnapshot> | null = null
+  let queuedFresh: Promise<PortInventorySnapshot> | null = null
 
   async function capture(): Promise<PortInventorySnapshot> {
     const t0 = now()
@@ -337,27 +353,43 @@ export function createPortInventory(deps: PortInventoryDependencies = {}): { lis
     return { entries, truncated, capturedAt: now(), platformSupport: PLATFORM_SUPPORT[key] }
   }
 
+  function start(): Promise<PortInventorySnapshot> {
+    const running = capture()
+      .then(snapshot => {
+        cached = snapshot
+        failure = null
+        return snapshot
+      })
+      .catch((error: unknown) => {
+        failure = { error: error instanceof PortInventoryUnavailableError ? error : unavailable(), at: now() }
+        throw failure.error
+      })
+      .finally(() => {
+        if (inFlight === running) inFlight = null
+      })
+    inFlight = running
+    return running
+  }
+
+  function startFresh(): Promise<PortInventorySnapshot> {
+    if (queuedFresh) return queuedFresh
+    const previous = inFlight
+    const queued: Promise<PortInventorySnapshot> = (previous ? previous.then(() => undefined, () => undefined) : Promise.resolve()).then(() => {
+      queuedFresh = null
+      return start()
+    })
+    queuedFresh = queued
+    return queued
+  }
+
   return {
-    list(): Promise<PortInventorySnapshot> {
+    list(options: PortInventoryListOptions = {}): Promise<PortInventorySnapshot> {
+      if (options.fresh === true) return startFresh()
       const age = cached ? now() - cached.capturedAt : -1
-      if (cached && age >= 0 && age < CACHE_TTL_MS) return Promise.resolve(cached)
+      if (cached && age >= 0 && age < PORT_INVENTORY_CACHE_TTL_MS) return Promise.resolve(cached)
       const failureAge = failure ? now() - failure.at : -1
-      if (failure && failureAge >= 0 && failureAge < CACHE_TTL_MS) return Promise.reject(failure.error)
-      if (inFlight) return inFlight
-      inFlight = capture()
-        .then(snapshot => {
-          cached = snapshot
-          failure = null
-          return snapshot
-        })
-        .catch((error: unknown) => {
-          failure = { error: error instanceof PortInventoryUnavailableError ? error : unavailable(), at: now() }
-          throw failure.error
-        })
-        .finally(() => {
-          inFlight = null
-        })
-      return inFlight
+      if (failure && failureAge >= 0 && failureAge < PORT_INVENTORY_CACHE_TTL_MS) return Promise.reject(failure.error)
+      return inFlight ?? queuedFresh ?? start()
     },
   }
 }

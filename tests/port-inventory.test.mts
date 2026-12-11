@@ -33,10 +33,10 @@ const PS_TEXT = [
 ].join('\n')
 
 const LSOF_TEXT = [
-  'p100', 'cControlCenter', 'f7', 'n*:5000', 'f8', 'n*:8080',
-  'p200', 'cnode', 'f21', 'n127.0.0.1:5173', 'f22', 'n[::1]:5173',
-  'p300', 'claunchd', 'f3', 'n*:22',
-  'p400', 'cghost', 'f3', 'n*:9999',
+  'p100', 'cControlCenter', 'f7', 'tIPv4', 'n*:5000', 'f8', 'tIPv4', 'n*:8080',
+  'p200', 'cnode', 'f21', 'tIPv4', 'n127.0.0.1:5173', 'f22', 'tIPv6', 'n[::1]:5173',
+  'p300', 'claunchd', 'f3', 'tIPv4', 'n*:22',
+  'p400', 'cghost', 'f3', 'tIPv4', 'n*:9999',
 ].join('\n')
 
 function darwinInventory(overrides: Record<string, Reply> = {}, calls: Call[] = []) {
@@ -59,7 +59,7 @@ const NETSTAT_TEXT = [
 const WIN_PS = [
   'self 999999',
   '1696 1600000000000 997 svchost.exe',
-  '9000 1700000000000 999999 node.exe',
+  '9000 1700000000000 999999 node.exe\tC:\\dev\\node.exe',
   '7000 1700000005000 999999 wslrelay.exe',
   '7100 1700000006000 555555 other.exe',
   '5555 1700000007000 999999 self.exe',
@@ -104,7 +104,7 @@ test('registry applies the AirPlay service only to its listed ports', async () =
 
 test('darwin names come from ps comm because lsof truncates the command', async () => {
   const snapshot = await darwinInventory({
-    '/usr/sbin/lsof': { stdout: ['p500', 'ccom.docke', 'f9', 'n127.0.0.1:6443'].join('\n') },
+    '/usr/sbin/lsof': { stdout: ['p500', 'ccom.docke', 'f9', 'tIPv4', 'n127.0.0.1:6443'].join('\n') },
     '/bin/ps': { stdout: '  500   501 Thu Dec 11 13:56:56 2026 /Applications/Docker.app/Contents/MacOS/com.docker.backend\n' },
   }).list()
   assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.processName, entry.via]), [[6443, 'com.docker.backend', 'container']])
@@ -116,7 +116,7 @@ test('darwin passes exact paths, args and a fixed environment', async () => {
   assert.deepEqual(calls.map(call => call.file).sort(), ['/bin/ps', '/usr/sbin/lsof'])
   const lsof = calls.find(call => call.file === '/usr/sbin/lsof')
   const ps = calls.find(call => call.file === '/bin/ps')
-  assert.deepEqual(lsof?.args, ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcn'])
+  assert.deepEqual(lsof?.args, ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcnt'])
   assert.deepEqual(ps?.args, ['-A', '-o', 'pid=,uid=,lstart=,comm='])
   assert.deepEqual(lsof?.env, POSIX_ENV)
   assert.deepEqual(ps?.env, PS_ENV)
@@ -163,7 +163,7 @@ test('an unknown current uid fails closed', async () => {
 })
 
 test('unowned entries on one port collapse and a wider bind wins', async () => {
-  const lsof = ['p300', 'ca', 'n127.0.0.1:80', 'p301', 'cb', 'n*:80', 'p302', 'cc', 'n192.168.1.2:80'].join('\n')
+  const lsof = ['p300', 'ca', 'tIPv4', 'n127.0.0.1:80', 'p301', 'cb', 'tIPv4', 'n*:80', 'p302', 'cc', 'tIPv4', 'n192.168.1.2:80'].join('\n')
   const snapshot = await darwinInventory({ '/usr/sbin/lsof': { stdout: lsof } }).list()
   assert.equal(snapshot.entries.length, 1)
   assert.equal(snapshot.entries[0]?.bind, 'all')
@@ -172,16 +172,16 @@ test('unowned entries on one port collapse and a wider bind wins', async () => {
 
 test('owned sockets of one pid and port merge and sort by port then pid', async () => {
   const ps = '  10 501 Thu Dec 11 13:00:00 2026\n  20 501 Thu Dec 11 13:00:00 2026\n'
-  const lsof = ['p20', 'cb', 'n*:80', 'p10', 'ca', 'n127.0.0.1:80', 'n[::1]:80', 'n192.168.1.2:80'].join('\n')
+  const lsof = ['p20', 'cb', 'tIPv4', 'n*:80', 'p10', 'ca', 'tIPv4', 'n127.0.0.1:80', 'tIPv6', 'n[::1]:80', 'tIPv4', 'n192.168.1.2:80'].join('\n')
   const snapshot = await darwinInventory({ '/usr/sbin/lsof': { stdout: lsof }, '/bin/ps': { stdout: ps } }).list()
   assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.pid, entry.bind]), [[80, 10, 'other'], [80, 20, 'all']])
 })
 
 test('process names are sanitized', async () => {
-  const lsof = 'p100\nc/opt/a\u202Eb\u0007c\nn*:80'
+  const lsof = 'p100\nc/opt/a\u202Eb\u0007c\ntIPv4\nn*:80'
   const snapshot = await darwinInventory({ '/usr/sbin/lsof': { stdout: lsof } }).list()
   assert.equal(snapshot.entries[0]?.processName, 'abc')
-  const separators = await darwinInventory({ '/usr/sbin/lsof': { stdout: 'p100\nca\u2028b\u2029c\nn*:80' } }).list()
+  const separators = await darwinInventory({ '/usr/sbin/lsof': { stdout: 'p100\nca\u2028b\u2029c\ntIPv4\nn*:80' } }).list()
   assert.equal(separators.entries[0]?.processName, 'abc')
 })
 
@@ -235,14 +235,19 @@ function fakeProcFs(fake: FakeProc, reads: string[] = []): PortInventoryProcFs {
   }
 }
 
-function linuxInventory(fake: FakeProc, options: { ps?: Reply; uid?: number; reads?: string[]; calls?: Call[] } = {}) {
+function procStat(ticks: number): string {
+  return `4 (node) S 1 4 4 0 -1 4194304 100 0 0 0 1 2 0 0 20 0 1 0 ${ticks} 12345678 500 18446744073709551615`
+}
+
+const BOOT_SECONDS = 1_700_000_000
+
+function linuxInventory(fake: FakeProc, options: { uid?: number; reads?: string[]; calls?: Call[] } = {}) {
   return createPortInventory({
     platform: 'linux',
     currentUid: options.uid ?? 1000,
     now: () => NOW,
-    fileExists: target => target === '/usr/bin/ps',
     procFs: fakeProcFs(fake, options.reads),
-    runner: fakeRunner({ '/usr/bin/ps': options.ps ?? { stdout: '' } }, options.calls),
+    runner: fakeRunner({}, options.calls),
   })
 }
 
@@ -253,19 +258,24 @@ test('linux reads kernel socket tables and fd links, marks support experimental'
     net: {
       '/proc/net/tcp': [PROC_HEADER, procRow(0, '0100007F:1435', '0A', 1000, 111), procRow(1, '00000000:0016', '0A', 0, 222), procRow(2, '0100007F:C000', '01', 1000, 333)].join('\n'),
       '/proc/net/tcp6': [PROC_HEADER, procRow(0, '00000000000000000000000000000000:1F90', '0A', 1000, 444)].join('\n'),
+      '/proc/stat': `cpu 1 2 3\nbtime ${BOOT_SECONDS}\n`,
+      '/proc/1234/stat': procStat(12_345_678),
     },
     fds: { 1234: { 3: 'socket:[111]', 4: 'pipe:[9]' }, 1235: { 7: 'socket:[444]' }, 1: { 3: 'socket:[222]' } },
     exe: { 1234: '/usr/bin/node', 1235: '/usr/lib/python3.12/bin/python3 (deleted)' },
-  }, { ps: { stdout: '1234 1000 Thu Dec 11 13:56:56 2026\n' }, calls, reads }).list()
+  }, { calls, reads }).list()
   assert.equal(snapshot.platformSupport, 'experimental')
   assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.pid, entry.processName, entry.bind, entry.ownedByCurrentUser]), [
     [22, null, null, 'all', false],
     [5173, 1234, 'node', 'loopback', true],
     [8080, 1235, 'python3', 'all', true],
   ])
-  assert.equal(snapshot.entries.find(entry => entry.pid === 1234)?.startedAt, Date.UTC(2026, 11, 11, 13, 56, 56))
+  assert.equal(snapshot.entries.find(entry => entry.pid === 1234)?.startedAt, BOOT_SECONDS * 1000 + 123_456_780)
+  assert.equal(snapshot.entries.find(entry => entry.pid === 1234)?.executablePath, '/usr/bin/node')
+  assert.equal(snapshot.entries.find(entry => entry.pid === 1235)?.executablePath, '/usr/lib/python3.12/bin/python3')
   assert.equal(snapshot.entries.find(entry => entry.pid === 1235)?.startedAt, null)
-  assert.deepEqual(calls.map(call => [call.file, call.args, call.env]), [['/usr/bin/ps', ['-A', '-o', 'pid=,uid=,lstart=,comm='], PS_ENV]])
+  assert.deepEqual(calls, [])
+  assert.ok(reads.includes('/proc/1234/stat') && reads.includes('/proc/stat'))
   assert.ok(reads.includes('/proc/1234/exe'))
   assert.ok(!reads.includes('/proc/1/exe'))
 })
@@ -311,15 +321,15 @@ test('linux tolerates a missing tcp6 table but not a missing or malformed tcp ta
   await assert.rejects(linuxInventory({ net: { '/proc/net/tcp': tcp, '/proc/net/tcp6': 'garbage line' } }).list(), PortInventoryUnavailableError)
 })
 
-test('linux without ps or with a failing ps keeps ownership but has no start time', async () => {
+test('linux without readable /proc/stat or process stat keeps ownership but has no start time', async () => {
   const fake: FakeProc = {
     net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:0050', '0A', 1000, 111)].join('\n') },
     fds: { 4: { 3: 'socket:[111]' } },
     exe: { 4: '/usr/bin/node' },
   }
-  const noPs = await createPortInventory({ platform: 'linux', currentUid: 1000, now: () => NOW, fileExists: () => false, procFs: fakeProcFs(fake), runner: fakeRunner({}) }).list()
-  const failing = await linuxInventory(fake, { ps: new Error('boom') }).list()
-  for (const snapshot of [noPs, failing]) {
+  const noBoot = await linuxInventory({ ...fake, net: { ...fake.net, '/proc/4/stat': procStat(5) } }).list()
+  const noStat = await linuxInventory({ ...fake, net: { ...fake.net, '/proc/stat': `btime ${BOOT_SECONDS}\n` } }).list()
+  for (const snapshot of [noBoot, noStat]) {
     assert.deepEqual(snapshot.entries.map(entry => [entry.pid, entry.ownedByCurrentUser, entry.startedAt]), [[4, true, null]])
   }
 })
@@ -346,6 +356,8 @@ test('windows owns only processes in the caller logon session and passes exact t
   ])
   assert.equal(snapshot.entries.find(entry => entry.pid === 7000)?.via, 'wsl')
   assert.equal(snapshot.entries.find(entry => entry.pid === 9000)?.startedAt, 1700000000000)
+  assert.equal(snapshot.entries.find(entry => entry.pid === 9000)?.executablePath, 'C:\\dev\\node.exe')
+  assert.equal(snapshot.entries.find(entry => entry.pid === 7000)?.executablePath, null)
   assert.equal(snapshot.entries.find(entry => entry.port === 8080)?.via, null)
   const byFile = new Map(calls.map(call => [call.file, call]))
   assert.deepEqual(byFile.get(NETSTAT)?.args, ['-ano'])
@@ -421,10 +433,10 @@ test('a process that started after the capture began is never owned (darwin, lin
   const darwin = await darwinInventory({ '/bin/ps': { stdout: `  200   501 ${lstart}\n` } }).list()
   assert.deepEqual(darwin.entries.filter(entry => entry.port === 5173).map(entry => [entry.pid, entry.processName, entry.startedAt, entry.ownedByCurrentUser]), [[null, null, null, false]])
   const linux = await linuxInventory({
-    net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:0050', '0A', 1000, 111)].join('\n') },
+    net: { '/proc/net/tcp': [PROC_HEADER, procRow(0, '00000000:0050', '0A', 1000, 111)].join('\n'), '/proc/stat': `btime ${NOW / 1000}\n`, '/proc/4/stat': procStat(100) },
     fds: { 4: { 3: 'socket:[111]' } },
     exe: { 4: '/usr/bin/node' },
-  }, { ps: { stdout: `4 1000 ${lstart}\n` } }).list()
+  }).list()
   assert.deepEqual(linux.entries.map(entry => [entry.pid, entry.processName, entry.startedAt, entry.ownedByCurrentUser]), [[null, null, null, false]])
   const win = await windowsInventory({ [POWERSHELL]: { stdout: WIN_PS.replace('9000 1700000000000', `9000 ${late}`) } }).list()
   assert.deepEqual(win.entries.filter(entry => entry.port === 5173).map(entry => [entry.pid, entry.processName, entry.startedAt, entry.ownedByCurrentUser]), [[null, null, null, false]])
@@ -434,12 +446,12 @@ test('a process that started after the capture began is never owned (darwin, lin
 
 test('output is truncated at 512 entries', async () => {
   const lines: string[] = ['p100', 'cnode']
-  for (let port = 1; port <= 600; port += 1) lines.push(`n*:${port}`)
+  for (let port = 1; port <= 600; port += 1) lines.push('tIPv4', `n*:${port}`)
   const snapshot = await darwinInventory({ '/usr/sbin/lsof': { stdout: lines.join('\n') } }).list()
   assert.equal(snapshot.entries.length, 512)
   assert.equal(snapshot.truncated, true)
   assert.equal(snapshot.entries[511]?.port, 512)
-  lines.length = 2 + 512
+  lines.length = 2 + 2 * 512
   const exact = await darwinInventory({ '/usr/sbin/lsof': { stdout: lines.join('\n') } }).list()
   assert.equal(exact.entries.length, 512)
   assert.equal(exact.truncated, false)
@@ -507,4 +519,100 @@ test('unsupported platforms are unavailable without running anything', async () 
     await assert.rejects(inventory.list(), PortInventoryUnavailableError)
   }
   assert.equal(calls.length, 0)
+})
+
+test('owned entries carry a host-only IPv4 flag derived from their socket addresses', async () => {
+  const mixed = await darwinInventory().list()
+  assert.equal(mixed.entries.find(entry => entry.pid === 200)?.ipv4, true)
+  assert.equal(mixed.entries.find(entry => entry.pid === 100)?.ipv4, true)
+  const v6Only = await darwinInventory({ '/usr/sbin/lsof': { stdout: ['p200', 'cnode', 'f21', 'tIPv6', 'n[::1]:5173', 'p100', 'cControlCenter', 'f7', 'tIPv6', 'n[::]:8080'].join('\n') } }).list()
+  assert.equal(v6Only.entries.find(entry => entry.pid === 200)?.ipv4, false)
+  assert.equal(v6Only.entries.find(entry => entry.pid === 100)?.ipv4, false)
+  const mapped = await darwinInventory({ '/usr/sbin/lsof': { stdout: ['p200', 'cnode', 'f21', 'tIPv6', 'n[::ffff:127.0.0.1]:5173'].join('\n') } }).list()
+  assert.equal(mapped.entries[0]?.ipv4, true)
+  assert.ok(!('ipv4' in (mixed.entries.find(entry => entry.port === 22) ?? {})))
+  const windows = await windowsInventory().list()
+  assert.equal(windows.entries.find(entry => entry.pid === 9000)?.ipv4, true)
+})
+
+function gatedInventory() {
+  let clock = 1_000
+  const lsofCalls: Array<() => void> = []
+  const runner: PortInventoryRunner = async file => {
+    if (file !== '/usr/sbin/lsof') return { stdout: PS_TEXT, exitCode: 0 }
+    await new Promise<void>(resolve => lsofCalls.push(resolve))
+    return { stdout: LSOF_TEXT, exitCode: 0 }
+  }
+  const inventory = createPortInventory({ platform: 'darwin', currentUid: 501, now: () => clock, runner })
+  return { inventory, lsofCalls, tick: (ms: number) => { clock += ms } }
+}
+
+const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+
+test('a fresh list never joins a capture that started before the call', async () => {
+  const { inventory, lsofCalls, tick } = gatedInventory()
+  const early = inventory.list()
+  await settle()
+  assert.equal(lsofCalls.length, 1)
+  tick(10)
+  const fresh = inventory.list({ fresh: true })
+  const alsoFresh = inventory.list({ fresh: true })
+  await settle()
+  assert.equal(lsofCalls.length, 1, 'the earlier capture is still the only one running')
+  lsofCalls[0]!()
+  const first = await early
+  tick(10)
+  await settle()
+  assert.equal(lsofCalls.length, 2, 'the fresh capture starts only after the call')
+  lsofCalls[1]!()
+  const [second, secondAgain] = await Promise.all([fresh, alsoFresh])
+  assert.notEqual(second, first)
+  assert.equal(second, secondAgain, 'fresh callers that arrived before it started share it')
+  assert.ok(second.capturedAt >= first.capturedAt + 10)
+  assert.equal(await inventory.list(), second, 'the fresh result becomes the cache')
+  assert.equal(lsofCalls.length, 2)
+})
+
+test('a fresh list arriving while a fresh capture runs starts another one and bypasses cache and failure', async () => {
+  const { inventory, lsofCalls } = gatedInventory()
+  const first = inventory.list({ fresh: true })
+  await settle()
+  lsofCalls[0]!()
+  const firstSnapshot = await first
+  assert.equal(await inventory.list(), firstSnapshot)
+  const second = inventory.list({ fresh: true })
+  await settle()
+  const third = inventory.list({ fresh: true })
+  await settle()
+  assert.equal(lsofCalls.length, 2)
+  lsofCalls[1]!()
+  const secondSnapshot = await second
+  await settle()
+  assert.equal(lsofCalls.length, 3, 'a call made after the second capture started needs its own capture')
+  lsofCalls[2]!()
+  const thirdSnapshot = await third
+  assert.notEqual(secondSnapshot, firstSnapshot)
+  assert.notEqual(thirdSnapshot, secondSnapshot)
+})
+
+test('a fresh list reports a failed capture and does not reuse a cached failure', async () => {
+  let fail = true
+  const runner: PortInventoryRunner = async file => {
+    if (file === '/usr/sbin/lsof' && fail) throw new Error('boom')
+    return { stdout: file === '/usr/sbin/lsof' ? LSOF_TEXT : PS_TEXT, exitCode: 0 }
+  }
+  const inventory = createPortInventory({ platform: 'darwin', currentUid: 501, now: () => 1_000, runner })
+  await assert.rejects(inventory.list({ fresh: true }), PortInventoryUnavailableError)
+  await assert.rejects(inventory.list(), PortInventoryUnavailableError)
+  fail = false
+  assert.ok((await inventory.list({ fresh: true })).entries.length > 0)
+  assert.ok((await inventory.list()).entries.length > 0)
+})
+
+test('a wildcard lsof socket takes its IP family from the lsof type field, so an IPv6-only listener is never treated as IPv4', async () => {
+  const lsof = ['p10', 'ca', 'f3', 'tIPv6', 'n*:7000', 'f4', 'tIPv4', 'n*:7001', 'p20', 'cb', 'f3', 'tIPv4', 'n*:7002', 'f4', 'tIPv6', 'n*:7002'].join('\n')
+  const ps = '  10 501 Thu Dec 11 13:00:00 2026 /usr/local/bin/a\n  20 501 Thu Dec 11 13:00:00 2026 b\n'
+  const snapshot = await darwinInventory({ '/usr/sbin/lsof': { stdout: lsof }, '/bin/ps': { stdout: ps } }).list()
+  assert.deepEqual(snapshot.entries.map(entry => [entry.port, entry.ipv4]), [[7000, false], [7001, true], [7002, true]])
+  assert.deepEqual(snapshot.entries.map(entry => entry.executablePath), ['/usr/local/bin/a', '/usr/local/bin/a', null])
 })

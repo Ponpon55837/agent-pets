@@ -42,6 +42,15 @@ node --experimental-strip-types scripts/e2e-real-hook.mts --home <home> --cold-s
 
 腳本會用 `e2e-isolated-electron.mjs --reuse-root` 以同一個 HOME 重新啟動 app，從啟動那一刻起每 `--interval` ms 對一個新 session 送一個 `Stop`，最後分開列出主程序收到幾個、寵物畫面收到幾個，以及 Electron 建立、載入 main.js、寫入啟動標記、事件埠監聽的時間點。app 啟動時會把部署的 hook 換回送往 17373 的版本，所以冷啟動改用 `~/.desktop-pet-e2e/` 裡不會被覆寫的副本，事件不會送到正式版。埠已被佔用時腳本拒絕執行。
 
+## 範例插件驗收（port-manager）
+
+```bash
+pnpm exec vite build
+node scripts/e2e-port-manager.mjs      # 一律螢幕外、showInactive；結束時刪除暫存 root
+```
+
+在隔離 app 裡以開發者模式安裝 `docs/plugins/examples/port-manager`、啟用，並只對腳本自己啟動的 `node:http` server 動作：驗證面板列出的連接埠、pid 與程序名稱，程式化點擊被 `denied`，`webContents.sendInputEvent` 的可信任點擊讓 `shell.openExternal` 只收到 `http://127.0.0.1:<port>/`，Worker 對新出現的 server 送出純文字通知，並在面板頁嘗試 fetch、WebSocket、WebRTC（STUN／TURN，UDP 與 TCP）、form、prefetch、img、sendBeacon，以本機 HTTP／UDP／TCP sink 與 CDP Network 事件確認沒有東西離開。啟動器把 `shell.openExternal` 與 `dialog.showMessageBox` 換成記錄用的假實作，不會開啟真實瀏覽器或對話框。`--webrtc-policy <值>` 只用於實驗某個 WebRTC 政策對 sink 的影響。
+
 ## CI 冒煙測試
 
 CI 與本機都用 `scripts/ci-smoke-electron.mjs` 確認建置出的 app 真的能跑起來（script 名稱 `pnpm run test:smoke`）：

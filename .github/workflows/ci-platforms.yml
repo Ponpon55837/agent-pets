@@ -13,8 +13,19 @@ on:
       - 'scripts/ci-smoke-electron.mjs'
       - 'scripts/e2e-isolated-electron.mjs'
       - 'electron/port-inventory*.ts'
+      - 'electron/plugin-local-ports*.ts'
+      - 'electron/plugin-storage-directory.ts'
+      - 'electron/plugin-session-egress.ts'
+      - 'electron/plugin-panel-view.ts'
+      - 'electron/plugin-host-assets.ts'
+      - 'electron/plugin-protocol.ts'
       - 'src/types/local-ports.ts'
       - 'tests/port-inventory*.test.mts'
+      - 'tests/plugin-local-ports*.test.mts'
+      - 'tests/plugin-storage-directory.test.mts'
+      - 'tests/plugin-session-egress.test.mts'
+      - 'tests/plugin-panel-view.test.mts'
+      - 'tests/plugin-host-assets.test.mts'
 
 permissions:
   contents: read
