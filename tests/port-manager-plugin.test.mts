@@ -62,7 +62,7 @@ function rejectsFor(signature: string): string[] {
 }
 
 test('manifest is valid, keeps the id apart from the upstream example and declares no network or links', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')) as Record<string, any>
+  const manifest = readManifest()
   const parsed = parsePluginManifest(manifest)
   assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error)
   assert.equal(manifest.id, 'local-port-manager')
@@ -111,7 +111,7 @@ test('every code the host can reject with has plain-language copy in both locale
   assert.deepEqual([...OPERATION_ERRORS.storageGet].sort(), rejectsFor('get(key: string): Promise<{ found').sort())
   assert.deepEqual([...OPERATION_ERRORS.storageSet].sort(), rejectsFor('set(key: string').sort())
   for (const locale of LOCALES) {
-    for (const [operation, codes] of Object.entries(OPERATION_ERRORS)) {
+    for (const [operation, codes] of Object.entries(OPERATION_ERRORS) as Array<[string, Iterable<string>]>) {
       for (const code of codes) {
         const message = describeError(operation, code, locale)
         assert.ok(message.length > 10, `${locale} ${operation}.${code}`)
@@ -164,6 +164,9 @@ async function watcher(locale = 'zh-TW') {
     ports: { list: async () => { const next = queue.shift(); if (next instanceof Error) throw next; return snapshot(next ?? []) } },
     feed: { notify: async (item: { title: string; body: string; dedupeKey: string }) => { notifications.push(item); return { itemId: 'x', delivery: 'center' } } },
     log: { warn: async (message: string) => { warnings.push(message); return { logged: true } } },
+    storage: undefined,
+    badge: undefined,
+    ui: undefined,
     systemLanguage: locale,
   }).poll
   return { poll, queue, notifications, warnings }
@@ -194,6 +197,9 @@ test('quiet errors keep the baseline; unexpected errors are logged with the code
     ports: { list: async () => { throw coded('boom') } },
     feed: { notify: async () => ({}) },
     log: { warn: () => { throw coded('rate_limited') } },
+    storage: undefined,
+    badge: undefined,
+    ui: undefined,
     systemLanguage: 'zh-TW',
   }).poll
   await throwing()
@@ -283,8 +289,8 @@ function controllerHarness(results: Array<unknown>) {
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
     isHidden: () => hidden,
-    onSnapshot: value => { snapshots.push(value) },
-    onError: (code, retry) => { errors.push([code, retry]) },
+    onSnapshot: (value: unknown) => { snapshots.push(value) },
+    onError: (code: string, retry: number | null) => { errors.push([code, retry]) },
     onBusy: () => {},
   })
   return { clock, calls, snapshots, errors, controller, hide: (value: boolean) => { hidden = value } }
@@ -569,6 +575,8 @@ async function storageWatcher(stored: Array<unknown>) {
         return next === undefined ? { found: false, value: null } : { found: true, value: next }
       },
     },
+    badge: undefined,
+    ui: undefined,
     systemLanguage: 'zh-TW',
   }).poll
   return { poll, queue, notifications, warnings }
@@ -627,8 +635,22 @@ test('updating from 0.1.0 adds only the storage unit and needs no extra acknowle
 
 const { SETTINGS, COMMANDS, SNOOZE_MS, BADGE_TEXT_MAX, sanitizeSettings, defaultSettings, badgeFor, formatCount, stoppedNotificationFor } = core
 
+type Localized = Record<string, string>
+type ManifestJson = {
+  id: string
+  version: string
+  name: Localized
+  permissions: { localPorts: Record<string, boolean>, schedule: { minIntervalSec: number }, storage: boolean } & Record<string, unknown>
+  contributes: {
+    settings: { properties: Record<string, Record<string, unknown>> }
+    commands: Array<{ id: string, title: Localized }>
+    tray: { commands: string[] }
+    badge: boolean
+  } & Record<string, unknown>
+} & Record<string, unknown>
+
 function readManifest() {
-  return JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')) as Record<string, any>
+  return JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')) as ManifestJson
 }
 
 test('settings in plugin.json match the SETTINGS table and every title fits the form', () => {
@@ -646,9 +668,9 @@ test('settings in plugin.json match the SETTINGS table and every title fits the 
 
 test('commands and tray reference each other, titles fit 32 characters, and the badge is declared', () => {
   const { contributes } = readManifest()
-  assert.deepEqual(contributes.commands.map((command: { id: string }) => command.id), [COMMANDS.snooze, COMMANDS.resume])
+  assert.deepEqual(contributes.commands.map(command => command.id), [COMMANDS.snooze, COMMANDS.resume])
   assert.deepEqual(contributes.tray.commands, [COMMANDS.snooze, COMMANDS.resume])
-  for (const command of contributes.commands) for (const locale of LOCALES) assert.ok(Array.from(command.title[locale] as string).length <= 32)
+  for (const command of contributes.commands) for (const locale of LOCALES) assert.ok(Array.from(command.title[locale] ?? '').length <= 32)
   assert.equal(contributes.badge, true)
   const parsed = parsePluginManifest(readManifest())
   assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error)
@@ -854,7 +876,7 @@ test('activate answers the panel hello with the snooze status and routes tray co
   assert.deepEqual(posted, [{ type: 'status', snoozedUntil: null }])
   listeners.command!(COMMANDS.snooze)
   await new Promise(resolve => setTimeout(resolve, 0))
-  assert.equal((posted.at(-1) as { snoozedUntil: number }).snoozedUntil > Date.now(), true)
+  assert.equal(Number((posted.at(-1) as { snoozedUntil: unknown }).snoozedUntil) > Date.now(), true)
 })
 
 test('the panel reads the language setting at load and falls back to the system language', () => {
