@@ -28,7 +28,7 @@ import {
   pickLocale,
   sortEntries,
 } from '../port-manager/plugin/dist/core.js'
-import plugin, { createPortWatcher, workerLocale } from '../port-manager/plugin/dist/main.js'
+import plugin, { createPortWatcher } from '../port-manager/plugin/dist/main.js'
 
 const pluginRoot = path.resolve('port-manager/plugin')
 const typings = fs.readFileSync(path.resolve('docs/plugins/agent-pets-plugin.d.ts'), 'utf8')
@@ -66,7 +66,7 @@ test('manifest is valid, keeps the id apart from the upstream example and declar
   const parsed = parsePluginManifest(manifest)
   assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error)
   assert.equal(manifest.id, 'local-port-manager')
-  assert.equal(manifest.version, '0.2.0')
+  assert.equal(manifest.version, '0.3.0')
   assert.deepEqual(Object.keys(manifest.permissions).sort(), ['localPorts', 'schedule', 'storage'])
   assert.equal(manifest.permissions.storage, true)
   assert.deepEqual(manifest.permissions.localPorts, { list: true, openInBrowser: true, terminate: true })
@@ -97,8 +97,11 @@ test('locale selection maps any Chinese tag to zh-TW, other tags to en-US and mi
   assert.equal(pickLocale('ja-JP'), 'en-US')
   assert.equal(pickLocale(undefined), 'zh-TW')
   assert.equal(pickLocale(''), 'zh-TW')
-  assert.equal(workerLocale({ navigator: { language: 'en-US' } }), 'en-US')
-  assert.equal(workerLocale({}), 'zh-TW')
+  assert.equal(core.resolveLocale('auto', 'en-US'), 'en-US')
+  assert.equal(core.resolveLocale('auto', undefined), 'zh-TW')
+  assert.equal(core.resolveLocale('zh-TW', 'en-US'), 'zh-TW')
+  assert.equal(core.resolveLocale('en-US', 'zh-TW'), 'en-US')
+  assert.equal(core.resolveLocale('fr-FR', 'en-US'), 'en-US')
 })
 
 test('every code the host can reject with has plain-language copy in both locales', () => {
@@ -161,8 +164,8 @@ async function watcher(locale = 'zh-TW') {
     ports: { list: async () => { const next = queue.shift(); if (next instanceof Error) throw next; return snapshot(next ?? []) } },
     feed: { notify: async (item: { title: string; body: string; dedupeKey: string }) => { notifications.push(item); return { itemId: 'x', delivery: 'center' } } },
     log: { warn: async (message: string) => { warnings.push(message); return { logged: true } } },
-    locale,
-  })
+    systemLanguage: locale,
+  }).poll
   return { poll, queue, notifications, warnings }
 }
 
@@ -191,23 +194,43 @@ test('quiet errors keep the baseline; unexpected errors are logged with the code
     ports: { list: async () => { throw coded('boom') } },
     feed: { notify: async () => ({}) },
     log: { warn: () => { throw coded('rate_limited') } },
-    locale: 'zh-TW',
-  })
+    systemLanguage: 'zh-TW',
+  }).poll
   await throwing()
 })
 
-test('activate polls on the declared interval with a worker locale', async () => {
-  let interval = 0
-  const notifications: Array<{ title: string }> = []
+function activationApi(settings: unknown = {}) {
+  const schedules: Array<{ seconds: number; cancelled: boolean }> = []
+  const listeners: { settings?: (value: unknown) => void; command?: (id: string) => void; message?: (value: unknown) => void } = {}
+  const posted: unknown[] = []
+  const badges: unknown[] = []
   let calls = 0
-  await plugin.activate({
-    schedule: { every: (seconds: number) => { interval = seconds; return () => {} } },
+  const api = {
+    schedule: { every: (seconds: number) => { const entry = { seconds, cancelled: false }; schedules.push(entry); return () => { entry.cancelled = true } } },
     ports: { list: async () => { calls += 1; return snapshot([]) } },
-    feed: { notify: async (item: { title: string }) => { notifications.push(item) } },
+    feed: { notify: async () => ({}) },
     log: { warn: async () => {} },
-  })
-  assert.equal(interval, WORKER_POLL_SECONDS)
-  assert.equal(calls, 1)
+    storage: { get: async () => ({ found: false, value: null }) },
+    badge: { set: async (value: unknown) => { badges.push(value); return { set: true } } },
+    settings: {
+      get: async () => { if (settings instanceof Error) throw settings; return settings },
+      onChange: (callback: (value: unknown) => void) => { listeners.settings = callback; return () => {} },
+    },
+    commands: { onInvoke: (callback: (id: string) => void) => { listeners.command = callback; return () => {} } },
+    ui: {
+      postMessage: async (value: unknown) => { posted.push(value); return { delivered: true } },
+      onMessage: (callback: (value: unknown) => void) => { listeners.message = callback; return () => {} },
+    },
+  }
+  return { api, schedules, listeners, posted, badges, calls: () => calls }
+}
+
+test('activate schedules one poll at the configured interval and polls once', async () => {
+  const { api, schedules, calls } = activationApi()
+  await plugin.activate(api)
+  assert.deepEqual(schedules.map(entry => entry.seconds), [60])
+  assert.ok(60 >= WORKER_POLL_SECONDS)
+  assert.equal(calls(), 1)
 })
 
 test('rows are keyed and sorted stably, and a fresh id alone is not a change', () => {
@@ -546,8 +569,8 @@ async function storageWatcher(stored: Array<unknown>) {
         return next === undefined ? { found: false, value: null } : { found: true, value: next }
       },
     },
-    locale: 'zh-TW',
-  })
+    systemLanguage: 'zh-TW',
+  }).poll
   return { poll, queue, notifications, warnings }
 }
 
@@ -600,4 +623,243 @@ test('updating from 0.1.0 adds only the storage unit and needs no extra acknowle
   assert.deepEqual(addedPermissions, ['storage'])
   const plan = { kind: 'update', signatureChange: 'unchanged', requiresSignatureConfirmation: false, addedPermissions, requiresReconsent: true } as const
   assert.deepEqual(installAcknowledgementReasons(plan), [])
+})
+
+const { SETTINGS, COMMANDS, SNOOZE_MS, BADGE_TEXT_MAX, sanitizeSettings, defaultSettings, badgeFor, formatCount, stoppedNotificationFor } = core
+
+function readManifest() {
+  return JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')) as Record<string, any>
+}
+
+test('settings in plugin.json match the SETTINGS table and every title fits the form', () => {
+  const properties = readManifest().contributes.settings.properties as Record<string, Record<string, unknown>>
+  assert.deepEqual(Object.keys(properties).sort(), Object.keys(SETTINGS).sort())
+  for (const [key, definition] of Object.entries(SETTINGS) as Array<[string, Record<string, unknown>]>) {
+    const { title, ...shape } = properties[key]!
+    assert.deepEqual(shape, { ...definition, ...(definition.enum ? { enum: [...(definition.enum as string[])] } : {}) }, key)
+    for (const locale of LOCALES) {
+      const value = (title as Record<string, string>)[locale]
+      assert.ok(value && Array.from(value).length <= 48, `${key} ${locale}`)
+    }
+  }
+})
+
+test('commands and tray reference each other, titles fit 32 characters, and the badge is declared', () => {
+  const { contributes } = readManifest()
+  assert.deepEqual(contributes.commands.map((command: { id: string }) => command.id), [COMMANDS.snooze, COMMANDS.resume])
+  assert.deepEqual(contributes.tray.commands, [COMMANDS.snooze, COMMANDS.resume])
+  for (const command of contributes.commands) for (const locale of LOCALES) assert.ok(Array.from(command.title[locale] as string).length <= 32)
+  assert.equal(contributes.badge, true)
+  const parsed = parsePluginManifest(readManifest())
+  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error)
+})
+
+test('updating from 0.2.0 adds only the new contributions and needs no extra acknowledgement', async () => {
+  const { grantedPermissionUnits } = await import('../src/utils/plugin-permission-units.ts')
+  const { installAcknowledgementReasons } = await import('../src/utils/plugin-permissions.ts')
+  const current = parsePluginManifest(readManifest())
+  assert.ok(current.ok)
+  const { settings: _s, commands: _c, tray: _t, badge: _b, ...phase2Contributes } = current.manifest.contributes
+  const granted = grantedPermissionUnits({ ...current.manifest, contributes: phase2Contributes })
+  const addedPermissions = grantedPermissionUnits(current.manifest).filter(unit => !granted.includes(unit))
+  assert.ok(addedPermissions.length > 0)
+  assert.ok(addedPermissions.every(unit => unit.startsWith('contributes:')), JSON.stringify(addedPermissions))
+  const plan = { kind: 'update', signatureChange: 'unchanged', requiresSignatureConfirmation: false, addedPermissions, requiresReconsent: true } as const
+  assert.deepEqual(installAcknowledgementReasons(plan), [])
+})
+
+test('settings: valid values pass, wrong types and out-of-range values fall back to defaults', () => {
+  assert.deepEqual(sanitizeSettings(undefined), { settings: defaultSettings(), invalid: 0 })
+  assert.deepEqual(sanitizeSettings('x').settings, defaultSettings())
+  const { settings, invalid } = sanitizeSettings({
+    language: 'en-US', pollSeconds: 90.4, notifyNewServices: false, notifyPinnedStopped: 'yes', badgePinnedStopped: false, badgeLan: true, extra: 1,
+  })
+  assert.deepEqual(settings, { language: 'en-US', pollSeconds: 90, notifyNewServices: false, notifyPinnedStopped: true, badgePinnedStopped: false, badgeLan: true })
+  assert.equal(invalid, 1)
+  for (const pollSeconds of [29, 601, Number.NaN, Infinity, '60']) assert.equal(sanitizeSettings({ pollSeconds }).settings.pollSeconds, 60, String(pollSeconds))
+  assert.equal(sanitizeSettings({ language: 'fr' }).settings.language, 'auto')
+  assert.deepEqual(OPERATION_ERRORS.settingsGet.slice().sort(), rejectsFor('get(): Promise<PluginSettings>').sort())
+})
+
+test('badge text fits six characters for any count in both locales, and stopped pins win over LAN', () => {
+  assert.equal(formatCount(9), '9')
+  assert.equal(formatCount(10), '9+')
+  const all = { ...defaultSettings(), badgePinnedStopped: true, badgeLan: true }
+  for (const locale of LOCALES) {
+    for (const count of [1, 9, 10, 99, 999]) {
+      for (const counts of [{ stopped: count, lan: 0 }, { stopped: 0, lan: count }]) {
+        const badge = badgeFor(counts, all, locale)
+        assert.ok(badge && Array.from(badge.text).length <= BADGE_TEXT_MAX, `${locale} ${JSON.stringify(counts)} ${badge?.text}`)
+      }
+    }
+  }
+  assert.deepEqual(badgeFor({ stopped: 2, lan: 3 }, all, 'zh-TW'), { text: '停 2', tone: 'warning' })
+  assert.deepEqual(badgeFor({ stopped: 0, lan: 3 }, all, 'en-US'), { text: 'LAN 3', tone: 'warning' })
+  assert.equal(badgeFor({ stopped: 2, lan: 3 }, { ...all, badgePinnedStopped: false, badgeLan: false }, 'zh-TW'), null)
+  assert.equal(badgeFor({ stopped: 0, lan: 0 }, all, 'zh-TW'), null)
+})
+
+test('the pinned-stopped notification is localised and stays within the feed limits', () => {
+  const rules = Array.from({ length: 12 }, (_, index) => ({ kind: 'processPort', name: '漢'.repeat(64), port: 3000 + index }))
+  for (const locale of LOCALES) {
+    const item = stoppedNotificationFor(rules, 1, locale)
+    assert.ok(Array.from(item.title).length <= FEED_TITLE_MAX && Array.from(item.body).length <= FEED_BODY_MAX)
+    assert.match(item.body, /\+8$/)
+    assert.notEqual(item.dedupeKey, notificationFor([entry(1)], 1, locale).dedupeKey)
+  }
+  assert.deepEqual(stoppedNotificationFor([{ kind: 'port', port: 3000 }], 1, 'zh-TW').title, '釘選的服務停止了')
+})
+
+function phase3Watcher(options: { prefs?: unknown; settings?: Record<string, unknown> } = {}) {
+  const queue: Entry[][] = []
+  const notifications: Array<{ title: string; body: string }> = []
+  const badges: unknown[] = []
+  const posted: unknown[] = []
+  let badgeFailures = 0
+  let now = 1_000_000
+  let prefs = options.prefs
+  const watcher = createPortWatcher({
+    ports: { list: async () => snapshot(queue.shift() ?? []) },
+    feed: { notify: async (item: { title: string; body: string }) => { notifications.push(item); return {} } },
+    log: { warn: async () => {} },
+    storage: { get: async () => (prefs === undefined ? { found: false, value: null } : { found: true, value: prefs }) },
+    badge: { set: async (value: unknown) => { if (badgeFailures > 0) { badgeFailures -= 1; throw coded('rate_limited') } badges.push(value); return { set: true } } },
+    ui: { postMessage: async (value: unknown) => { posted.push(value); return { delivered: false } } },
+    now: () => now,
+    systemLanguage: 'zh-TW',
+  })
+  return {
+    watcher, queue, notifications, badges, posted,
+    setPrefs: (value: unknown) => { prefs = value },
+    advance: (ms: number) => { now += ms },
+    failBadge: (count: number) => { badgeFailures = count },
+  }
+}
+const pinPrefs = (pins: unknown[], ignores: unknown[] = []) => ({ schemaVersion: 1, pins, ignores, view: {} })
+
+test('a pinned service that stops notifies once; a restart with a new pid does not count as stopping', async () => {
+  const { watcher, queue, notifications } = phase3Watcher({ prefs: pinPrefs([{ kind: 'port', port: 3000 }]) })
+  await watcher.applySettings({ notifyNewServices: false })
+  queue.push([entry(3000)], [entry(3000, { pid: 99 })], [], [])
+  await watcher.poll()
+  await watcher.poll()
+  assert.equal(notifications.length, 0)
+  await watcher.poll()
+  assert.deepEqual(notifications.map(item => [item.title, item.body]), [['釘選的服務停止了', ':3000']])
+  await watcher.poll()
+  assert.equal(notifications.length, 1)
+})
+
+test('stopping is not reported for pins that were never running, were removed, or are ignored', async () => {
+  const pins = [{ kind: 'port', port: 3000 }, { kind: 'port', port: 4000 }, { kind: 'process', name: 'node5000' }]
+  const { watcher, queue, notifications, setPrefs } = phase3Watcher({ prefs: pinPrefs(pins, [{ kind: 'port', port: 4000 }]) })
+  queue.push([entry(3000), entry(4000), entry(5000)], [])
+  await watcher.poll()
+  setPrefs(pinPrefs(pins.slice(1), [{ kind: 'port', port: 4000 }]))
+  await watcher.poll()
+  assert.deepEqual(notifications.map(item => item.body), ['node5000（所有連接埠）'])
+})
+
+test('notification switches stop alerts without losing the baseline, so turning them back on does not backfill', async () => {
+  const { watcher, queue, notifications } = phase3Watcher()
+  await watcher.applySettings({ notifyNewServices: false })
+  queue.push([], [entry(3000)], [entry(3000), entry(4000)])
+  await watcher.poll()
+  await watcher.poll()
+  assert.equal(notifications.length, 0)
+  await watcher.applySettings({ notifyNewServices: true })
+  await watcher.poll()
+  assert.deepEqual(notifications.map(item => item.body), ['node4000 :4000'])
+})
+
+test('snooze silences both alerts for exactly one hour, keeps the baseline, and resume ends it early', async () => {
+  const { watcher, queue, notifications, posted, advance } = phase3Watcher({ prefs: pinPrefs([{ kind: 'port', port: 3000 }]) })
+  queue.push([entry(3000)], [entry(4000)], [entry(4000)], [entry(4000), entry(5000)], [entry(4000), entry(5000), entry(6000)])
+  await watcher.poll()
+  assert.equal(await watcher.command(COMMANDS.snooze), true)
+  assert.deepEqual(posted.at(-1), { type: 'status', snoozedUntil: 1_000_000 + SNOOZE_MS })
+  await watcher.poll()
+  advance(SNOOZE_MS - 1)
+  await watcher.poll()
+  assert.equal(notifications.length, 0)
+  advance(1)
+  assert.equal(watcher.snoozedUntil(), null)
+  await watcher.poll()
+  assert.deepEqual(notifications.map(item => item.body), ['node5000 :5000'])
+  await watcher.command(COMMANDS.snooze)
+  await watcher.command(COMMANDS.resume)
+  assert.deepEqual(posted.at(-1), { type: 'status', snoozedUntil: null })
+  await watcher.poll()
+  assert.deepEqual(notifications.map(item => item.body), ['node5000 :5000', 'node6000 :6000'])
+  assert.equal(await watcher.command('rm-rf'), false)
+})
+
+test('the badge changes only when its content changes, retries after a failure and follows settings and language', async () => {
+  const { watcher, queue, badges, failBadge } = phase3Watcher({ prefs: pinPrefs([{ kind: 'port', port: 9999 }]) })
+  queue.push([entry(3000)], [entry(3000)], [entry(3000)], [entry(3000)], [entry(9999)])
+  await watcher.poll()
+  await watcher.poll()
+  assert.deepEqual(badges, [{ text: '停 1', tone: 'warning' }])
+  await watcher.applySettings({ language: 'en-US' })
+  assert.deepEqual(badges.at(-1), { text: 'Off 1', tone: 'warning' })
+  failBadge(1)
+  await watcher.applySettings({ language: 'zh-TW' })
+  assert.equal(badges.length, 2)
+  await watcher.poll()
+  assert.deepEqual(badges.at(-1), { text: '停 1', tone: 'warning' })
+  await watcher.applySettings({ badgePinnedStopped: false })
+  assert.equal(badges.at(-1), null)
+  await watcher.applySettings({ badgePinnedStopped: true })
+  await watcher.poll()
+  await watcher.poll()
+  assert.equal(badges.at(-1), null, 'the pin is running again')
+})
+
+test('the LAN badge counts only the user\'s own, unforwarded, non-ignored servers', async () => {
+  const { watcher, queue, badges } = phase3Watcher({ prefs: pinPrefs([], [{ kind: 'port', port: 4000 }]) })
+  await watcher.applySettings({ badgeLan: true })
+  queue.push([
+    entry(3000, { bind: 'all' }), entry(4000, { bind: 'all' }), entry(5000, { bind: 'all', ownedByCurrentUser: false, pid: null, processName: null }),
+    entry(6000, { bind: 'all', via: 'container' }), entry(7000, { bind: 'all', knownService: 'airplay-receiver' }), entry(8000),
+  ])
+  await watcher.poll()
+  assert.deepEqual(badges, [{ text: '區網 1', tone: 'warning' }])
+})
+
+test('activate keeps exactly one schedule however often the interval changes', async () => {
+  const { api, schedules, listeners } = activationApi({ pollSeconds: 120 })
+  await plugin.activate(api)
+  for (const pollSeconds of [30, 30, 600, 45, 9999]) {
+    listeners.settings!({ pollSeconds })
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+  assert.deepEqual(schedules.map(entry => entry.seconds), [120, 30, 600, 45, 60])
+  assert.equal(schedules.filter(entry => !entry.cancelled).length, 1)
+})
+
+test('activate falls back to defaults when settings cannot be read and still polls', async () => {
+  const { api, schedules, calls } = activationApi(coded('settings_invalid'))
+  await plugin.activate(api)
+  assert.deepEqual(schedules.map(entry => entry.seconds), [60])
+  assert.equal(calls(), 1)
+})
+
+test('activate answers the panel hello with the snooze status and routes tray commands', async () => {
+  const { api, listeners, posted } = activationApi()
+  await plugin.activate(api)
+  listeners.message!({ type: 'hello' })
+  listeners.message!(['hello'])
+  listeners.message!('hello')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(posted, [{ type: 'status', snoozedUntil: null }])
+  listeners.command!(COMMANDS.snooze)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal((posted.at(-1) as { snoozedUntil: number }).snoozedUntil > Date.now(), true)
+})
+
+test('the panel reads the language setting at load and falls back to the system language', () => {
+  const panel = fs.readFileSync(path.join(pluginRoot, 'ui/panel.js'), 'utf8')
+  assert.match(panel, /resolveLocale\(sanitizeSettings\(await api\.settings\.get\(\)\)\.settings\.language, navigator\.language\)/)
+  assert.match(panel, /return pickLocale\(navigator\.language\)/)
+  assert.match(panel, /Number\.isSafeInteger\(until\)/)
 })

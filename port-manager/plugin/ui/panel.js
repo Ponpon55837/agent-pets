@@ -21,10 +21,12 @@ import {
   organize,
   pickLocale,
   removeRules,
+  resolveLocale,
   ruleKey,
   ruleLabel,
   rulesFor,
   sanitizePrefs,
+  sanitizeSettings,
   serializePrefs,
 } from '../dist/core.js'
 
@@ -40,7 +42,17 @@ const groupSelect = document.querySelector('#group-by')
 const ignoredSummary = document.querySelector('#ignored-summary')
 const ignoredList = document.querySelector('#ignored-list')
 
-const locale = pickLocale(navigator.language)
+const snoozeLine = document.querySelector('#snooze')
+
+let settingsError = null
+const locale = await (async () => {
+  try {
+    return resolveLocale(sanitizeSettings(await api.settings.get()).settings.language, navigator.language)
+  } catch (error) {
+    settingsError = errorCodeOf(error)
+    return pickLocale(navigator.language)
+  }
+})()
 const text = TEXT[locale]
 const copy = text.organize
 document.documentElement.lang = locale
@@ -431,6 +443,16 @@ const applyMode = theme => { document.documentElement.style.colorScheme = theme.
 api.theme.onDidChange(applyMode)
 api.theme.get().then(applyMode).catch(() => {})
 
+const timeFormat = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
+api.ui.onMessage(message => {
+  if (!message || typeof message !== 'object' || Array.isArray(message) || message.type !== 'status') return
+  const until = message.snoozedUntil
+  if (until === null) show(snoozeLine, '')
+  else if (Number.isSafeInteger(until) && until > Date.now()) show(snoozeLine, text.snoozedUntil(timeFormat.format(until)), 'warning')
+})
+api.ui.postMessage({ type: 'hello' }).catch(() => {})
+
 updateAgo()
+if (settingsError !== null) show(notice, describeError('settingsGet', settingsError, locale), 'warning')
 await loadPrefs()
 await controller.refresh()

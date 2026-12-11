@@ -56,7 +56,10 @@ export const TEXT = deepFreeze({
     listSeparator: '、',
     notify: {
       title: count => (count === 1 ? '有新的本機服務' : `有 ${count} 個新的本機服務`),
+      stoppedTitle: count => (count === 1 ? '釘選的服務停止了' : `${count} 個釘選的服務停止了`),
     },
+    badge: { stopped: count => `停 ${count}`, lan: count => `區網 ${count}` },
+    snoozedUntil: time => `通知已暫停到 ${time}。`,
     results: {
       terminated: '已結束。',
       still_listening: '程式已結束，但連接埠仍被占用（可能有其他程序在監聽）。',
@@ -121,7 +124,10 @@ export const TEXT = deepFreeze({
     listSeparator: ', ',
     notify: {
       title: count => (count === 1 ? 'New local server' : `${count} new local servers`),
+      stoppedTitle: count => (count === 1 ? 'A pinned service stopped' : `${count} pinned services stopped`),
     },
+    badge: { stopped: count => `Off ${count}`, lan: count => `LAN ${count}` },
+    snoozedUntil: time => `Alerts are paused until ${time}.`,
     results: {
       terminated: 'Ended.',
       still_listening: 'The program ended, but the port is still in use (another process may be listening).',
@@ -176,6 +182,7 @@ export const OPERATION_ERRORS = deepFreeze({
   terminate: ['denied', 'not_permitted', 'invalid_request', 'entry_stale', 'process_protected', 'rate_limited', 'port_inventory_unavailable', 'host_unavailable', 'disabled'],
   storageGet: ['invalid_request', 'too_large', 'disabled', 'not_permitted'],
   storageSet: ['invalid_request', 'too_large', 'disabled', 'not_permitted'],
+  settingsGet: ['not_permitted', 'settings_invalid', 'disabled'],
 })
 
 export const ERROR_BEHAVIOR = deepFreeze({
@@ -211,6 +218,9 @@ export const ERROR_COPY = deepFreeze({
     'storageSet.invalid_request': '設定的格式不對，沒有存下來，已還原剛才的變更。',
     'storageGet.disabled': '插件已停用，讀不到釘選與忽略規則。請到「設定 → 插件」重新啟用。',
     'storageSet.disabled': '插件已停用，剛才的變更沒有存下來，已還原。請到「設定 → 插件」重新啟用。',
+    'settingsGet.not_permitted': '這個插件讀不到自己的設定，改用預設值。請到「設定 → 插件」確認插件狀態。',
+    'settingsGet.settings_invalid': '設定的內容不正確，改用預設值。請到「設定 → 插件 → 本機連接埠管理 → 設定」重新儲存一次。',
+    'settingsGet.disabled': '插件已停用，讀不到設定，改用預設值。請到「設定 → 插件」重新啟用。',
   },
   'en-US': {
     not_permitted: 'This plugin is not allowed to list ports. Check its permissions in Settings → Plugins, or reinstall it.',
@@ -236,6 +246,9 @@ export const ERROR_COPY = deepFreeze({
     'storageSet.invalid_request': 'The settings were not valid and were not saved. The change was undone.',
     'storageGet.disabled': 'The plugin is off, so pins and ignore rules cannot be read. Turn it on again in Settings → Plugins.',
     'storageSet.disabled': 'The plugin is off, so the change was not saved and was undone. Turn it on again in Settings → Plugins.',
+    'settingsGet.not_permitted': 'This plugin cannot read its settings, so defaults are used. Check the plugin in Settings → Plugins.',
+    'settingsGet.settings_invalid': 'The settings are not valid, so defaults are used. Save them again in Settings → Plugins → Local Port Manager → Settings.',
+    'settingsGet.disabled': 'The plugin is off, so its settings cannot be read and defaults are used. Turn it on again in Settings → Plugins.',
   },
 })
 
@@ -655,5 +668,106 @@ export function createPrefsWriter({ write, onError }) {
       return running
     },
     idle: () => running ?? Promise.resolve(),
+  }
+}
+
+export const COMMANDS = Object.freeze({ snooze: 'snooze-hour', resume: 'resume-notifications' })
+export const SNOOZE_MS = 60 * 60 * 1000
+export const BADGE_TEXT_MAX = 6
+export const LANGUAGE_SETTINGS = Object.freeze(['auto', 'zh-TW', 'en-US'])
+
+/** 與 plugin.json 的 contributes.settings 一致；測試逐欄比對。 */
+export const SETTINGS = deepFreeze({
+  language: { type: 'string', enum: LANGUAGE_SETTINGS, default: 'auto' },
+  pollSeconds: { type: 'number', minimum: 30, maximum: 600, default: 60 },
+  notifyNewServices: { type: 'boolean', default: true },
+  notifyPinnedStopped: { type: 'boolean', default: true },
+  badgePinnedStopped: { type: 'boolean', default: true },
+  badgeLan: { type: 'boolean', default: false },
+})
+
+export function defaultSettings() {
+  return Object.fromEntries(Object.entries(SETTINGS).map(([key, definition]) => [key, definition.default]))
+}
+
+/** 宿主已驗證過 schema，這裡仍逐欄重建；不合法的值退回預設值並計數。 */
+export function sanitizeSettings(raw) {
+  const settings = defaultSettings()
+  let invalid = 0
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { settings, invalid: raw === undefined || raw === null ? 0 : 1 }
+  for (const [key, definition] of Object.entries(SETTINGS)) {
+    if (!Object.hasOwn(raw, key)) continue
+    const value = raw[key]
+    const valid = definition.type === 'boolean' ? typeof value === 'boolean'
+      : definition.type === 'number' ? Number.isFinite(value) && value >= definition.minimum && value <= definition.maximum
+        : definition.enum.includes(value)
+    if (valid) settings[key] = definition.type === 'number' ? Math.round(value) : value
+    else invalid += 1
+  }
+  return { settings, invalid }
+}
+
+export function resolveLocale(language, systemLanguage) {
+  return language === 'zh-TW' || language === 'en-US' ? language : pickLocale(systemLanguage)
+}
+
+export function formatCount(count) {
+  return count > 9 ? '9+' : String(count)
+}
+
+/** 規則本身是否被某條忽略規則涵蓋；用在服務已經不在、沒有項目可比對的時候。 */
+export function ruleIgnored(rule, ignoreKeys) {
+  const keys = rule.kind === 'port' ? [`port:${rule.port}`]
+    : rule.kind === 'process' ? [`process:${normalizeName(rule.name)}`]
+      : [`port:${rule.port}`, `process:${normalizeName(rule.name)}`, `processPort:${normalizeName(rule.name)}:${rule.port}`]
+  return keys.some(key => ignoreKeys.has(key))
+}
+
+/** 目前有項目在執行的釘選規則鍵；比對全部項目，不看 pid，程式重啟不算停止。 */
+export function runningPinKeys(entries, pins) {
+  const pinKeys = new Set(pins.map(ruleKey))
+  const running = new Set()
+  for (const entry of entries) for (const key of entryRuleKeys(entry)) if (pinKeys.has(key)) running.add(key)
+  return running
+}
+
+export function stoppedPins(pins, running, ignoreKeys) {
+  return pins.filter(rule => !running.has(ruleKey(rule)) && !ruleIgnored(rule, ignoreKeys))
+}
+
+export function lanCount(entries, ignoreKeys) {
+  return entries.filter(entry => entry.bind === 'all' && entry.ownedByCurrentUser && entry.via === null
+    && entry.knownService === null && !isIgnored(entry, ignoreKeys)).length
+}
+
+export function badgeFor({ stopped, lan }, settings, locale) {
+  const text = (TEXT[locale] ?? TEXT[DEFAULT_LOCALE]).badge
+  if (settings.badgePinnedStopped && stopped > 0) return { text: text.stopped(formatCount(stopped)), tone: 'warning' }
+  if (settings.badgeLan && lan > 0) return { text: text.lan(formatCount(lan)), tone: 'warning' }
+  return null
+}
+
+export function stoppedNotificationFor(rules, capturedAt, locale) {
+  const text = TEXT[locale] ?? TEXT[DEFAULT_LOCALE]
+  const labels = rules.slice(0, MAX_LISTED).map(rule => clip(ruleLabel(rule, locale), MAX_NAME + 8))
+  const more = rules.length > MAX_LISTED ? ` +${rules.length - MAX_LISTED}` : ''
+  const room = FEED_BODY_MAX - Array.from(more).length
+  return {
+    title: clip(text.notify.stoppedTitle(rules.length), FEED_TITLE_MAX),
+    body: `${clip(labels.join(text.listSeparator), room)}${more}`,
+    dedupeKey: `ports-stopped-${capturedAt}`.slice(0, FEED_DEDUPE_MAX),
+  }
+}
+
+/** 暫停通知只存在記憶體；到期（含剛好到期）即恢復。 */
+export function createSnooze(now) {
+  let until = null
+  return {
+    snooze() { until = now() + SNOOZE_MS; return until },
+    resume() { until = null },
+    until() {
+      if (until !== null && now() >= until) until = null
+      return until
+    },
   }
 }
