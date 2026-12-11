@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import test from 'node:test'
+import { parsePluginManifest } from '../electron/plugin-manifest.ts'
+import {
+  BACKOFF_MS,
+  ENTRY_ID_TTL_MS,
+  ERROR_BEHAVIOR,
+  ERROR_COPY,
+  FEED_BODY_MAX,
+  FEED_DEDUPE_MAX,
+  FEED_TITLE_MAX,
+  LIST_CALLS_PER_MINUTE,
+  LOCALES,
+  OPERATION_ERRORS,
+  PANEL_MIN_GAP_MS,
+  PANEL_REFRESH_MS,
+  TEXT,
+  WORKER_POLL_SECONDS,
+  callsPerMinute,
+  createRefreshController,
+  describeError,
+  describeResult,
+  entryKey,
+  entrySignature,
+  notificationFor,
+  pickLocale,
+  sortEntries,
+} from '../port-manager/plugin/dist/core.js'
+import plugin, { createPortWatcher, workerLocale } from '../port-manager/plugin/dist/main.js'
+
+const pluginRoot = path.resolve('port-manager/plugin')
+const typings = fs.readFileSync(path.resolve('docs/plugins/agent-pets-plugin.d.ts'), 'utf8')
+
+interface Entry {
+  id: string
+  port: number
+  bind: 'loopback' | 'all' | 'other'
+  processName: string | null
+  pid: number | null
+  ownedByCurrentUser: boolean
+  via: 'wsl' | 'container' | null
+  startedAt: number | null
+  knownService: string | null
+}
+
+const entry = (port: number, overrides: Partial<Entry> = {}): Entry => ({
+  id: `id-${port}`, port, bind: 'loopback', processName: `node${port}`, pid: port, ownedByCurrentUser: true,
+  via: null, startedAt: 1_700_000_000_000, knownService: null, ...overrides,
+})
+const snapshot = (entries: Entry[], capturedAt = 1_800_000_000_000) => ({ entries, truncated: false, capturedAt, platformSupport: 'stable' as const })
+const coded = (code: string) => Object.assign(new Error(code), { code })
+
+function rejectsFor(method: string): string[] {
+  const start = typings.indexOf(`    ${method}(`)
+  assert.notEqual(start, -1, method)
+  const doc = typings.lastIndexOf('/**', start)
+  const match = /Rejects: ([^\n]+?)\.?\n/.exec(typings.slice(doc, start))
+  assert.ok(match, `no Rejects line for ${method}`)
+  return match[1]!.split(',').map(code => code.trim().replace(/\.$/, ''))
+}
+
+test('manifest is valid, keeps the id apart from the upstream example and declares no network or links', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')) as Record<string, any>
+  const parsed = parsePluginManifest(manifest)
+  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error)
+  assert.equal(manifest.id, 'local-port-manager')
+  assert.equal(manifest.version, '0.1.0')
+  assert.deepEqual(Object.keys(manifest.permissions).sort(), ['localPorts', 'schedule'])
+  assert.deepEqual(manifest.permissions.localPorts, { list: true, openInBrowser: true, terminate: true })
+  assert.equal(manifest.permissions.schedule.minIntervalSec, WORKER_POLL_SECONDS)
+  for (const extra of [{ network: { hosts: ['example.com'] } }, { links: { hosts: ['example.com'] } }]) {
+    const widened = parsePluginManifest({ ...manifest, permissions: { ...manifest.permissions, ...extra } })
+    assert.equal(widened.ok, false, JSON.stringify(extra))
+  }
+  for (const relative of ['dist/main.js', 'dist/core.js', 'ui/index.html', 'ui/panel.js', 'ui/panel.css']) {
+    assert.ok(fs.statSync(path.join(pluginRoot, relative)).isFile(), relative)
+  }
+})
+
+test('the shared list budget leaves room for the worker and the panel within the host limit', () => {
+  const worker = callsPerMinute(WORKER_POLL_SECONDS * 1000)
+  const panel = callsPerMinute(PANEL_MIN_GAP_MS)
+  assert.ok(worker + panel <= LIST_CALLS_PER_MINUTE, `${worker} + ${panel}`)
+  assert.ok(PANEL_REFRESH_MS >= PANEL_MIN_GAP_MS)
+  assert.ok(PANEL_REFRESH_MS < ENTRY_ID_TTL_MS, 'ids must be renewed before they expire')
+  assert.match(typings, /At most 12 calls per minute per plugin/)
+})
+
+test('locale selection maps any Chinese tag to zh-TW, other tags to en-US and missing values to zh-TW', () => {
+  assert.equal(pickLocale('zh-TW'), 'zh-TW')
+  assert.equal(pickLocale('zh-Hant-HK'), 'zh-TW')
+  assert.equal(pickLocale('ZH'), 'zh-TW')
+  assert.equal(pickLocale('en-GB'), 'en-US')
+  assert.equal(pickLocale('ja-JP'), 'en-US')
+  assert.equal(pickLocale(undefined), 'zh-TW')
+  assert.equal(pickLocale(''), 'zh-TW')
+  assert.equal(workerLocale({ navigator: { language: 'en-US' } }), 'en-US')
+  assert.equal(workerLocale({}), 'zh-TW')
+})
+
+test('every code the host can reject with has plain-language copy in both locales', () => {
+  assert.deepEqual([...OPERATION_ERRORS.list].sort(), rejectsFor('list').sort())
+  assert.deepEqual([...OPERATION_ERRORS.openInBrowser].sort(), rejectsFor('openInBrowser').sort())
+  assert.deepEqual([...OPERATION_ERRORS.terminate].sort(), rejectsFor('terminate').sort())
+  for (const locale of LOCALES) {
+    for (const [operation, codes] of Object.entries(OPERATION_ERRORS)) {
+      for (const code of codes) {
+        const message = describeError(operation, code, locale)
+        assert.ok(message.length > 10, `${locale} ${operation}.${code}`)
+        assert.doesNotMatch(message, /_/, `${locale} ${operation}.${code} leaks the raw code`)
+      }
+    }
+  }
+  assert.deepEqual(Object.keys(ERROR_COPY['zh-TW']).sort(), Object.keys(ERROR_COPY['en-US']).sort())
+})
+
+test('operation-specific copy wins, and an unknown code falls back to a generic message with the code', () => {
+  assert.match(describeError('terminate', 'denied', 'zh-TW'), /連續取消了 3 次/)
+  assert.match(describeError('openInBrowser', 'denied', 'zh-TW'), /再按一次/)
+  assert.doesNotMatch(describeError('openInBrowser', 'denied', 'zh-TW'), /3 次/)
+  assert.match(describeError('terminate', 'process_protected', 'zh-TW'), /不能從這裡結束/)
+  assert.match(describeError('list', 'mystery_code', 'zh-TW'), /mystery_code/)
+  assert.match(describeError('list', 'mystery_code', 'en-US'), /mystery_code/)
+  assert.equal(describeError('list', 'disabled', 'fr-FR'), ERROR_COPY['zh-TW'].disabled)
+})
+
+test('terminate results have copy in both locales and unknown results do not show raw strings', () => {
+  const results = /result: ('[a-z_]+'(?: \| '[a-z_]+')*)/.exec(typings)![1]!.split(' | ').map(value => value.slice(1, -1))
+  assert.deepEqual(results.sort(), ['cancelled', 'gone', 'still_listening', 'terminated'])
+  for (const locale of LOCALES) for (const result of results) assert.equal(describeResult(result, locale), TEXT[locale].results[result])
+  assert.equal(describeResult('exploded', 'zh-TW'), TEXT['zh-TW'].unknownResult)
+})
+
+test('the notification is localised and stays within the feed limits for long lists and names', () => {
+  const one = notificationFor([entry(5173)], 1, 'zh-TW')
+  assert.equal(one.title, '有新的本機服務')
+  assert.equal(one.body, 'node5173 :5173')
+  const many = Array.from({ length: 30 }, (_, index) => entry(4000 + index, { processName: '漢'.repeat(64) }))
+  for (const locale of LOCALES) {
+    const item = notificationFor(many, 1_800_000_000_000, locale)
+    assert.ok(Array.from(item.title).length <= FEED_TITLE_MAX)
+    assert.ok(Array.from(item.body).length <= FEED_BODY_MAX)
+    assert.ok(item.dedupeKey.length <= FEED_DEDUPE_MAX)
+    assert.match(item.body, /\+26$/)
+  }
+  assert.equal(notificationFor(many, 1, 'zh-TW').title, '有 30 個新的本機服務')
+  assert.equal(notificationFor(many, 1, 'en-US').title, '30 new local servers')
+  assert.match(notificationFor([entry(1, { processName: 'a' }), entry(2, { processName: 'b' })], 1, 'zh-TW').body, /a :1、b :2/)
+})
+
+async function watcher(locale = 'zh-TW') {
+  const queue: Array<Entry[] | Error> = []
+  const notifications: Array<{ title: string; body: string; dedupeKey: string }> = []
+  const warnings: string[] = []
+  const poll = createPortWatcher({
+    ports: { list: async () => { const next = queue.shift(); if (next instanceof Error) throw next; return snapshot(next ?? []) } },
+    feed: { notify: async (item: { title: string; body: string; dedupeKey: string }) => { notifications.push(item); return { itemId: 'x', delivery: 'center' } } },
+    log: { warn: async (message: string) => { warnings.push(message); return { logged: true } } },
+    locale,
+  })
+  return { poll, queue, notifications, warnings }
+}
+
+test('the worker baselines silently, then notifies once in the chosen locale about new owned ports', async () => {
+  const { poll, queue, notifications } = await watcher('zh-TW')
+  queue.push([entry(3000), entry(5432, { pid: null, ownedByCurrentUser: false, processName: null })],
+    [entry(3000), entry(5173), entry(9999, { pid: null, ownedByCurrentUser: false, processName: null })], [entry(3000), entry(5173)])
+  await poll()
+  assert.equal(notifications.length, 0)
+  await poll()
+  assert.equal(notifications.length, 1)
+  assert.equal(notifications[0]!.title, '有新的本機服務')
+  assert.equal(notifications[0]!.body, 'node5173 :5173')
+  assert.equal('link' in notifications[0]!, false)
+  await poll()
+  assert.equal(notifications.length, 1)
+})
+
+test('quiet errors keep the baseline; unexpected errors are logged with the code; a throwing logger never escapes', async () => {
+  const { poll, queue, notifications, warnings } = await watcher()
+  queue.push([entry(3000)], coded('rate_limited'), coded('port_inventory_unavailable'), coded('disabled'), [entry(3000)], coded('boom'))
+  for (let index = 0; index < 6; index += 1) await poll()
+  assert.deepEqual([notifications.length, warnings], [0, ['ports.list failed: boom']])
+
+  const throwing = createPortWatcher({
+    ports: { list: async () => { throw coded('boom') } },
+    feed: { notify: async () => ({}) },
+    log: { warn: () => { throw coded('rate_limited') } },
+    locale: 'zh-TW',
+  })
+  await throwing()
+})
+
+test('activate polls on the declared interval with a worker locale', async () => {
+  let interval = 0
+  const notifications: Array<{ title: string }> = []
+  let calls = 0
+  await plugin.activate({
+    schedule: { every: (seconds: number) => { interval = seconds; return () => {} } },
+    ports: { list: async () => { calls += 1; return snapshot([]) } },
+    feed: { notify: async (item: { title: string }) => { notifications.push(item) } },
+    log: { warn: async () => {} },
+  })
+  assert.equal(interval, WORKER_POLL_SECONDS)
+  assert.equal(calls, 1)
+})
+
+test('rows are keyed and sorted stably, and a fresh id alone is not a change', () => {
+  const a = entry(3000)
+  assert.equal(entrySignature(a), entrySignature({ ...a, id: 'other' }))
+  assert.notEqual(entrySignature(a), entrySignature({ ...a, bind: 'all' }))
+  assert.equal(entryKey(entry(80, { pid: null })), '-:80:loopback')
+  assert.notEqual(entryKey(entry(80, { bind: 'all' })), entryKey(entry(80)))
+  assert.deepEqual(sortEntries([entry(8080), entry(80, { pid: 9 }), entry(80, { pid: 2 })]).map(item => `${item.port}/${item.pid}`), ['80/2', '80/9', '8080/8080'])
+})
+
+function fakeClock() {
+  let now = 1_000_000
+  let nextId = 1
+  const timers = new Map<number, { at: number; callback: () => void }>()
+  return {
+    now: () => now,
+    setTimer: (callback: () => void, delayMs: number) => { const id = nextId++; timers.set(id, { at: now + delayMs, callback }); return id },
+    clearTimer: (id: number) => { timers.delete(id) },
+    pending: () => [...timers.values()].map(timer => timer.at - now).sort((a, b) => a - b),
+    async advance(ms: number) {
+      const target = now + ms
+      for (;;) {
+        const due = [...timers.entries()].filter(([, timer]) => timer.at <= target).sort((a, b) => a[1].at - b[1].at)[0]
+        if (!due) break
+        timers.delete(due[0])
+        now = due[1].at
+        due[1].callback()
+        for (let index = 0; index < 5; index += 1) await Promise.resolve()
+      }
+      now = target
+    },
+  }
+}
+
+function controllerHarness(results: Array<unknown>) {
+  const clock = fakeClock()
+  const calls: number[] = []
+  const snapshots: unknown[] = []
+  const errors: Array<[string, number | null]> = []
+  let hidden = false
+  const controller = createRefreshController({
+    list: async () => {
+      calls.push(clock.now())
+      const next = results.shift()
+      if (next instanceof Error) throw next
+      return next ?? snapshot([])
+    },
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    isHidden: () => hidden,
+    onSnapshot: value => { snapshots.push(value) },
+    onError: (code, retry) => { errors.push([code, retry]) },
+    onBusy: () => {},
+  })
+  return { clock, calls, snapshots, errors, controller, hide: (value: boolean) => { hidden = value } }
+}
+
+test('the panel refreshes on its own every interval and never closer than the minimum gap', async () => {
+  const { clock, calls, controller } = controllerHarness([])
+  await controller.refresh()
+  await clock.advance(60_000)
+  const gaps = calls.slice(1).map((at, index) => at - calls[index]!)
+  assert.ok(gaps.every(gap => gap === PANEL_REFRESH_MS), String(gaps))
+  assert.ok(calls.length <= callsPerMinute(PANEL_MIN_GAP_MS))
+
+  await controller.refresh({ manual: true })
+  await controller.refresh({ manual: true })
+  await clock.advance(PANEL_MIN_GAP_MS)
+  const all = calls.slice(1).map((at, index) => at - calls[index]!)
+  assert.ok(all.every(gap => gap >= PANEL_MIN_GAP_MS), String(all))
+})
+
+test('a manual refresh inside the gap is deferred to the end of the gap, not dropped', async () => {
+  const { clock, calls, controller } = controllerHarness([])
+  await controller.refresh()
+  await clock.advance(2_000)
+  await controller.refresh({ manual: true })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(clock.pending(), [PANEL_MIN_GAP_MS - 2_000])
+  await clock.advance(PANEL_MIN_GAP_MS - 2_000)
+  assert.equal(calls.length, 2)
+})
+
+test('concurrent refreshes share one request', async () => {
+  const { calls, controller } = controllerHarness([])
+  await Promise.all([controller.refresh(), controller.refresh(), controller.refresh({ manual: true })])
+  assert.equal(calls.length, 1)
+})
+
+test('rate_limited and inventory failures back off and keep refreshing; success resets the backoff', async () => {
+  const { clock, calls, errors, controller } = controllerHarness([coded('rate_limited'), coded('rate_limited'), coded('port_inventory_unavailable'), coded('rate_limited'), snapshot([]), coded('rate_limited')])
+  await controller.refresh()
+  for (let index = 0; index < 5; index += 1) await clock.advance(BACKOFF_MS.at(-1)!)
+  assert.deepEqual(errors.slice(0, 4), [['rate_limited', BACKOFF_MS[0]], ['rate_limited', BACKOFF_MS[1]], ['port_inventory_unavailable', BACKOFF_MS[2]], ['rate_limited', BACKOFF_MS[2]]])
+  assert.deepEqual(errors[4], ['rate_limited', BACKOFF_MS[0]])
+  assert.ok(calls.length >= 6)
+})
+
+test('permission and disabled errors stop automatic refresh until the user asks again', async () => {
+  for (const code of Object.keys(ERROR_BEHAVIOR).filter(key => ERROR_BEHAVIOR[key] === 'stop')) {
+    const { clock, calls, errors, controller } = controllerHarness([coded(code)])
+    await controller.refresh()
+    assert.deepEqual(errors, [[code, null]])
+    assert.equal(controller.isStopped(), true)
+    await clock.advance(5 * 60_000)
+    assert.equal(calls.length, 1)
+    await controller.refresh({ manual: true })
+    assert.equal(calls.length, 2)
+    assert.equal(controller.isStopped(), false)
+  }
+})
+
+test('other errors are shown and retried at the normal interval', async () => {
+  const { clock, calls, errors, controller } = controllerHarness([coded('invalid_request')])
+  await controller.refresh()
+  assert.deepEqual(errors, [['invalid_request', PANEL_REFRESH_MS]])
+  await clock.advance(PANEL_REFRESH_MS)
+  assert.equal(calls.length, 2)
+})
+
+test('a hidden panel schedules nothing and refreshes once when shown again', async () => {
+  const { clock, calls, controller, hide } = controllerHarness([])
+  await controller.refresh()
+  hide(true)
+  controller.visibilityChanged()
+  await clock.advance(5 * 60_000)
+  assert.equal(calls.length, 1)
+  hide(false)
+  controller.visibilityChanged()
+  await clock.advance(0)
+  assert.equal(calls.length, 2)
+  controller.dispose()
+  await clock.advance(5 * 60_000)
+  assert.equal(calls.length, 2)
+})
+
+test('the panel renders host data only through DOM text APIs and uses the shared core', () => {
+  const ui = ['ui/index.html', 'ui/panel.js', 'ui/panel.css', 'dist/core.js', 'dist/main.js']
+    .map(relative => fs.readFileSync(path.join(pluginRoot, relative), 'utf8')).join('\n')
+  assert.doesNotMatch(ui, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|backdrop-filter/)
+  const panel = fs.readFileSync(path.join(pluginRoot, 'ui/panel.js'), 'utf8')
+  assert.match(panel, /from '\.\.\/dist\/core\.js'/)
+  assert.match(panel, /textContent/)
+  assert.doesNotMatch(panel, /api\.ports\.(openInBrowser|terminate)\(entry\.id/, 'buttons must read the latest id, not the one captured at render time')
+})
+
+test('long process names shrink with an ellipsis instead of pushing the controls out', () => {
+  const css = fs.readFileSync(path.join(pluginRoot, 'ui/panel.css'), 'utf8')
+  const nameRule = /\.name\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+  for (const declaration of ['min-width: 0', 'text-overflow: ellipsis', 'white-space: nowrap', 'overflow: hidden']) assert.ok(nameRule.includes(declaration), declaration)
+  assert.match(css, /:focus-visible/)
+})
