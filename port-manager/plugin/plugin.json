@@ -1,20 +1,36 @@
 {
   "id": "local-port-manager",
-  "name": { "zh-TW": "本機連接埠管理", "en-US": "Local Port Manager" },
-  "version": "0.1.0",
+  "name": {
+    "zh-TW": "本機連接埠管理",
+    "en-US": "Local Port Manager"
+  },
+  "version": "0.2.0",
   "apiVersion": "1",
   "author": "benshih28",
   "entry": "dist/main.js",
   "permissions": {
-    "localPorts": { "list": true, "openInBrowser": true, "terminate": true },
-    "schedule": { "minIntervalSec": 30 }
+    "localPorts": {
+      "list": true,
+      "openInBrowser": true,
+      "terminate": true
+    },
+    "schedule": {
+      "minIntervalSec": 30
+    },
+    "storage": true
   },
   "contributes": {
     "feed": true,
     "panelView": {
       "entry": "ui/index.html",
-      "title": { "zh-TW": "本機連接埠", "en-US": "Local ports" },
-      "preferredSize": { "width": 560, "height": 480 }
+      "title": {
+        "zh-TW": "本機連接埠",
+        "en-US": "Local ports"
+      },
+      "preferredSize": {
+        "width": 560,
+        "height": 480
+      }
     }
   }
 }

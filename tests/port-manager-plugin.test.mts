@@ -52,13 +52,13 @@ const entry = (port: number, overrides: Partial<Entry> = {}): Entry => ({
 const snapshot = (entries: Entry[], capturedAt = 1_800_000_000_000) => ({ entries, truncated: false, capturedAt, platformSupport: 'stable' as const })
 const coded = (code: string) => Object.assign(new Error(code), { code })
 
-function rejectsFor(method: string): string[] {
-  const start = typings.indexOf(`    ${method}(`)
-  assert.notEqual(start, -1, method)
+function rejectsFor(signature: string): string[] {
+  const start = typings.indexOf(`    ${signature}`)
+  assert.notEqual(start, -1, signature)
   const doc = typings.lastIndexOf('/**', start)
-  const match = /Rejects: ([^\n]+?)\.?\n/.exec(typings.slice(doc, start))
-  assert.ok(match, `no Rejects line for ${method}`)
-  return match[1]!.split(',').map(code => code.trim().replace(/\.$/, ''))
+  const match = /Rejects: ([a-z_, ]+)/.exec(typings.slice(doc, start))
+  assert.ok(match, `no Rejects line for ${signature}`)
+  return match[1]!.split(',').map(code => code.trim()).filter(Boolean)
 }
 
 test('manifest is valid, keeps the id apart from the upstream example and declares no network or links', () => {
@@ -66,8 +66,9 @@ test('manifest is valid, keeps the id apart from the upstream example and declar
   const parsed = parsePluginManifest(manifest)
   assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.error)
   assert.equal(manifest.id, 'local-port-manager')
-  assert.equal(manifest.version, '0.1.0')
-  assert.deepEqual(Object.keys(manifest.permissions).sort(), ['localPorts', 'schedule'])
+  assert.equal(manifest.version, '0.2.0')
+  assert.deepEqual(Object.keys(manifest.permissions).sort(), ['localPorts', 'schedule', 'storage'])
+  assert.equal(manifest.permissions.storage, true)
   assert.deepEqual(manifest.permissions.localPorts, { list: true, openInBrowser: true, terminate: true })
   assert.equal(manifest.permissions.schedule.minIntervalSec, WORKER_POLL_SECONDS)
   for (const extra of [{ network: { hosts: ['example.com'] } }, { links: { hosts: ['example.com'] } }]) {
@@ -101,9 +102,11 @@ test('locale selection maps any Chinese tag to zh-TW, other tags to en-US and mi
 })
 
 test('every code the host can reject with has plain-language copy in both locales', () => {
-  assert.deepEqual([...OPERATION_ERRORS.list].sort(), rejectsFor('list').sort())
-  assert.deepEqual([...OPERATION_ERRORS.openInBrowser].sort(), rejectsFor('openInBrowser').sort())
-  assert.deepEqual([...OPERATION_ERRORS.terminate].sort(), rejectsFor('terminate').sort())
+  assert.deepEqual([...OPERATION_ERRORS.list].sort(), rejectsFor('list(): Promise<LocalPortSnapshot>').sort())
+  assert.deepEqual([...OPERATION_ERRORS.openInBrowser].sort(), rejectsFor('openInBrowser(').sort())
+  assert.deepEqual([...OPERATION_ERRORS.terminate].sort(), rejectsFor('terminate(').sort())
+  assert.deepEqual([...OPERATION_ERRORS.storageGet].sort(), rejectsFor('get(key: string): Promise<{ found').sort())
+  assert.deepEqual([...OPERATION_ERRORS.storageSet].sort(), rejectsFor('set(key: string').sort())
   for (const locale of LOCALES) {
     for (const [operation, codes] of Object.entries(OPERATION_ERRORS)) {
       for (const code of codes) {
@@ -358,4 +361,243 @@ test('long process names shrink with an ellipsis instead of pushing the controls
   const nameRule = /\.name\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
   for (const declaration of ['min-width: 0', 'text-overflow: ellipsis', 'white-space: nowrap', 'overflow: hidden']) assert.ok(nameRule.includes(declaration), declaration)
   assert.match(css, /:focus-visible/)
+})
+
+const core = await import('../port-manager/plugin/dist/core.js')
+const { sanitizePrefs, serializePrefs, defaultPrefs, organize, addRule, removeRules, ruleKey, rulesFor, entryRuleKeys, createPrefsWriter,
+  MAX_PINS, MAX_IGNORES, PREFS_MAX_BYTES, PREFS_SCHEMA_VERSION } = core
+
+const prefsWith = (overrides: Record<string, unknown> = {}) => ({ ...defaultPrefs(), ...overrides })
+
+test('prefs: missing data gives defaults; a newer schema is read-only; a wrong version or shape is repaired', () => {
+  assert.deepEqual(sanitizePrefs(undefined), { prefs: defaultPrefs(), dropped: 0, readOnly: false })
+  assert.deepEqual(sanitizePrefs('nope'), { prefs: defaultPrefs(), dropped: 1, readOnly: false })
+  assert.deepEqual(sanitizePrefs([]), { prefs: defaultPrefs(), dropped: 1, readOnly: false })
+  assert.deepEqual(sanitizePrefs({ schemaVersion: PREFS_SCHEMA_VERSION + 1, pins: [{ kind: 'port', port: 1 }] }), { prefs: defaultPrefs(), dropped: 0, readOnly: true })
+  assert.equal(sanitizePrefs({ schemaVersion: '1', pins: [{ kind: 'port', port: 1 }] }).prefs.pins.length, 0)
+  assert.equal(sanitizePrefs({ pins: [] }).dropped, 1)
+})
+
+test('prefs: invalid, duplicate and excess rules are dropped and counted; valid ones are kept', () => {
+  const name64 = 'n'.repeat(64)
+  const raw = {
+    schemaVersion: 1,
+    pins: [
+      { kind: 'port', port: 3000 }, { kind: 'port', port: 3000 }, { kind: 'port', port: 0 }, { kind: 'port', port: 65536 }, { kind: 'port', port: 3.5 },
+      { kind: 'process', name: 'Node.EXE' }, { kind: 'process', name: 'node' }, { kind: 'process', name: '' }, { kind: 'process', name: `${name64}x` },
+      { kind: 'process', name: 'a\u0007b' }, { kind: 'processPort', name: name64, port: 80 }, { kind: 'processPort', name: 'x' }, { kind: 'shell', cmd: 'rm' }, null, 'x',
+    ],
+    ignores: Array.from({ length: MAX_IGNORES + 5 }, (_, index) => ({ kind: 'port', port: index + 1 })),
+    view: { mine: true, lan: 'yes', groupBy: 'process', extra: 1 },
+  }
+  const { prefs, dropped } = sanitizePrefs(raw)
+  assert.deepEqual(prefs.pins, [{ kind: 'port', port: 3000 }, { kind: 'process', name: 'Node.EXE' }, { kind: 'processPort', name: name64, port: 80 }])
+  assert.equal(prefs.ignores.length, MAX_IGNORES)
+  assert.deepEqual(prefs.view, { mine: true, lan: false, openable: false, hideForwarded: false, groupBy: 'process' })
+  assert.equal(dropped, 12 + 5 + 1)
+})
+
+test('prefs: __proto__ and extra keys in stored JSON never reach the result or Object.prototype', () => {
+  const raw = JSON.parse('{"schemaVersion":1,"__proto__":{"polluted":true},"pins":[{"kind":"port","port":1,"__proto__":{"polluted":true}}],"view":{"__proto__":{"groupBy":"status"}}}')
+  const { prefs } = sanitizePrefs(raw)
+  assert.deepEqual(prefs.pins, [{ kind: 'port', port: 1 }])
+  assert.equal(prefs.view.groupBy, 'none')
+  assert.equal(({} as Record<string, unknown>).polluted, undefined)
+  assert.equal(Object.getPrototypeOf(prefs.pins[0]), Object.prototype)
+})
+
+test('prefs: a round trip is lossless and the largest allowed prefs fit the byte budget', () => {
+  const full = prefsWith({
+    pins: Array.from({ length: MAX_PINS }, (_, index) => ({ kind: 'processPort', name: '漢'.repeat(64), port: 1000 + index })),
+    ignores: Array.from({ length: MAX_IGNORES }, (_, index) => ({ kind: 'processPort', name: '漢'.repeat(64), port: 20000 + index })),
+  })
+  const { value, bytes } = serializePrefs(full)
+  assert.ok(bytes <= PREFS_MAX_BYTES, String(bytes))
+  assert.deepEqual(sanitizePrefs(value), { prefs: full, dropped: 0, readOnly: false })
+})
+
+test('rules: names match case-insensitively without .exe; nameless entries only offer a port rule', () => {
+  assert.equal(ruleKey({ kind: 'process', name: 'Docker Desktop.exe' }), ruleKey({ kind: 'process', name: 'docker desktop' }))
+  assert.deepEqual(entryRuleKeys(entry(80, { processName: 'Node.exe' })), ['port:80', 'process:node', 'processPort:node:80'])
+  assert.deepEqual(rulesFor(entry(80, { processName: null, pid: null })), [{ kind: 'port', port: 80 }])
+  assert.deepEqual(entryRuleKeys(entry(80, { processName: null })), ['port:80'])
+})
+
+test('rules: adding is idempotent and capped; removing by key only drops the named rules', () => {
+  let prefs = prefsWith()
+  prefs = addRule(prefs, 'pins', { kind: 'port', port: 1 }).prefs
+  assert.equal(addRule(prefs, 'pins', { kind: 'port', port: 1 }).added, false)
+  const full = prefsWith({ pins: Array.from({ length: MAX_PINS }, (_, index) => ({ kind: 'port', port: index + 1 })) })
+  assert.deepEqual([addRule(full, 'pins', { kind: 'port', port: 999 }).full, addRule(full, 'pins', { kind: 'port', port: 999 }).prefs], [true, full])
+  const two = addRule(prefs, 'pins', { kind: 'process', name: 'node' }).prefs
+  assert.deepEqual(removeRules(two, 'pins', ['port:1']).pins, [{ kind: 'process', name: 'node' }])
+  assert.equal(prefs.pins.length, 1, 'inputs are not mutated')
+})
+
+const view = (overrides: Record<string, unknown>) => ({ ...defaultPrefs().view, ...overrides })
+const flat = (result: { groups: Array<{ id: string; items: Array<{ type: string; key: string }> }> }) =>
+  result.groups.map(group => `${group.id}[${group.items.map(item => item.key).join(',')}]`).join(' ')
+
+test('organize: ignore wins over pin, pinned rows go first, and counts reflect what is hidden', () => {
+  const list = [entry(3000), entry(5173, { processName: 'vite' }), entry(8080)]
+  const prefs = prefsWith({ pins: [{ kind: 'port', port: 5173 }, { kind: 'port', port: 8080 }], ignores: [{ kind: 'process', name: 'node8080' }] })
+  const result = organize(list, prefs, '', 'zh-TW')
+  assert.equal(flat(result), 'pinned[5173:5173:loopback] all[3000:3000:loopback]')
+  assert.deepEqual([result.shown, result.total, result.ignored], [2, 3, 1])
+})
+
+test('organize: pinned rows ignore filters but not search; others obey every filter', () => {
+  const list = [entry(3000), entry(4000, { bind: 'all' }), entry(5000, { ownedByCurrentUser: false, pid: null, processName: null }), entry(6000, { via: 'container' })]
+  const prefs = prefsWith({ pins: [{ kind: 'port', port: 5000 }], view: view({ mine: true, lan: true }) })
+  assert.equal(flat(organize(list, prefs, '', 'zh-TW')), 'pinned[-:5000:loopback] all[4000:4000:all]')
+  assert.equal(flat(organize(list, prefsWith({ view: view({ hideForwarded: true }) }), '', 'zh-TW')).includes('6000'), false)
+  assert.equal(flat(organize(list, prefsWith({ view: view({ openable: true }) }), '', 'zh-TW')), 'all[3000:3000:loopback,4000:4000:all,6000:6000:loopback]')
+  assert.equal(flat(organize(list, prefs, '400', 'zh-TW')), 'all[4000:4000:all]')
+  assert.equal(flat(organize(list, prefsWith(), 'NODE6', 'zh-TW')), 'all[6000:6000:loopback]')
+  assert.equal(organize(list, prefsWith(), 'zzz', 'zh-TW').groups.length, 0)
+})
+
+test('organize: a pin with nothing running shows one "not running" row; a running but ignored pin does not', () => {
+  const prefs = prefsWith({
+    pins: [{ kind: 'port', port: 9999 }, { kind: 'processPort', name: 'postgres', port: 5432 }, { kind: 'port', port: 3000 }],
+    ignores: [{ kind: 'port', port: 3000 }],
+  })
+  const result = organize([entry(3000)], prefs, '', 'zh-TW')
+  assert.equal(flat(result), 'pinned[absent:port:9999,absent:processPort:postgres:5432]')
+  assert.equal(result.shown, 0)
+  assert.equal(flat(organize([entry(3000)], prefs, 'postgres', 'zh-TW')), 'pinned[absent:processPort:postgres:5432]')
+})
+
+test('organize: grouping by program and by status', () => {
+  const list = [entry(1, { processName: 'vite' }), entry(2, { processName: 'node' }), entry(3, { processName: 'Node' }), entry(4, { processName: null, pid: null, ownedByCurrentUser: false, bind: 'all' })]
+  const byProcess = organize(list, prefsWith({ view: view({ groupBy: 'process' }) }), '', 'en-US')
+  assert.deepEqual(byProcess.groups.map(group => [group.title, group.items.length]), [['Another user or system process', 1], ['node', 2], ['vite', 1]])
+  const byStatus = organize(list, prefsWith({ view: view({ groupBy: 'status' }) }), '', 'en-US')
+  assert.deepEqual(byStatus.groups.map(group => [group.id, group.items.length]), [['lan', 1], ['other', 3]])
+})
+
+test('organize handles the 512-entry maximum with the maximum rule counts in linear time', () => {
+  const list = Array.from({ length: 512 }, (_, index) => entry(10000 + index, { processName: `p${index % 40}` }))
+  const prefs = prefsWith({
+    pins: Array.from({ length: MAX_PINS }, (_, index) => ({ kind: 'port', port: 10000 + index })),
+    ignores: Array.from({ length: MAX_IGNORES }, (_, index) => ({ kind: 'processPort', name: `p${index % 40}`, port: 10100 + index })),
+  })
+  const started = performance.now()
+  for (let index = 0; index < 20; index += 1) organize(list, prefs, 'p', 'zh-TW')
+  assert.ok((performance.now() - started) / 20 < 20, 'one pass should take well under 20 ms')
+})
+
+test('writer: rapid saves coalesce to the last value and run one at a time', async () => {
+  const writes: unknown[] = []
+  let release: () => void = () => {}
+  let active = 0
+  let maxActive = 0
+  const writer = createPrefsWriter({
+    write: async (value: unknown) => {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      writes.push(value)
+      await new Promise<void>(resolve => { release = resolve })
+      active -= 1
+    },
+    onError: () => assert.fail('no error expected'),
+  })
+  void writer.save('a')
+  void writer.save('b')
+  void writer.save('c')
+  await Promise.resolve()
+  release()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  release()
+  await writer.idle()
+  assert.deepEqual(writes, ['a', 'c'])
+  assert.equal(maxActive, 1)
+})
+
+test('writer: a failed write reports the last saved prefs so the panel can roll back', async () => {
+  const errors: Array<[string, unknown]> = []
+  let fail = false
+  const writer = createPrefsWriter({
+    write: async () => { if (fail) throw coded('too_large') },
+    onError: (code: string, saved: unknown) => { errors.push([code, saved]) },
+  })
+  writer.baseline('base')
+  await writer.save('one')
+  fail = true
+  await writer.save('two')
+  assert.deepEqual(errors, [['too_large', 'one']])
+  fail = false
+  await writer.save('three')
+  assert.equal(errors.length, 1)
+})
+
+async function storageWatcher(stored: Array<unknown>) {
+  const queue: Array<Entry[]> = []
+  const notifications: Array<{ body: string }> = []
+  const warnings: string[] = []
+  const poll = createPortWatcher({
+    ports: { list: async () => snapshot(queue.shift() ?? []) },
+    feed: { notify: async (item: { body: string }) => { notifications.push(item); return {} } },
+    log: { warn: async (message: string) => { warnings.push(message) } },
+    storage: {
+      get: async () => {
+        const next = stored.length > 1 ? stored.shift() : stored[0]
+        if (next instanceof Error) throw next
+        return next === undefined ? { found: false, value: null } : { found: true, value: next }
+      },
+    },
+    locale: 'zh-TW',
+  })
+  return { poll, queue, notifications, warnings }
+}
+
+test('worker: ignored services never notify, and un-ignoring a running service does not notify late', async () => {
+  const ignoring = { schemaVersion: 1, pins: [], ignores: [{ kind: 'process', name: 'NODE5173.exe' }], view: {} }
+  const { poll, queue, notifications } = await storageWatcher([ignoring, ignoring, { schemaVersion: 1, pins: [], ignores: [] }])
+  queue.push([entry(3000)], [entry(3000), entry(5173), entry(8080)], [entry(3000), entry(5173), entry(8080)])
+  await poll()
+  await poll()
+  assert.deepEqual(notifications.map(item => item.body), ['node8080 :8080'])
+  await poll()
+  assert.equal(notifications.length, 1)
+})
+
+test('worker: a storage failure keeps the last rules and polling continues', async () => {
+  const ignoring = { schemaVersion: 1, pins: [], ignores: [{ kind: 'port', port: 5173 }], view: {} }
+  const { poll, queue, notifications, warnings } = await storageWatcher([ignoring, coded('disabled'), coded('boom')])
+  queue.push([], [entry(5173)], [entry(5173), entry(6000)])
+  await poll()
+  await poll()
+  await poll()
+  assert.deepEqual(notifications.map(item => item.body), ['node6000 :6000'])
+  assert.deepEqual(warnings, ['storage.get failed: boom'])
+})
+
+test('the panel never writes before a successful read and blocks writes for a newer schema', () => {
+  const panel = fs.readFileSync(path.join(pluginRoot, 'ui/panel.js'), 'utf8')
+  assert.match(panel, /writeBlockedMessage = describeError\('storageGet'/)
+  assert.match(panel, /if \(result\.readOnly\) writeBlockedMessage = copy\.readOnly/)
+  assert.match(panel, /if \(writeBlockedMessage !== null\) \{/)
+  assert.match(panel, /bytes > PREFS_MAX_BYTES/)
+})
+
+test('every organize string exists in both locales', () => {
+  const zh = TEXT['zh-TW'].organize as Record<string, unknown>
+  const en = TEXT['en-US'].organize as Record<string, unknown>
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+  for (const key of Object.keys(zh)) assert.equal(typeof zh[key], typeof en[key], key)
+})
+
+test('updating from 0.1.0 adds only the storage unit and needs no extra acknowledgement', async () => {
+  const { grantedPermissionUnits } = await import('../src/utils/plugin-permission-units.ts')
+  const { installAcknowledgementReasons } = await import('../src/utils/plugin-permissions.ts')
+  const current = parsePluginManifest(JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')))
+  assert.ok(current.ok)
+  const { storage: _storage, ...phase1Permissions } = current.manifest.permissions
+  const previous = { ...current.manifest, permissions: phase1Permissions }
+  const granted = grantedPermissionUnits(previous)
+  const addedPermissions = grantedPermissionUnits(current.manifest).filter(unit => !granted.includes(unit))
+  assert.deepEqual(addedPermissions, ['storage'])
+  const plan = { kind: 'update', signatureChange: 'unchanged', requiresSignatureConfirmation: false, addedPermissions, requiresReconsent: true } as const
+  assert.deepEqual(installAcknowledgementReasons(plan), [])
 })
