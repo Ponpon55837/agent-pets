@@ -199,7 +199,7 @@ The main-process log is `logs/main.log` inside the app's userData folder (`~/Lib
 
 ## Development
 
-Requires Node.js 22.22.2+, 24.15.0+ or 26+ and pnpm 12 (pinned by `packageManager`).
+Requires Node.js 24.15+ and pnpm 12 (pinned by `packageManager`).
 
 ```bash
 git clone https://github.com/Ponpon55837/agent-pets.git
