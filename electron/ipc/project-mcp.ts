@@ -28,7 +28,6 @@ export interface ProjectMcpIpcDependencies {
   getPanelWindow(): BrowserWindow | null
   getPetWindow(): BrowserWindow | null
   isDialogOpen(): boolean
-  setDialogOpen(value: boolean): void
   showOpenDialog(window: BrowserWindow, options: DirectoryDialogOptions): Promise<DirectoryDialogResult>
   ensurePresentationMcpScript(): void
   installProjectMcp: typeof installProjectMcp
@@ -78,7 +77,6 @@ export function registerProjectMcpIpc(deps: ProjectMcpIpcDependencies): void {
     if (deps.isDialogOpen()) return { ok: false, error: 'Another dialog is already open' }
 
     const english = deps.getLocale?.() === 'en-US'
-    deps.setDialogOpen(true)
     let result: DirectoryDialogResult
     try {
       result = await deps.showOpenDialog(owner, {
@@ -88,8 +86,6 @@ export function registerProjectMcpIpc(deps: ProjectMcpIpcDependencies): void {
       })
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    } finally {
-      deps.setDialogOpen(false)
     }
 
     if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true }
