@@ -33,7 +33,7 @@ export interface ProjectMcpIpcDependencies {
   installProjectMcp: typeof installProjectMcp
   planProjectMcp: typeof planProjectMcp
   removeProjectMcp: typeof removeProjectMcp
-  installOptions(): ProjectMcpInstallOptions
+  installOptions(write?: boolean): ProjectMcpInstallOptions
   getRegistry(): ProjectMcpRegistryStore | null
   getLocale?(): AppLocale
 }
@@ -115,7 +115,7 @@ export function registerProjectMcpIpc(deps: ProjectMcpIpcDependencies): void {
       if (registry && !alreadyTracked) registry.register(parsed.projectPath)
       let summary: ProjectMcpSetupSummary
       try {
-        summary = deps.installProjectMcp(parsed.projectPath, deps.installOptions(), {
+        summary = deps.installProjectMcp(parsed.projectPath, deps.installOptions(true), {
           clients: parsed.clients,
           localOnly: parsed.localOnly,
           updateStale: parsed.updateStale,
