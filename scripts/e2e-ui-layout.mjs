@@ -275,14 +275,14 @@ async function checkImportedPet() {
   panel.close()
 }
 
-/** 截斷的文字要有完整內容可看，頁面不能橫向捲動，每顆按鈕捲到眼前後都點得到。可展開的列和分頁列有自己的方式看全文。 */
+/** 截斷的文字要有完整內容可看，頁面不能橫向捲動，每顆按鈕捲到眼前後都點得到。可展開的列和附捲動按鈕的分頁列有自己的方式看全文。 */
 const LAYOUT_PROBLEMS = `(() => {
   const problems = [], describe = node => (node.className || node.tagName) + ': ' + (node.getAttribute('aria-label') || node.textContent).trim().slice(0, 40)
   const nodes = [...document.querySelectorAll('.status-panel, .status-panel *')].filter(node => node.checkVisibility() && !node.closest('[inert], svg, [aria-hidden="true"], .sr-only'))
   for (const node of nodes) {
     const { overflowX, overflowY } = getComputedStyle(node), text = node.textContent.trim()
     if (node.matches('.status-panel') && node.scrollHeight > node.clientHeight + 1) problems.push('cut off below ' + describe(node))
-    if (overflowX === 'visible' || node.scrollWidth <= node.clientWidth + 1 || !text || node.matches('input, select, [role="tablist"]')) continue
+    if (overflowX === 'visible' || node.scrollWidth <= node.clientWidth + 1 || !text || node.matches('input, select, .segmented-scroll > *')) continue
     if (overflowX !== 'hidden') problems.push('scrolls sideways ' + describe(node))
     else if (!node.closest('[aria-expanded]') && !node.closest('[title]')?.title) problems.push('truncated ' + describe(node))
   }
@@ -328,6 +328,10 @@ async function checkSmallestPanel() {
     await waitFor(name, () => panel.evaluate(`Boolean(document.querySelector(${JSON.stringify(ready)}))`))
     await sleep(250)
     const problems = [...await panel.evaluate(LAYOUT_PROBLEMS), ...await unclearControls(panel)]
+    // 字寬隨平台與字型不同：字距加大後也不能多出看不見的橫向捲動。
+    await panel.evaluate(`(() => { const wider = new CSSStyleSheet(); wider.replaceSync('* { letter-spacing: 0.08em !important }'); document.adoptedStyleSheets = [wider] })()`)
+    problems.push(...(await panel.evaluate(LAYOUT_PROBLEMS)).filter(problem => problem.startsWith('scrolls')).map(problem => `with wider text ${problem}`))
+    await panel.evaluate(`document.adoptedStyleSheets = []`)
     check(`the smallest panel shows all of ${name}`, problems.length === 0, problems.slice(0, 6).join(' | '))
   }
   await page('the sessions', '.offline-session-item')

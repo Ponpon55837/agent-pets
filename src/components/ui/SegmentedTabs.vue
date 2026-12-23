@@ -44,16 +44,11 @@ const { onKeydown } = useRovingTabs({
 <style scoped>
 .segmented {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   padding: var(--space-1);
-  overflow-x: auto;
   border-radius: var(--radius-pill);
   background: var(--surface-sunken);
-  scrollbar-width: none;
-}
-
-.segmented::-webkit-scrollbar {
-  display: none;
 }
 
 .segment {
