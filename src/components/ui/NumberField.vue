@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { t } from '#src/i18n.ts'
 
 const props = withDefaults(defineProps<{
+  modelValue: number
   label: string
   min?: number
   max?: number
@@ -18,16 +19,15 @@ const props = withDefaults(defineProps<{
   hideLabel: false,
 })
 
-const model = defineModel<number>({ required: true })
 const emit = defineEmits<{ commit: [value: number] }>()
 
 const id = useId()
-const draft = ref(String(model.value))
+const draft = ref(String(props.modelValue))
 const localError = ref('')
 const shownError = computed(() => props.error || localError.value)
 const describedBy = computed(() => [props.help ? `${id}-help` : '', shownError.value ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined)
 
-watch(model, value => {
+watch(() => props.modelValue, value => {
   draft.value = String(value)
 })
 
@@ -44,19 +44,20 @@ function commit(): void {
   const outOfRange = (props.min !== undefined && parsed < props.min) || (props.max !== undefined && parsed > props.max)
   if (raw === '' || !Number.isFinite(parsed) || outOfRange) {
     localError.value = raw === '' ? t('plugins.numberRequired') : rangeMessage()
-    draft.value = String(model.value)
+    draft.value = String(props.modelValue)
     return
   }
   localError.value = ''
-  if (parsed !== model.value) {
-    model.value = parsed
+  if (parsed !== props.modelValue) {
     emit('commit', parsed)
+    // 只顯示父層接受的值；同步退回也讓緊接著的 change 事件不會重送。
+    draft.value = String(props.modelValue)
   }
 }
 
 function revert(): void {
   localError.value = ''
-  draft.value = String(model.value)
+  draft.value = String(props.modelValue)
 }
 </script>
 

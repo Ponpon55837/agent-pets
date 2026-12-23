@@ -64,7 +64,8 @@ function onPicker(event: Event): void {
   if (next && next !== props.value) emit('update', next)
 }
 
-function commitOklch(): void {
+function commitOklch(patch: Partial<OklchValue>): void {
+  oklch.value = { ...oklch.value, ...patch }
   const next = colorFromOklch(oklch.value, props.value)
   if (next !== props.value) emit('update', next)
 }
@@ -119,9 +120,9 @@ function commitOklch(): void {
       </Button>
     </div>
     <div v-if="fineTuneOpen" :id="fineTuneId" class="color-fine">
-      <NumberField v-model="oklch.l" :label="te('themeEditor.lightness')" :min="0" :max="1" :step="0.01" @commit="commitOklch" />
-      <NumberField v-model="oklch.c" :label="te('themeEditor.chroma')" :min="0" :max="0.4" :step="0.005" @commit="commitOklch" />
-      <NumberField v-model="oklch.h" :label="te('themeEditor.hue')" :min="0" :max="360" :step="1" @commit="commitOklch" />
+      <NumberField :model-value="oklch.l" :label="te('themeEditor.lightness')" :min="0" :max="1" :step="0.01" @commit="value => commitOklch({ l: value })" />
+      <NumberField :model-value="oklch.c" :label="te('themeEditor.chroma')" :min="0" :max="0.4" :step="0.005" @commit="value => commitOklch({ c: value })" />
+      <NumberField :model-value="oklch.h" :label="te('themeEditor.hue')" :min="0" :max="360" :step="1" @commit="value => commitOklch({ h: value })" />
     </div>
     <div v-if="issues.length || textError" :id="issuesId" class="color-issues">
       <p v-if="textError" class="color-issue" role="alert">{{ textError }}</p>

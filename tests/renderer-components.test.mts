@@ -96,3 +96,23 @@ test('a typed number is committed', () => {
   assert.deepEqual(commits, [45])
   unmount()
 })
+
+test('a number field shows the accepted value again when the parent keeps the old one', async () => {
+  const commits: number[] = []
+  const { root, unmount } = mountComponent(NumberField, {
+    label: 'wait', modelValue: 30, onCommit: (value: number) => commits.push(value),
+  })
+  const [input] = findAll(root, node => node.type === 'input')
+  const type = (text: string) => {
+    input.value = text
+    fire(input, 'input')
+    fire(input, 'keydown', { key: 'Enter' })
+    fire(input, 'change')
+  }
+  type('45')
+  await settle()
+  assert.equal(input.value, '30')
+  type('45')
+  assert.deepEqual(commits, [45, 45])
+  unmount()
+})
