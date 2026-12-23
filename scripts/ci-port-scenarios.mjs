@@ -264,11 +264,11 @@ async function terminalScenario() {
         await command('defaults', ['write', 'com.googlecode.iterm2', ...setting])
       }
     }
-    const opened = spawnSync('open', app === 'Terminal' ? ['-a', app, script] : ['-a', app], { encoding: 'utf8' })
+    const opened = spawnSync('open', app === 'Terminal' ? ['-a', app, script] : ['-a', app], { encoding: 'utf8', timeout: 60_000 })
     console.log(`${app}: ${opened.status} ${opened.stdout}${opened.stderr}`)
     const deadline = Date.now() + WAIT_MS
     while (!existsSync(pidFile) && Date.now() < deadline) await sleep(500)
-    if (!existsSync(pidFile)) { console.log(spawnSync('sh', ['-c', 'ps -axo pid,ppid,user,command | grep -i iterm; defaults read com.googlecode.iterm2 | head -60'], { encoding: 'utf8' }).stdout); record(`${app} 裡啟動的 server`, '情境可以建立', '終端機沒有執行腳本', 'FAIL'); continue }
+    if (!existsSync(pidFile)) { console.log(spawnSync('sh', ['-c', 'ps -axo pid,ppid,user,command | grep -i iterm; defaults read com.googlecode.iterm2 | head -60'], { encoding: 'utf8', timeout: 20_000 }).stdout); record(`${app} 裡啟動的 server`, '情境可以建立', '終端機沒有執行腳本', 'FAIL'); continue }
     const pid = Number(readFileSync(pidFile, 'utf8'))
     const chain = []
     for (let current = pid; current > 1;) {

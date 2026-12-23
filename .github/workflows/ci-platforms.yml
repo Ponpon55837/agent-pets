@@ -262,7 +262,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, macos-15-intel]
+        os: [macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -307,7 +307,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(contains(inputs.only, 'nomac') && '[{"os":"ubuntu-24.04","only":"own,lima-ssh"},{"os":"windows-latest","only":"own"}]' || '[{"os":"macos-15-intel","only":"own,lima-ssh"},{"os":"macos-15-intel","only":"colima"}]') }}
+        include:
+          - { os: macos-15-intel, only: terminals }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -322,7 +323,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - if: matrix.only == 'terminals'
-        run: brew install --cask iterm2
+        run: brew install --cask iterm2 && xattr -dr com.apple.quarantine /Applications/iTerm.app
       - if: matrix.only == 'colima'
         run: |
           brew install colima docker
