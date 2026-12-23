@@ -10,6 +10,7 @@ import Icon from '#src/components/ui/Icon.vue'
 import PermissionRiskBadge from '#src/components/permission/PermissionRiskBadge.vue'
 import PermissionDetails from '#src/components/permission/PermissionDetails.vue'
 import PermissionCountdown from '#src/components/permission/PermissionCountdown.vue'
+import { usePermissionClickGuard } from '#src/components/permission/usePermissionClickGuard.ts'
 import { useNow } from '#src/composables/useNow.ts'
 
 const props = defineProps<{
@@ -39,15 +40,17 @@ watch(() => store.permissionOutcome, (outcome) => {
   if (outcome?.requestId === props.request.requestId) deciding.value = null
 })
 
+const { armed, arm } = usePermissionClickGuard()
 watch(() => props.request.requestId, () => {
   deciding.value = null
-})
+  arm()
+}, { immediate: true })
 
 const canAllow = () => props.request.allowedDecisions.includes('allow_once')
 const canDeny = () => props.request.allowedDecisions.includes('deny')
 
 function decide(decision: PermissionDecisionValue): void {
-  if (props.request.status !== 'pending' || deciding.value) return
+  if (props.request.status !== 'pending' || deciding.value || !armed.value) return
   if (decision === 'allow_once' && !canAllow()) return
   if (decision === 'deny' && !canDeny()) return
   deciding.value = decision
@@ -81,7 +84,7 @@ function decide(decision: PermissionDecisionValue): void {
         v-if="canAllow()"
         variant="primary"
         class="permission-button permission-allow"
-        :disabled="request.status !== 'pending' || deciding !== null"
+        :disabled="request.status !== 'pending' || deciding !== null || !armed"
         @click="decide('allow_once')"
       >
         {{ deciding === 'allow_once' ? t('sending') : t('permissionAllowOnce') }}
@@ -90,7 +93,7 @@ function decide(decision: PermissionDecisionValue): void {
         v-if="canDeny()"
         variant="secondary"
         class="permission-button permission-deny"
-        :disabled="request.status !== 'pending' || deciding !== null"
+        :disabled="request.status !== 'pending' || deciding !== null || !armed"
         @click="decide('deny')"
       >
         {{ deciding === 'deny' ? t('sending') : t('permissionDeny') }}

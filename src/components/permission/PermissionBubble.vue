@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { t, tPlural } from '#src/i18n.ts'
 import { alsoAnswerableKey, permissionSourceName } from '#src/utils/permission-source.ts'
-import type { PermissionOutcomeKind } from '#shared/types/permission.ts'
+import type { PermissionOutcomeKind, PermissionRequestView } from '#shared/types/permission.ts'
 import { PERMISSION_OUTCOME_LABEL_KEYS, PERMISSION_RISK_LABEL_KEYS } from '#src/utils/permission-view.ts'
 import Button from '#src/components/ui/Button.vue'
 import PermissionRiskBadge from '#src/components/permission/PermissionRiskBadge.vue'
@@ -14,9 +14,14 @@ import { usePermissionClickGuard } from '#src/components/permission/usePermissio
 import { useNow } from '#src/composables/useNow.ts'
 import { usePermissionKeyboard } from '#src/components/permission/usePermissionKeyboard.ts'
 
+// 一個泡泡只屬於一筆請求：離場動畫期間按鈕還點得到，讀 store 就會答到下一筆。
+const props = defineProps<{
+  request: PermissionRequestView | null
+}>()
+
 const store = useAgentStore()
 const now = useNow()
-const request = computed(() => store.permissionRequest)
+const request = computed(() => props.request)
 const outcome = computed(() => store.permissionOutcome)
 
 function outcomeText(kind: PermissionOutcomeKind, agentId: string): string {
@@ -69,7 +74,7 @@ const hotkey = computed(() => request.value?.hotkey ?? null)
 const showHotkeys = computed(() => hotkey.value?.status === 'active')
 function keyCaps(label: string | undefined): string[] {
   if (!label) return []
-  return label.includes('+') ? label.split('+').filter(Boolean) : Array.from(label)
+  return label.includes('+') ? label.replace('Shift', '⇧').split('+').filter(Boolean) : Array.from(label)
 }
 const denyKeyCaps = computed(() => keyCaps(hotkey.value?.denyLabel))
 const allowKeyCaps = computed(() => keyCaps(hotkey.value?.allowLabel))
@@ -84,11 +89,7 @@ const { needsHold, holdProgress, cancelHold, onKeydown, onKeyup } = usePermissio
   decide,
 })
 
-watch(() => request.value?.requestId, (id) => {
-  cancelHold()
-  queueOpen.value = false
-  if (id) arm()
-}, { immediate: true })
+if (props.request) arm()
 
 // 全域快捷鍵只能用在使用者看得到、也過了點擊保護的請求。
 const shownRequestId = computed(() => (armed.value && !queueShown.value ? request.value?.requestId ?? null : null))

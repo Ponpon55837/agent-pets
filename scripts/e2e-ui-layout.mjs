@@ -93,6 +93,8 @@ const CASES = {
   'an ordinary command': { source: 'claude', permission: 'Bash', detail: COMMAND },
   'a command that needs scrolling': { source: 'claude', permission: 'Bash', detail: `${COMMAND} && `.repeat(3).slice(0, 270) },
   'a command too long to allow': { source: 'claude', permission: 'Bash', detail: `${COMMAND} && `.repeat(9) },
+  'a command of a tool with a long name': { source: 'claude', permission: 'mcp__github__create_pull_request_review_comment', detail: COMMAND },
+  'a request with global shortcuts': { permission: 'read', title: COMMAND },
   'a command under a long title': { title: 'Remove the build output and every cached file before building the project again', patterns: [COMMAND] },
 }
 
@@ -121,7 +123,7 @@ const MEASURE = `(() => {
     command: visible(range.getBoundingClientRect()),
     buttons: [...bubble.querySelectorAll('.permission-request-actions button')].every(button => {
       const rect = button.getBoundingClientRect()
-      return rect.top >= box.top && rect.bottom <= box.bottom && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+      return button.scrollWidth <= button.clientWidth && rect.top >= box.top && rect.bottom <= box.bottom && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
     }),
     allow: !bubble.querySelector('.permission-button.allow').disabled,
     hint: getComputedStyle(bubble.querySelector('.permission-keyboard-hint')).display !== 'none',
@@ -156,6 +158,7 @@ async function checkPermissionBubble() {
       }
     }
   }
+  await checkLeavingBubble(pet)
   await checkAllowKeyBehindQueue(pet)
   pet.close()
   await checkCrashedPetPage()
@@ -180,6 +183,29 @@ async function checkCrashedPetPage() {
       webContents.forcefullyCrashRenderer()
     })`)
   check('a crashed pet page keeps no global shortcut', kept === false)
+}
+
+/** 第一筆在別處解決、泡泡正在離場時，點擊或按 Y 都不能答到還沒看到的下一筆。 */
+async function checkLeavingBubble(pet) {
+  for (const input of ['click', 'Y']) {
+    const settle = [await ask({ permission: 'read', title: 'first' }), await ask({ permission: 'read', title: 'second' })]
+    await waitFor('allow is ready', () => pet.evaluate(`!(document.querySelector('.permission-button.allow')?.disabled ?? true)`))
+    check(`Deny takes the focus once it can be pressed (${input})`, await waitFor('focus', () => pet.evaluate(`document.activeElement?.matches('.permission-button.deny')`)).then(() => true, () => false))
+    const { x, y } = await pet.evaluate(`(() => { const box = document.querySelector('.permission-button.allow').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`)
+    if (input === 'click') await pet.evaluate('document.activeElement?.blur()')
+    const leaving = pet.evaluate(`new Promise(resolve => {
+      const look = () => document.querySelector('.toast-leave-active') ? resolve(true) : requestAnimationFrame(look)
+      look()
+    })`)
+    await settle[0]()
+    await leaving
+    if (input === 'Y') await pressKey(pet, 'y')
+    else for (const type of ['mousePressed', 'mouseReleased']) await pet.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    const next = await pet.evaluate(`(() => { const next = document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('agent').permissionRequest; return [next?.description, next?.status] })()`)
+    check(`${input} on a leaving bubble does not answer the next request`, next[0] === 'second' && next[1] === 'pending', JSON.stringify(next))
+    await settle[1]()
+    await waitFor('bubble gone', () => pet.evaluate(`!document.querySelector('.permission-request .permission-request-queue')`))
+  }
 }
 
 async function checkAllowKeyBehindQueue(pet) {

@@ -55,7 +55,7 @@ test('the pet permission bubble never grows past the reserved headroom, so the s
   const bubble = readFileSync('src/components/permission/PermissionBubble.css', 'utf8')
   assert.match(bubble, /\.permission-request \{[^}]*max-height: calc\(var\(--pet-bubble-headroom\) - 4px\);[^}]*flex-direction: column;/)
   assert.match(bubble, /\.permission-request > \* \{\n {2}flex: none;\n\}/)
-  assert.match(bubble, /\.permission-request > \.permission-request-body \{[^}]*min-height: calc\(var\(--font-sm\) \* var\(--leading-normal\)\);[^}]*overflow-y: auto;/)
+  assert.match(bubble, /\.permission-request > \.permission-request-body \{[^}]*min-height: calc\(var\(--font-sm\) \* var\(--leading-normal\) \+ var\(--space-2\)\);[^}]*overflow-y: auto;/)
 })
 
 test('in the pet permission bubble the command comes first in the only region that shrinks', () => {
