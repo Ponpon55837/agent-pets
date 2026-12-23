@@ -96,11 +96,7 @@ export function levelForTotalXp(totalXp: number): number {
 }
 
 export function evolutionStageForLevel(level: number): EvolutionStage {
-  if (level >= 35) return 'master'
-  if (level >= 20) return 'adult'
-  if (level >= 10) return 'teen'
-  if (level >= 5) return 'baby'
-  return 'egg'
+  return EVOLUTION_STAGE_LEVELS.filter(entry => level >= entry.level).at(-1)?.stage ?? 'egg'
 }
 
 export function progressionForTotalXp(
