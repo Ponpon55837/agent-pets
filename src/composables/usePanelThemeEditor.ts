@@ -59,15 +59,16 @@ export function usePanelThemeEditor(request: PanelThemeEditorRequest, onClose: (
   }
 
   const draft = shallowRef<EditorDraft>(initialDraft())
-  const name = ref(draft.value.name)
+  const name = computed({
+    get: () => draft.value.name,
+    set: value => { draft.value = { ...draft.value, name: value } },
+  })
   const mode = ref<PanelThemeMode>(resolvedTheme.value)
   const status = ref('')
   const generating = ref(false)
   const confirmingDiscard = ref(false)
   const seed = ref(colorToHex(draft.value.definition.modes.light.colors.accent))
   const startChoice = ref('')
-
-  watch(name, value => { draft.value = { ...draft.value, name: value } })
 
   function change(mutate: (definition: UserPanelThemeDefinition) => void): void {
     const next = structuredClone(draft.value.definition)
@@ -267,7 +268,6 @@ export function usePanelThemeEditor(request: PanelThemeEditorRequest, onClose: (
     await Promise.all([refreshUserPanelThemes(), refreshPanelThemeState()])
     if (request.id && draft.value.id !== request.id) {
       draft.value = initialDraft()
-      name.value = draft.value.name
     }
   })
 
