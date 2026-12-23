@@ -1,4 +1,5 @@
 // 插件 storage：記憶體快取、大小記帳與延後落盤。
+import { assertRealDirectory, ensureRealDirectory, isRedirected } from '../storage/directory.ts'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
@@ -153,24 +154,15 @@ export class PluginStorageStore {
   private assertStorageDirectories(pluginId: string, createDataDirectory: boolean, directory: string): void {
     const pluginDirectory = path.join(this.pluginsDirectory, pluginId)
     const dataDirectory = path.join(pluginDirectory, directory)
-    for (const directory of [this.pluginsDirectory, pluginDirectory]) {
-      const stat = fs.lstatSync(directory)
-      if (!stat.isDirectory() || stat.isSymbolicLink()
-        || path.resolve(fs.realpathSync(directory)) !== path.resolve(directory)) {
-        throw new TypeError('unsafe plugin directory')
-      }
-    }
-    if (createDataDirectory) {
-      try { fs.mkdirSync(dataDirectory, { mode: 0o700 }) } catch (error) {
-        if (!isErrorCode(error, 'EEXIST')) throw error
-      }
+    const unsafe = () => new TypeError('unsafe plugin directory')
+    for (const parent of [this.pluginsDirectory, pluginDirectory]) {
+      assertRealDirectory(parent, unsafe)
+      if (isRedirected(parent)) throw unsafe()
     }
     try {
-      const dataStat = fs.lstatSync(dataDirectory)
-      if (!dataStat.isDirectory() || dataStat.isSymbolicLink()
-        || path.resolve(fs.realpathSync(dataDirectory)) !== path.resolve(dataDirectory)) {
-        throw new TypeError('unsafe plugin storage directory')
-      }
+      if (createDataDirectory) ensureRealDirectory(dataDirectory, unsafe)
+      else assertRealDirectory(dataDirectory, unsafe)
+      if (isRedirected(dataDirectory)) throw unsafe()
     } catch (error) {
       if (!createDataDirectory && isErrorCode(error, 'ENOENT')) return
       throw error

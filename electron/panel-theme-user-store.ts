@@ -1,3 +1,4 @@
+import { assertRealDirectory, ensurePrivateDirectory } from './storage/directory.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -281,21 +282,12 @@ export class UserPanelThemeStore {
 
   private assertDirectory(): void {
     if (this.unsafe) throw new UserPanelThemeStoreError('unsafe_directory')
-    const stat = fs.lstatSync(this.directory)
-    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new UserPanelThemeStoreError('unsafe_directory')
+    assertRealDirectory(this.directory, () => new UserPanelThemeStoreError('unsafe_directory'))
   }
 
   private ensureDirectory(): void {
     if (this.unsafe) throw new UserPanelThemeStoreError('unsafe_directory')
-    try {
-      fs.mkdirSync(this.directory, { mode: 0o700 })
-    } catch (error) {
-      if (!isErrorCode(error, 'EEXIST')) throw error
-    }
-    this.assertDirectory()
-    if (process.platform !== 'win32') {
-      try { fs.chmodSync(this.directory, 0o700) } catch {}
-    }
+    ensurePrivateDirectory(this.directory, () => new UserPanelThemeStoreError('unsafe_directory'))
   }
 
   private write(record: UserPanelThemeRecord): void {

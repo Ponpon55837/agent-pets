@@ -20,6 +20,8 @@ import { isRecord } from '#shared/utils/value-guards.ts'
 import { PLUGIN_STORAGE_DIRECTORY_NAMES } from './plugin-storage-directory.ts'
 import { grantedPermissionUnits } from '#shared/utils/plugin-permission-units.ts'
 import { isErrorCode, readRegularJson } from './storage/json-file.ts'
+import { ensureRealDirectory, isRealDirectory, isRedirected } from './storage/directory.ts'
+import { readRegularBytes } from './storage/regular-bytes.ts'
 
 export const PLUGIN_ARCHIVE_MAX_BYTES = 5 * 1024 * 1024
 export const PLUGIN_ARCHIVE_SKIN_MAX_BYTES = 25 * 1024 * 1024
@@ -95,16 +97,6 @@ function hasRasterSignature(data: Uint8Array): boolean {
   return rasterImageTypeIn(data, PLUGIN_ARCHIVE_RASTER_TYPES) !== null
 }
 
-function regularDirectory(directory: string): boolean {
-  try {
-    const stat = fs.lstatSync(directory)
-    return stat.isDirectory() && !stat.isSymbolicLink()
-  } catch (error) {
-    if (isErrorCode(error, 'ENOENT')) return false
-    throw error
-  }
-}
-
 function unsafePath(message: string): CodedError<'filesystem_unsafe'> {
   return new CodedError('filesystem_unsafe', message)
 }
@@ -115,19 +107,12 @@ function isUnsafePathError(error: unknown): boolean {
 }
 
 function ensureDirectory(directory: string): void {
-  try {
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  } catch (error) {
-    if (!isErrorCode(error, 'EEXIST')) throw error
-  }
-  const stat = fs.lstatSync(directory)
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw unsafePath('unsafe plugin directory')
+  ensureRealDirectory(directory, () => unsafePath('unsafe plugin directory'), { recursive: true })
 }
 
 function assertSafeExistingDirectory(directory: string): void {
-  if (!regularDirectory(directory)) throw unsafePath('unsafe plugin directory')
-  const real = fs.realpathSync(directory)
-  if (path.resolve(real) !== path.resolve(directory)) throw unsafePath('plugin directory path is redirected')
+  if (!isRealDirectory(directory)) throw unsafePath('unsafe plugin directory')
+  if (isRedirected(directory)) throw unsafePath('plugin directory path is redirected')
 }
 
 // 只用在提交點之後與暫存目錄：刪不掉就留給下一次清掃，不影響已完成的操作。
@@ -430,20 +415,12 @@ export class PluginRegistry {
         if (fileCount > PLUGIN_ARCHIVE_MAX_FILES || stat.size > PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES) return false
         totalBytes += stat.size
         if (!Number.isSafeInteger(totalBytes) || totalBytes > PLUGIN_ARCHIVE_SKIN_MAX_BYTES) return false
-        let handle: Awaited<ReturnType<typeof fs.promises.open>> | null = null
         try {
-          const noFollow = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0
-          handle = await fs.promises.open(absolutePath, fs.constants.O_RDONLY | noFollow)
-          const opened = await handle.stat()
-          const realPath = await fs.promises.realpath(absolutePath)
-          if (!opened.isFile() || opened.isSymbolicLink() || opened.size !== stat.size
-            || opened.dev !== stat.dev || opened.ino !== stat.ino
-            || !isPathInside(rootReal, realPath)) return false
-          files[relativePath] = await handle.readFile()
+          const read = await readRegularBytes(absolutePath, PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES)
+          if (read.status !== 'ok' || !isPathInside(rootReal, await fs.promises.realpath(absolutePath))) return false
+          files[relativePath] = read.bytes
         } catch {
           return false
-        } finally {
-          try { await handle?.close() } catch {}
         }
       }
       return true
@@ -611,9 +588,9 @@ export class PluginRegistry {
           continue
         }
         const pluginDirectory = path.join(this.pluginsDirectory, name)
-        if (!isPluginId(name) || !regularDirectory(pluginDirectory)) continue
+        if (!isPluginId(name) || !isRealDirectory(pluginDirectory)) continue
         const current = entries[name]?.currentVersion
-        const backupIsSpare = current !== undefined && regularDirectory(path.join(pluginDirectory, current))
+        const backupIsSpare = current !== undefined && isRealDirectory(path.join(pluginDirectory, current))
         for (const child of fs.readdirSync(pluginDirectory)) {
           if (child.startsWith('.staging-') || (child.startsWith('.backup-') && backupIsSpare)) {
             discardDirectory(path.join(pluginDirectory, child))
