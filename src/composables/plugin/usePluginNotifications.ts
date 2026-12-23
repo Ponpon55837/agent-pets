@@ -3,20 +3,21 @@ import { backend } from '#src/backend.ts'
 import { locale, t, tPlural } from '#src/i18n.ts'
 import type { PluginNotificationRecord, PluginPanelPlugin } from '#shared/types/plugin.ts'
 import { formatDateTime } from '#src/utils/intl-format.ts'
-import { type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { type PluginPanelFeedback, type RunPluginAction } from '#src/composables/plugin/panel-deps.ts'
 import { createCoalescedRefresh } from '#src/utils/async-refresh.ts'
 
 export interface PluginNotificationsDeps {
   pluginById(pluginId: string): PluginPanelPlugin | null
   feedback: Pick<PluginPanelFeedback, 'notify' | 'setError'>
   dismissToast(id: number): void
+  runPluginAction: RunPluginAction
 }
 
 // 延遲提交：復原視窗內只隱藏；離開頁面或再次清除時先提交前一批。
 const CLEAR_UNDO_MS = 5000
 
 export function usePluginNotifications(deps: PluginNotificationsDeps) {
-  const { pluginById, dismissToast } = deps
+  const { pluginById, dismissToast, runPluginAction } = deps
   const { notify, setError } = deps.feedback
 
   const notifications = ref<PluginNotificationRecord[]>([])
@@ -36,16 +37,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
   })
 
   async function markNotificationRead(itemId: string): Promise<void> {
-    try {
-      const result = await backend()?.markPluginNotificationRead(itemId)
-      if (!result?.ok) {
-        if (result && !result.ok) setError(result.error)
-        return
-      }
-      await refreshNotifications()
-    } catch {
-      setError('plugin_action_failed')
-    }
+    await runPluginAction(null, () => backend()?.markPluginNotificationRead(itemId), refreshNotifications)
   }
 
   async function openNotificationLink(itemId: string): Promise<void> {
@@ -101,16 +93,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
   async function markAllNotificationsRead(pluginId?: string): Promise<void> {
     const hasUnread = visibleNotifications.value.some(record => !record.read && (!pluginId || record.item.pluginId === pluginId))
     if (!hasUnread) return
-    try {
-      const result = await backend()?.markAllPluginNotificationsRead(pluginId)
-      if (!result?.ok) {
-        if (result && !result.ok) setError(result.error)
-        return
-      }
-      await refreshNotifications()
-    } catch {
-      setError('plugin_action_failed')
-    }
+    await runPluginAction(null, () => backend()?.markAllPluginNotificationsRead(pluginId), refreshNotifications)
   }
 
   function notificationSource(item: PluginNotificationRecord): string {

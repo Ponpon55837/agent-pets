@@ -6,20 +6,22 @@ import type { PluginLocalizedText, PluginPanelPlugin, PluginPanelSettingsSnapsho
 import {
   defaultSettingsDraft, isSettingsDirty, validateSettings, type SettingErrorCode,
 } from '#src/utils/plugin-settings-form.ts'
-import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback, type RunPluginAction } from '#src/composables/plugin/panel-deps.ts'
 import { createLatestRequest } from '#src/utils/async-refresh.ts'
 
 export interface PluginSettingsEditorDeps {
   selectedPluginId: Readonly<Ref<string>>
   selectedPlugin: ComputedRef<PluginPanelPlugin | null>
   pluginById(pluginId: string): PluginPanelPlugin | null
-  busy: Pick<PluginBusyScopes, 'isBusy' | 'setBusy'>
+  busy: Pick<PluginBusyScopes, 'isBusy'>
   feedback: Pick<PluginPanelFeedback, 'setError' | 'setStatus'>
+  runPluginAction: RunPluginAction
 }
 
 export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
   const { selectedPluginId, selectedPlugin, pluginById } = deps
-  const { isBusy, setBusy } = deps.busy
+  const { isBusy } = deps.busy
+  const { runPluginAction } = deps
   const { setError, setStatus } = deps.feedback
 
   const pluginSettings = ref<PluginPanelSettingsSnapshot | null>(null)
@@ -110,25 +112,15 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     settingsErrors.value = validateSettings(settingsProperties.value, settingsDraft.value)
     if (Object.keys(settingsErrors.value).length > 0) return
     const loaded = settingsLoad.current()
-    setBusy(scope, true)
-    try {
-      // reactive Proxy 無法 structured clone，需淺拷貝成純物件。
-      const result = await backend()?.setPluginSettings(pluginId, { ...settingsDraft.value })
-      if (!result?.ok) {
-        if (result && !result.ok) setError(result.error)
-        return
-      }
+    // reactive Proxy 無法 structured clone，需淺拷貝成純物件。
+    await runPluginAction(scope, () => backend()?.setPluginSettings(pluginId, { ...settingsDraft.value }), saved => {
       // 儲存期間換了插件：結果屬於原本的插件，不寫進現在的表單。
       if (settingsLoad.isCurrent(loaded)) {
-        settingsDraft.value = { ...result.value }
-        if (pluginSettings.value) pluginSettings.value.values = { ...result.value }
+        settingsDraft.value = { ...saved }
+        if (pluginSettings.value) pluginSettings.value.values = { ...saved }
       }
       setStatus(t('pluginSettingsSaved'))
-    } catch {
-      setError('plugin_action_failed')
-    } finally {
-      setBusy(scope, false)
-    }
+    })
   }
 
   function applySecretResult(loaded: number, key: string, configured: boolean): void {
@@ -158,20 +150,10 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
       }
     }
     const loaded = settingsLoad.current()
-    setBusy(scope, true)
-    try {
-      const result = await backend()?.setPluginSecret(pluginId, key, secretDrafts.value[key] ?? '')
-      if (!result?.ok) {
-        if (result && !result.ok) setError(result.error)
-        return
-      }
-      applySecretResult(loaded, key, result.value.configured)
-      setStatus(result.value.configured ? t('pluginSecretSaved') : t('pluginSettingsSaved'))
-    } catch {
-      setError('plugin_action_failed')
-    } finally {
-      setBusy(scope, false)
-    }
+    await runPluginAction(scope, () => backend()?.setPluginSecret(pluginId, key, secretDrafts.value[key] ?? ''), ({ configured }) => {
+      applySecretResult(loaded, key, configured)
+      setStatus(configured ? t('pluginSecretSaved') : t('pluginSettingsSaved'))
+    })
   }
 
   async function removePluginSecret(key: string): Promise<void> {
@@ -180,39 +162,17 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     pendingSecretRemoveKey.value = ''
     if (!pluginId || isBusy(scope)) return
     const loaded = settingsLoad.current()
-    setBusy(scope, true)
-    try {
-      const result = await backend()?.setPluginSecret(pluginId, key, '')
-      if (!result?.ok) {
-        setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
-        return
-      }
-      applySecretResult(loaded, key, result.value.configured)
+    await runPluginAction(scope, () => backend()?.setPluginSecret(pluginId, key, ''), ({ configured }) => {
+      applySecretResult(loaded, key, configured)
       setStatus(t('plugins.secretRemoved'))
-    } catch {
-      setError('plugin_action_failed')
-    } finally {
-      setBusy(scope, false)
-    }
+    })
   }
 
   async function confirmSecretConsent(): Promise<void> {
     const key = pendingSecretConsentKey.value
     const scope = pluginScope(selectedPluginId.value)
     if (!key || isBusy(scope)) return
-    setBusy(scope, true)
-    try {
-      const result = await backend()?.acceptPluginSecretConsent()
-      if (!result?.ok) {
-        setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
-        return
-      }
-      pendingSecretConsentKey.value = ''
-    } catch {
-      setError('plugin_action_failed')
-    } finally {
-      setBusy(scope, false)
-    }
+    await runPluginAction(scope, () => backend()?.acceptPluginSecretConsent(), () => { pendingSecretConsentKey.value = '' })
     // 草稿已被清空時不能繼續：空值送出等同移除既有的密鑰。
     if (!pendingSecretConsentKey.value && (secretDrafts.value[key] ?? '').length > 0) await savePluginSecret(key)
   }

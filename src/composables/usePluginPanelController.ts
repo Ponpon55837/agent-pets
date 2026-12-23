@@ -12,7 +12,7 @@ import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { permissionHint, permissionLabel } from '#src/utils/plugin-permission-copy.ts'
 import { resourceBoundText, resourceInputValue } from '#src/utils/plugin-resource-limits.ts'
 import { createSerialQueue } from '#src/composables/plugin/plugin-state-sync.ts'
-import { createBusyScopes, createPluginPanelFeedback, pluginScope } from '#src/composables/plugin/panel-deps.ts'
+import { createBusyScopes, createPluginActionRunner, createPluginPanelFeedback, pluginScope } from '#src/composables/plugin/panel-deps.ts'
 import { createQueuedRefresh, followBackend } from '#src/utils/async-refresh.ts'
 import { usePluginNotify } from '#src/composables/plugin/usePluginNotify.ts'
 import { usePluginSettingsEditor } from '#src/composables/plugin/usePluginSettingsEditor.ts'
@@ -49,6 +49,7 @@ const enqueueSerial = createSerialQueue()
 const maxEnabledPlugins = () => snapshot.value?.preferences.resources.maxEnabledPlugins ?? 10
 const feedback = createPluginPanelFeedback(notifier.notify, maxEnabledPlugins)
 const { localizedError, setError, setStatus } = feedback
+const runPluginAction = createPluginActionRunner(setBusy, code => setError(code))
 
 const plugins = computed(() => snapshot.value?.plugins ?? [])
 const pluginsById = computed(() => new Map(plugins.value.map(plugin => [plugin.id, plugin])))
@@ -75,7 +76,7 @@ const {
   pendingSecretConsentKey, guardUnsavedSettings, confirmDiscardSettings, resetSettingsDraft, resetSettingsToDefaults,
   refreshPluginSettings, settingTitle, settingValue, updateSetting, savePluginSettings, savePluginSecret,
   removePluginSecret, confirmSecretConsent,
-} = usePluginSettingsEditor({ selectedPluginId, selectedPlugin, pluginById, busy: { isBusy, setBusy }, feedback })
+} = usePluginSettingsEditor({ selectedPluginId, selectedPlugin, pluginById, busy: { isBusy }, feedback, runPluginAction })
 
 const {
   panelViewPluginId, panelViewOpenToken, panelViewFrame, panelViewContent, panelViewMaximized, panelViewError,
@@ -91,7 +92,7 @@ const {
 const {
   notifications, visibleNotifications, refreshNotifications, markNotificationRead, openNotificationLink,
   clearNotifications, markAllNotificationsRead, notificationSource, notificationTime,
-} = usePluginNotifications({ pluginById, feedback, dismissToast: notifier.dismiss })
+} = usePluginNotifications({ pluginById, feedback, dismissToast: notifier.dismiss, runPluginAction })
 
 const {
   logs, diagnostics, refreshDiagnostics, diagnosticTime, diagnosticCodeLabel, diagnosticTechnical,
@@ -121,6 +122,7 @@ const {
   updatePluginPreference, updatePluginRate, updatePluginTarget, revokeGrantedHost, enableInstalledPlugin,
 } = usePluginPreferences({
   snapshot, plugins, enabledGlobally, busy: { setBusy }, enqueueSerial, feedback, notify: notifier.notify,
+  runPluginAction,
   resetCatalog,
   refreshPanel: options => refreshPanel(options),
 })
@@ -130,7 +132,7 @@ const {
   installAcknowledgements, planKindLabel, selectArchive, selectDeveloperFolder, installCatalogPlugin,
   updateAllCatalogPlugins, confirmInstall, requestRemove, confirmRemove,
 } = usePluginInstall({
-  enabledGlobally, catalogLoadedAt, updatableItems, busy: { isBusy, setBusy }, feedback, pluginName,
+  enabledGlobally, catalogLoadedAt, updatableItems, busy: { isBusy }, feedback, pluginName, runPluginAction,
   loadPluginCatalog, enableInstalledPlugin, refreshPanel: () => refreshPanel(),
 })
 
@@ -207,18 +209,10 @@ async function invokePluginCommand(commandId: string): Promise<void> {
   const plugin = selectedPlugin.value
   if (!plugin || invokingCommandId.value) return
   invokingCommandId.value = commandId
-  try {
-    const result = await backend()?.invokePluginCommand(plugin.id, commandId)
-    if (!result?.ok) {
-      setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
-      return
-    }
+  await runPluginAction(null, () => backend()?.invokePluginCommand(plugin.id, commandId), () => {
     setStatus(t('plugins.commandSentNamed', { command: commandTitle(commandOf(plugin, commandId)), name: pluginName(plugin) }))
-  } catch {
-    setError('plugin_action_failed')
-  } finally {
-    invokingCommandId.value = ''
-  }
+  })
+  invokingCommandId.value = ''
 }
 
 function requestReport(pluginId: string): void {
@@ -234,19 +228,7 @@ async function confirmReport(): Promise<void> {
 async function reportPluginIssue(pluginId: string): Promise<void> {
   const scope = pluginScope(pluginId)
   if (isBusy(scope)) return
-  setBusy(scope, true)
-  try {
-    const result = await backend()?.reportInstalledPluginIssue(pluginId)
-    if (!result?.ok) {
-      if (result && !result.ok) setError(result.error)
-      return
-    }
-    setStatus(t('pluginReportOpened'))
-  } catch {
-    setError('plugin_action_failed')
-  } finally {
-    setBusy(scope, false)
-  }
+  await runPluginAction(scope, () => backend()?.reportInstalledPluginIssue(pluginId), () => setStatus(t('pluginReportOpened')))
 }
 
 watch(selectedPluginId, pluginId => {
