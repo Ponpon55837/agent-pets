@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { forgetPlugin } from '../electron/main/plugin-forget.ts'
+import { PluginCommandController } from '../electron/plugin-commands.ts'
+import { PluginExternalLinkController } from '../electron/plugin-external-links.ts'
+import { PluginHostGrantController } from '../electron/plugin-host-grants.ts'
+import { PluginNetworkClient } from '../electron/plugin-net.ts'
+import { PluginUiMessageGuard } from '../electron/plugin-ui-messages.ts'
+
+const now = () => 1_000
+const HOST = 'api.example.com'
+const LIMITS = { maxResponseBytes: 64 * 1024, timeoutMs: 5_000, requestsPerMinute: 1 }
+
+function createControllers() {
+  return {
+    hostGrants: new PluginHostGrantController({ now }),
+    commands: new PluginCommandController({
+      getContext: () => ({ enabled: true, pluginsEnabled: true, commandIds: ['start'] }),
+      dispatch: () => true,
+      now,
+    }),
+    externalLinks: new PluginExternalLinkController({
+      getContext: () => ({ enabled: true, pluginsEnabled: true, hosts: [HOST] }),
+      openExternal: async () => {},
+      now,
+    }),
+    network: new PluginNetworkClient({
+      lookupAll: async () => [{ address: '93.184.216.34', family: 4 }],
+      request: async () => new Response('ok'),
+      now,
+    }),
+    messageGuard: new PluginUiMessageGuard(now),
+  }
+}
+
+/** 把每個控制器用到被拒絕為止，再回報下一次是否還被拒絕。 */
+async function isBlocked(controllers: ReturnType<typeof createControllers>, pluginId: string) {
+  return {
+    hostGrants: !controllers.hostGrants.begin(pluginId, HOST, 'reason', []).ok,
+    commands: !controllers.commands.invoke(pluginId, 'start').ok,
+    externalLinks: !(await controllers.externalLinks.open(pluginId, `https://${HOST}/`, true)).ok,
+    network: !(await controllers.network.fetch(pluginId, `https://${HOST}/`, undefined, [HOST], LIMITS)).ok,
+    toPanel: controllers.messageGuard.consume(pluginId, 'worker-to-panel', 1) !== null,
+    toWorker: controllers.messageGuard.consume(pluginId, 'panel-to-worker', 1) !== null,
+  }
+}
+
+const every = (value: boolean) => ({
+  hostGrants: value, commands: value, externalLinks: value, network: value, toPanel: value, toWorker: value,
+})
+
+test('forgetting a removed plugin clears every limit held for it and leaves other plugins alone', async () => {
+  const controllers = createControllers()
+  for (const id of ['sample', 'other']) for (let count = 0; count < 100; count += 1) await isBlocked(controllers, id)
+  assert.deepEqual(await isBlocked(controllers, 'sample'), every(true))
+
+  const removed: string[] = []
+  forgetPlugin({
+    ...controllers,
+    localPorts: { clearPlugin: id => { removed.push(`ports:${id}`) } },
+    themes: { removePlugin: id => { removed.push(`themes:${id}`) } },
+  }, 'sample')
+
+  assert.deepEqual(removed, ['ports:sample', 'themes:sample'])
+  assert.deepEqual(await isBlocked(controllers, 'sample'), every(false))
+  assert.deepEqual(await isBlocked(controllers, 'other'), every(true))
+})

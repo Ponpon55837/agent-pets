@@ -1,3 +1,4 @@
+import { assertRealDirectory, ensureRealDirectory } from './storage/directory.ts'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { pidTimestampTemporaryPath, writeFileAtomicSync } from './storage/atomic-file-write.ts'
@@ -15,15 +16,9 @@ export class PluginDataFileError extends Error {
 }
 
 function requireDirectory(directory: string, create: boolean): void {
-  try {
-    const stat = fs.lstatSync(directory)
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new PluginDataFileError()
-  } catch (error) {
-    if (!isErrorCode(error, 'ENOENT') || !create) throw error
-    fs.mkdirSync(directory, { mode: 0o700 })
-    const stat = fs.lstatSync(directory)
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new PluginDataFileError()
-  }
+  const unsafe = () => new PluginDataFileError()
+  if (create) ensureRealDirectory(directory, unsafe)
+  else assertRealDirectory(directory, unsafe)
 }
 
 export function ensurePluginDataDirectory(userDataDirectory: string, pluginId: string, create: boolean): string {

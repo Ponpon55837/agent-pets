@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   buildPluginCatalogPanelItems,
-  comparePluginPermissionUnits,
   PluginCatalogAutoCheckSchedule,
 } from '../electron/plugin-catalog-updates.ts'
 import type { PluginCatalogDocument, PluginCatalogPlugin, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
@@ -30,7 +29,7 @@ function catalogPlugin(id: string, latest: PluginCatalogVersion, publicKeyFinger
   }
 }
 
-test('catalog update candidates compare prereleases and report declared permission and signing-key changes', () => {
+test('catalog update candidates compare prereleases and report signing-key changes', () => {
   const document: PluginCatalogDocument = {
     schemaVersion: 1,
     plugins: [
@@ -54,8 +53,6 @@ test('catalog update candidates compare prereleases and report declared permissi
   const update = items.find(item => item.plugin.id === 'sample-plugin')
   const downgrade = items.find(item => item.plugin.id === 'downgrade-plugin')
   assert.equal(update?.updateAvailable, true)
-  assert.equal(update?.permissionsIncreased, null)
-  assert.equal(comparePluginPermissionUnits({ units: ['storage'] }, ['storage', 'secrets:token']), true)
   assert.equal(update?.signingKeyChange, 'changed')
   assert.equal(downgrade?.updateAvailable, false)
   assert.equal(downgrade?.catalogOlder, true)
@@ -76,12 +73,8 @@ test('catalog update comparison keeps unchanged and unknown metadata distinct', 
     },
     { id: 'unknown-plugin', currentVersion: '1.0.0', grantedPermissions: {} },
   ])
-  assert.equal(items[0]?.permissionsIncreased, null)
-  assert.equal(comparePluginPermissionUnits({ units: ['storage'] }, ['storage']), false)
   assert.equal(items[0]?.signingKeyChange, 'unchanged')
-  assert.equal(items[1]?.permissionsIncreased, null)
   assert.equal(items[1]?.signingKeyChange, 'unknown')
-  assert.equal(comparePluginPermissionUnits({}, ['storage']), null)
 })
 
 test('daily auto-check is limited to once per UTC day and reports one result', async () => {

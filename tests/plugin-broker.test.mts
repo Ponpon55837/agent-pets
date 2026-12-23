@@ -187,6 +187,21 @@ test('PluginBroker returns clean feed results and records host startup diagnosti
   }
 })
 
+test('removing data is still persisted after the storage limit drops below current usage', () => {
+  const harness = createHarness()
+  try {
+    harness.broker.handle('sample', request('big', 'storage.set', ['big', 'x'.repeat(100 * 1024)]))
+    harness.broker.handle('sample', request('small', 'storage.set', ['small', 1]))
+    assert.equal(harness.broker.flushStorage('sample'), true)
+    harness.context.storageBytesPerPlugin = 64 * 1024
+    assert.deepEqual(harness.broker.handle('sample', request('remove', 'storage.remove', ['small'])), { id: 'remove', ok: true, value: { removed: true } })
+    assert.equal(harness.broker.flushStorage('sample'), true)
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(storageFile(harness), 'utf8'))), ['big'])
+  } finally {
+    harness.cleanup()
+  }
+})
+
 test('PluginBroker persists storage atomically and rejects values over the configured limit', () => {
   const harness = createHarness({ storageBytesPerPlugin: 64 * 1024 })
   try {
@@ -444,6 +459,24 @@ test('storage accepts a write that lands exactly on the limit and rejects one by
     assert.equal(harness.broker.flushStorage('sample'), true)
     assert.equal(fs.statSync(storageFile(harness)).size <= STORAGE_LIMIT + 64, true)
     assert.equal(serializedBytes(JSON.parse(fs.readFileSync(storageFile(harness), 'utf8')) as Record<string, unknown>), STORAGE_LIMIT)
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('storage filled up to the limit is readable again after a restart, whatever its shape or a later lower limit', () => {
+  const harness = createHarness({ storageBytesPerPlugin: 2 * STORAGE_LIMIT })
+  try {
+    // 小元素多的陣列縮排後會大上好幾倍。
+    const value = Array.from({ length: Math.floor((2 * STORAGE_LIMIT - 100) / 3) }, () => [])
+    assert.equal((harness.broker.handle('sample', request('set', 'storage.set', ['list', value])) as { ok: boolean }).ok, true)
+    assert.equal(harness.broker.flushStorage('sample'), true)
+    assert.equal(fs.statSync(storageFile(harness)).size <= 2 * STORAGE_LIMIT, true)
+    harness.context.storageBytesPerPlugin = STORAGE_LIMIT
+    harness.broker.removePlugin('sample', true)
+    assert.deepEqual(harness.broker.handle('sample', request('get', 'storage.get', ['list'])), {
+      id: 'get', ok: true, value: { found: true, value },
+    })
   } finally {
     harness.cleanup()
   }

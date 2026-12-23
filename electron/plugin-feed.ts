@@ -1,12 +1,14 @@
 // 通知的受理與泡泡投遞；正規化、限流去重、鈴鐺紀錄在 plugin-feed/。
+import { readClock } from './read-clock.ts'
 import { randomUUID } from 'node:crypto'
-import { PluginFeedQueue } from './plugin-feed-queue.ts'
+import { PluginFeedQueue, type PluginFeedQueueEntry } from './plugin-feed-queue.ts'
 import type { PluginFeedItem, PluginLocalizedText } from '#shared/types/plugin.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
+import { PLUGIN_RATE_BOUNDS, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { normalizePresentationMessage } from './presentation-controller.ts'
 import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
-import { PLUGIN_FEED_DEFAULT_GLOBAL_RATE, PLUGIN_FEED_DEFAULT_PLUGIN_RATE, PluginFeedAdmission } from './plugin-feed/admission.ts'
+import { PluginFeedAdmission } from './plugin-feed/admission.ts'
 import { cloneFeedItem, PluginNotificationCenter } from './plugin-feed/center.ts'
 import { normalizeFeedInput, normalizeLocalizedName, PLUGIN_FEED_DEFAULT_TTL_MS, safeRateLimit, type NormalizedFeedInput } from './plugin-feed/normalize.ts'
 import type {
@@ -33,10 +35,9 @@ export class PluginFeedController {
   private readonly createId: () => string
   private readonly admission = new PluginFeedAdmission()
   private readonly queue = new PluginFeedQueue()
-  private readonly queueTtlMs = new Map<string, number>()
   private readonly center: PluginNotificationCenter
   private activeId: string | null = null
-  private hiddenLatest: { item: PluginFeedItem; ttlMs: number } | null = null
+  private hiddenLatest: PluginFeedQueueEntry | null = null
   private lastVisibility: boolean | null = null
 
   constructor(options: PluginFeedControllerOptions) {
@@ -52,7 +53,7 @@ export class PluginFeedController {
   }
 
   submit(pluginId: string, input: unknown): PluginFeedSubmitResult {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || !isPluginId(pluginId)) return { accepted: false, error: 'invalid_request' }
     this.observeVisibility(now)
 
@@ -80,9 +81,7 @@ export class PluginFeedController {
       return { accepted: true, itemId: item.id, queued: this.queue.length, delivery: 'center' }
     }
 
-    const rate = this.readRateLimits(global, plugin)
-    if (!rate) return { accepted: false, error: 'disabled' }
-    const retryAfterMs = this.admission.retryAfter(pluginId, rate.plugin, rate.global, now)
+    const retryAfterMs = this.admission.retryAfter(pluginId, plugin.rateLimitPer10Min, global.rateLimitPer10Min, now)
     if (retryAfterMs !== null) {
       if (dedupeIdentity) this.admission.rememberDedupe(dedupeIdentity, now)
       this.center.add(item)
@@ -101,14 +100,13 @@ export class PluginFeedController {
       return { accepted: false, error: 'queue_full', itemId: item.id, queued: this.queue.length }
     }
 
-    this.queue.push(item)
-    this.queueTtlMs.set(item.id, normalized.value.ttlMs)
+    this.queue.push(item, normalized.value.ttlMs)
     this.emitNext(now)
     return { accepted: true, itemId: item.id, queued: this.queue.length, delivery: 'bubble' }
   }
 
   addSystemNotification(pluginId: unknown, pluginName: unknown, title: unknown, body: unknown): boolean {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || !isPluginId(pluginId)) return false
     const name = normalizeLocalizedName(pluginName)
     const safeTitle = normalizePresentationMessage(title)
@@ -134,28 +132,26 @@ export class PluginFeedController {
 
   // Shares the same budget with non-feed RPCs such as reactions.
   consumeRateLimit(pluginId: string): PluginFeedRateResult {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || !isPluginId(pluginId)) return { allowed: false, error: 'disabled' }
     const global = this.readGlobalState()
     const plugin = this.readPluginState(pluginId)
     if (!global || !plugin || !global.pluginsEnabled || global.dndEnabled || !plugin.enabled) {
       return { allowed: false, error: 'disabled' }
     }
-    const limits = this.readRateLimits(global, plugin)
-    if (!limits) return { allowed: false, error: 'disabled' }
-    const retryAfterMs = this.admission.retryAfter(pluginId, limits.plugin, limits.global, now)
+    const retryAfterMs = this.admission.retryAfter(pluginId, plugin.rateLimitPer10Min, global.rateLimitPer10Min, now)
     if (retryAfterMs !== null) return { allowed: false, error: 'rate_limited', retryAfterMs }
     this.admission.record(pluginId, now)
     return { allowed: true }
   }
 
   onVisibilityChanged(): void {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now !== null) this.observeVisibility(now)
   }
 
   complete(itemId: unknown): boolean {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || typeof itemId !== 'string') return false
     this.observeVisibility(now)
     const previousActiveId = this.activeId
@@ -165,14 +161,13 @@ export class PluginFeedController {
     const current = this.queue.peek()
     if (!current || current.id !== itemId) return false
     this.queue.shift()
-    this.queueTtlMs.delete(itemId)
     this.activeId = null
     this.emitNext(now)
     return true
   }
 
   getQueueDepth(): number {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now !== null) {
       const previousActiveId = this.activeId
       this.discardExpiredQueue(now)
@@ -201,24 +196,15 @@ export class PluginFeedController {
     return this.center.unreadCount(pluginId)
   }
 
-  private readNow(): number | null {
-    try {
-      const now = this.now()
-      return Number.isSafeInteger(now) && now >= 0 ? now : null
-    } catch {
-      return null
-    }
-  }
-
   private readVisibility(): boolean {
     try { return this.isPetVisible() === true } catch { return false }
   }
 
-  private readGlobalState(): PluginFeedGlobalState | null {
+  private readGlobalState(): Required<PluginFeedGlobalState> | null {
     try {
       const state = this.getGlobalState()
       if (!isRecord(state) || typeof state.pluginsEnabled !== 'boolean' || typeof state.dndEnabled !== 'boolean') return null
-      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_GLOBAL_RATE, 10, 300)
+      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_RESOURCE_BOUNDS.globalFeedPer10Min)
       if (rate === null) return null
       return { pluginsEnabled: state.pluginsEnabled, dndEnabled: state.dndEnabled, rateLimitPer10Min: rate }
     } catch {
@@ -226,12 +212,12 @@ export class PluginFeedController {
     }
   }
 
-  private readPluginState(pluginId: string): PluginFeedPluginState | null {
+  private readPluginState(pluginId: string): Required<PluginFeedPluginState> | null {
     try {
       const state = this.getPluginState(pluginId)
       if (!isRecord(state) || typeof state.enabled !== 'boolean' || typeof state.muted !== 'boolean') return null
       const name = normalizeLocalizedName(state.name)
-      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_PLUGIN_RATE, 1, 30)
+      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_RATE_BOUNDS)
       if (!name || rate === null) return null
       const targetPetId = state.targetPetId === undefined ? null : state.targetPetId
       if (targetPetId !== null && !isValidPetId(targetPetId, 64)) return null
@@ -239,15 +225,6 @@ export class PluginFeedController {
     } catch {
       return null
     }
-  }
-
-  private readRateLimits(
-    global: PluginFeedGlobalState,
-    plugin: PluginFeedPluginState,
-  ): { global: number; plugin: number } | null {
-    const globalRate = safeRateLimit(global.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_GLOBAL_RATE, 10, 300)
-    const pluginRate = safeRateLimit(plugin.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_PLUGIN_RATE, 1, 30)
-    return globalRate === null || pluginRate === null ? null : { global: globalRate, plugin: pluginRate }
   }
 
   private createFeedItem(
@@ -281,7 +258,6 @@ export class PluginFeedController {
     for (const item of this.queue.values()) {
       if (item && item.expiresAt <= now) {
         if (item.id === this.activeId) this.activeId = null
-        this.queueTtlMs.delete(item.id)
         this.queue.remove(item.id)
       }
     }
@@ -302,25 +278,17 @@ export class PluginFeedController {
     if (this.lastVisibility === visible) return
 
     if (this.lastVisibility && !visible) {
-      const latestPending = this.queue.last() ?? null
-      const ttlMs = latestPending ? this.queueTtlMs.get(latestPending.id) : undefined
-      this.hiddenLatest = latestPending && ttlMs !== undefined
-        ? { item: cloneFeedItem(latestPending), ttlMs }
-        : null
-      if (latestPending) {
-        this.center.markUnread(latestPending.id)
-      }
+      const latestPending = this.queue.last()
+      this.hiddenLatest = latestPending ? { item: cloneFeedItem(latestPending.item), ttlMs: latestPending.ttlMs } : null
+      if (latestPending) this.center.markUnread(latestPending.item.id)
       this.queue.clear()
-      this.queueTtlMs.clear()
       this.activeId = null
     } else if (!this.lastVisibility && visible) {
       const latest = this.hiddenLatest
       this.hiddenLatest = null
       const expiresAt = latest ? now + latest.ttlMs : Number.NaN
       if (latest && Number.isSafeInteger(expiresAt) && this.canDisplay(latest.item.pluginId)) {
-        const refreshed = { ...latest.item, expiresAt }
-        this.queue.push(refreshed)
-        this.queueTtlMs.set(refreshed.id, latest.ttlMs)
+        this.queue.push({ ...latest.item, expiresAt }, latest.ttlMs)
         this.emitNext(now)
       }
     }
@@ -335,7 +303,6 @@ export class PluginFeedController {
       if (!item) return
       if (!this.canDisplay(item.pluginId)) {
         this.queue.shift()
-        this.queueTtlMs.delete(item.id)
         continue
       }
       this.activeId = item.id
@@ -346,7 +313,6 @@ export class PluginFeedController {
       } catch {
         this.activeId = null
         this.queue.shift()
-        this.queueTtlMs.delete(item.id)
       }
     }
   }

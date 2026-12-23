@@ -1,3 +1,4 @@
+import { parsePluginUrl } from './plugin-url.ts'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
@@ -11,7 +12,6 @@ export const PLUGIN_PROTOCOL_MAX_FILE_BYTES = 5 * 1024 * 1024
 export interface PluginProtocolAssets {
   'index.html': string
   'host.js': string
-  'worker-bootstrap.js': string
 }
 
 export interface PluginProtocolOptions {
@@ -59,84 +59,36 @@ function contentType(relativePath: string): string {
     : 'application/octet-stream'
 }
 
-function pluginResponse(relativePath: string, bytes: Uint8Array): Response {
-  return new Response(Uint8Array.from(bytes), {
-    status: 200,
-    headers: {
-      'content-type': contentType(relativePath),
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': PLUGIN_CONTENT_SECURITY_POLICY,
-    },
-  })
-}
-
-function pluginSkinResponse(bytes: Uint8Array, type: string): Response {
+function pluginResponse(relativePath: string, bytes: Uint8Array, policy: string, extra: Record<string, string> = {}, type = contentType(relativePath)): Response {
   return new Response(Uint8Array.from(bytes), {
     status: 200,
     headers: {
       'content-type': type,
       'x-content-type-options': 'nosniff',
-      'content-security-policy': PLUGIN_CONTENT_SECURITY_POLICY,
-      'cache-control': 'no-store',
+      'content-security-policy': policy,
+      ...extra,
     },
   })
 }
 
-function pluginHostResponse(relativePath: string, bytes: Uint8Array, workerResponse = false): Response {
-  return new Response(Uint8Array.from(bytes), {
-    status: 200,
-    headers: {
-      'content-type': contentType(relativePath),
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': workerResponse
-        ? PLUGIN_WORKER_CONTENT_SECURITY_POLICY
-        : PLUGIN_CONTENT_SECURITY_POLICY,
-      ...(workerResponse ? { 'access-control-allow-origin': '*' } : {}),
-    },
-  })
-}
+const NO_STORE = { 'cache-control': 'no-store' }
 
-function pluginPanelResponse(relativePath: string, bytes: Uint8Array): Response {
-  return new Response(Uint8Array.from(bytes), {
-    status: 200,
-    headers: {
-      'content-type': contentType(relativePath),
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': PLUGIN_PANEL_CONTENT_SECURITY_POLICY,
-      'cache-control': 'no-store',
-    },
-  })
-}
-
-function decodePluginPanelPath(pathname: string): string[] | null {
-  if (!pathname.startsWith('/') || pathname.includes('\\')) return null
-  const segments = pathname.slice(1).split('/')
-  if (segments.some(segment => segment.length === 0)) return null
-  const decoded: string[] = []
-  for (const segment of segments) {
-    let value: string
-    try { value = decodeURIComponent(segment) } catch { return null }
-    if (!value || value === '.' || value === '..' || value.includes('/') || value.includes('\\') || value.includes('%')) return null
-    decoded.push(value)
-  }
-  return decoded
+function notFound(): Response {
+  return new Response('Not found', { status: 404 })
 }
 
 export function createPluginPanelProtocolHandler(options: PluginPanelProtocolOptions): (request: PluginProtocolRequestLike) => Promise<Response> {
   return async request => {
     if (request.method && request.method !== 'GET') return new Response('Method not allowed', { status: 405 })
     try {
-      const url = new URL(request.url)
-      if (url.protocol !== 'agent-pets:' || url.hostname !== 'plugin' || url.username || url.password || url.port
-        || url.search || url.hash) return new Response('Not found', { status: 404 })
-      const segments = decodePluginPanelPath(url.pathname)
-      if (!segments || segments.length < 2) return new Response('Not found', { status: 404 })
+      const segments = parsePluginUrl(request.url)?.segments
+      if (!segments || segments.length < 2) return notFound()
       const [scope, ...relativeSegments] = segments
       const relativePath = relativeSegments.join('/')
       if (scope === '_shared') {
         if (relativePath !== 'tokens.css' || typeof options.tokensCss !== 'string'
           || Buffer.byteLength(options.tokensCss, 'utf8') > 256 * 1024) return new Response('Not found', { status: 404 })
-        return pluginPanelResponse('tokens.css', new TextEncoder().encode(options.tokensCss))
+        return pluginResponse('tokens.css', new TextEncoder().encode(options.tokensCss), PLUGIN_PANEL_CONTENT_SECURITY_POLICY, NO_STORE)
       }
       if (!isUuidV4(scope ?? '')
         || !PLUGIN_FILE_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase())) {
@@ -146,7 +98,7 @@ export function createPluginPanelProtocolHandler(options: PluginPanelProtocolOpt
       if (!root) return new Response('Not found', { status: 404 })
       const data = await readPluginFile(root, relativePath)
       if (!data) return new Response('Not found', { status: 404 })
-      return pluginPanelResponse(relativePath, data)
+      return pluginResponse(relativePath, data, PLUGIN_PANEL_CONTENT_SECURITY_POLICY, NO_STORE)
     } catch {
       return new Response('Not found', { status: 404 })
     }
@@ -155,33 +107,28 @@ export function createPluginPanelProtocolHandler(options: PluginPanelProtocolOpt
 
 async function handlePluginHostProtocolRequest(requestUrl: string, options: PluginHostProtocolOptions): Promise<Response> {
   try {
-    const url = new URL(requestUrl)
-    if (url.protocol !== 'agent-pets:' || url.hostname !== 'plugin' || url.username || url.password || url.port
-      || url.search || url.hash || url.pathname.includes('%')) return new Response('Not found', { status: 404 })
-    const pathname = decodeURIComponent(url.pathname)
-    const match = pathname.match(/^\/([^/]+)\/(.+)$/)
-    if (!match) return new Response('Not found', { status: 404 })
-    const tokenOrHost = match[1] ?? ''
-    const relativePath = match[2] ?? ''
+    const url = parsePluginUrl(requestUrl)
+    // 宿主只載入自己組出的網址，任何百分比編碼都不接受。
+    if (!url || url.pathname.includes('%') || url.segments.length < 2) return notFound()
+    const [tokenOrHost = '', ...relativeSegments] = url.segments
+    const relativePath = relativeSegments.join('/')
     if (tokenOrHost === '_host') {
-      if (!Object.hasOwn(options.hostAssets, relativePath)) return new Response('Not found', { status: 404 })
-      return pluginHostResponse(
-        relativePath,
-        new TextEncoder().encode(options.hostAssets[relativePath as keyof PluginProtocolAssets]),
-        relativePath === 'worker-bootstrap.js',
-      )
+      if (!Object.hasOwn(options.hostAssets, relativePath)) return notFound()
+      const bytes = new TextEncoder().encode(options.hostAssets[relativePath as keyof PluginProtocolAssets])
+      return pluginResponse(relativePath, bytes, PLUGIN_CONTENT_SECURITY_POLICY)
     }
-    if (!isUuidV4(tokenOrHost)) {
-      return new Response('Not found', { status: 404 })
-    }
+    if (!isUuidV4(tokenOrHost)) return notFound()
     const root = options.pluginRootForToken(tokenOrHost)
-    if (!root) return new Response('Not found', { status: 404 })
+    if (!root) return notFound()
     const data = await readPluginFile(root, relativePath)
-    if (!data) return new Response('Not found', { status: 404 })
-    return pluginHostResponse(relativePath, data, true)
+    return data ? pluginWorkerResponse(relativePath, data) : notFound()
   } catch {
-    return new Response('Not found', { status: 404 })
+    return notFound()
   }
+}
+
+function pluginWorkerResponse(relativePath: string, bytes: Uint8Array): Response {
+  return pluginResponse(relativePath, bytes, PLUGIN_WORKER_CONTENT_SECURITY_POLICY, { 'access-control-allow-origin': '*' })
 }
 
 export function createPluginHostProtocolHandler(options: PluginHostProtocolOptions): (request: PluginProtocolRequestLike) => Promise<Response> {
@@ -193,39 +140,24 @@ export function createPluginHostProtocolHandler(options: PluginHostProtocolOptio
 
 export async function handlePluginProtocolRequest(requestUrl: string, options: PluginProtocolOptions): Promise<Response> {
   try {
-    const url = new URL(requestUrl)
-    if (url.protocol !== 'agent-pets:' || url.hostname !== 'plugin' || url.username || url.password || url.port
-      || url.search || url.hash || url.pathname.includes('\\')) return new Response('Not found', { status: 404 })
-    const encodedSegments = url.pathname.startsWith('/') ? url.pathname.slice(1).split('/') : []
-    if (encodedSegments.length < 2 || encodedSegments.some(segment => segment.length === 0)) return new Response('Not found', { status: 404 })
-    const segments: string[] = []
-    for (const segment of encodedSegments) {
-      let decoded: string
-      try { decoded = decodeURIComponent(segment) } catch { return new Response('Not found', { status: 404 }) }
-      if (!decoded || decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\')
-        || decoded.includes('%') || /[\u0000-\u001f\u007f]/.test(decoded)) return new Response('Not found', { status: 404 })
-      segments.push(decoded)
-    }
-    const pathname = `/${segments.join('/')}`
-    const match = pathname.match(/^\/([^/]+)\/(.+)$/)
-    if (!match) return new Response('Not found', { status: 404 })
-    const id = match[1] ?? ''
-    const relativePath = match[2] ?? ''
+    const segments = parsePluginUrl(requestUrl)?.segments
+    if (!segments || segments.length < 2 || segments.some(segment => /[\u0000-\u001f\u007f]/.test(segment))) return notFound()
+    const [id = '', ...relativeSegments] = segments
+    const relativePath = relativeSegments.join('/')
     if (id === '_host') {
-      if (!Object.hasOwn(options.hostAssets, relativePath)) return new Response('Not found', { status: 404 })
+      if (!Object.hasOwn(options.hostAssets, relativePath)) return notFound()
       const source = options.hostAssets[relativePath as keyof PluginProtocolAssets]
-      return pluginResponse(relativePath, new TextEncoder().encode(source))
+      return pluginResponse(relativePath, new TextEncoder().encode(source), PLUGIN_CONTENT_SECURITY_POLICY)
     }
-    if (!isPluginId(id)) return new Response('Not found', { status: 404 })
+    if (!isPluginId(id)) return notFound()
     const root = options.pluginRootForId(id)
-    if (!root) return new Response('Not found', { status: 404 })
+    if (!root) return notFound()
     const skinAsset = await options.pluginSkinAssetForId?.(id, relativePath)
-    if (skinAsset === null) return new Response('Not found', { status: 404 })
-    if (skinAsset) return pluginSkinResponse(skinAsset.data, skinAsset.contentType)
+    if (skinAsset === null) return notFound()
+    if (skinAsset) return pluginResponse(relativePath, skinAsset.data, PLUGIN_CONTENT_SECURITY_POLICY, NO_STORE, skinAsset.contentType)
     const data = await readPluginFile(root, relativePath)
-    if (!data) return new Response('Not found', { status: 404 })
-    return pluginResponse(relativePath, data)
+    return data ? pluginResponse(relativePath, data, PLUGIN_CONTENT_SECURITY_POLICY) : notFound()
   } catch {
-    return new Response('Not found', { status: 404 })
+    return notFound()
   }
 }

@@ -60,9 +60,7 @@ export function canRunAutonomousBehavior(context: ShimejiContext): boolean {
   if (!context.documentVisible || context.isDragging || context.windowMode !== 'normal') return false
   if (context.pendingPermission) return false
   if (context.activeSessionCount > 0 && context.currentState !== 'idle') return false
-  return context.activeSessionCount === 0
-    || context.currentState === 'idle'
-    || context.currentState === 'offline'
+  return true
 }
 
 export function chooseAutonomousBehavior(context: ShimejiContext): PetAutonomousBehavior {

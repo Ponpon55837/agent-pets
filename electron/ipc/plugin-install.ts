@@ -3,8 +3,6 @@ import type { PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugi
 import type { PluginBroker } from '../plugin-broker.ts'
 import type { PluginDeveloperModeWatcher } from '../plugin-developer-mode.ts'
 import type { PluginFeedController } from '../plugin-feed.ts'
-import type { PluginHostGrantController } from '../plugin-host-grants.ts'
-import type { PluginLocalPortsController } from '../plugin-local-ports.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
 import type { PendingPluginInstalls } from '../plugin-pending-installs.ts'
 import type { PluginRegistry } from '../plugin-registry.ts'
@@ -35,15 +33,14 @@ export interface PluginInstallIpcDependencies {
   getDeveloperModeWatcher(): PluginDeveloperModeWatcher | null
   getSecretsStore(): PluginSecretsStore | null
   getPluginBroker(): PluginBroker | null
-  getPluginHostGrantController(): PluginHostGrantController | null
-  getPluginLocalPortsController?(): PluginLocalPortsController | null
   getPluginFeedController(): PluginFeedController | null
   isInstallConfirmation(token: unknown, acceptAdditionalPermissions: unknown, acceptSignatureChange: unknown): token is string
   isPluginPanelPluginId(value: unknown): value is string
   pluginPanelError(error: unknown): IpcErrorCode
   syncPluginHost(): void | Promise<void>
   pluginPanelSnapshot(): PluginPanelResult<PluginPanelSnapshot> | Promise<PluginPanelResult<PluginPanelSnapshot>>
-  onPluginRemoved?(pluginId: string): void
+  /** 清掉各控制器記住的這個插件；登錄檔、秘密與通知由這裡自己處理。 */
+  forgetPlugin(pluginId: string): void
 }
 
 export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcGroupHandlers<'pluginInstall'> {
@@ -150,9 +147,7 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
       deps.developerSourceFolders.delete(pluginId)
       deps.getDeveloperModeWatcher()?.unwatch(pluginId)
       deps.getPluginBroker()?.removePlugin(pluginId, keepData)
-      deps.getPluginHostGrantController()?.clearPlugin(pluginId)
-      deps.getPluginLocalPortsController?.()?.clearPlugin(pluginId)
-      deps.onPluginRemoved?.(pluginId)
+      deps.forgetPlugin(pluginId)
       if (!keepData) {
         try { preferences.removePlugin(pluginId) } catch (error) {
           return { ok: false, error: deps.pluginPanelError(error) }

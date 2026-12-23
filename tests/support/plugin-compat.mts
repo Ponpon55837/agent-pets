@@ -85,7 +85,7 @@ async function recordWorkerApi(modules: Modules): Promise<unknown> {
     addEventListener: () => {},
     close: () => { events.push('closed') },
   }
-  const source = modules.hostAssets.pluginHostAssets['worker-bootstrap.js'] as string
+  const source = decodeURIComponent(modules.hostAssets.PLUGIN_HOST_WORKER_URL.replace(/^[^,]*,/, ''))
   const importCall = "await import('agent-pets://plugin/' + pluginToken + '/' + entry)"
   if (!source.includes(importCall)) throw new Error('worker bootstrap no longer imports the plugin entry the same way')
   vm.runInNewContext(source.replace(importCall, 'loadPlugin(entry)'), {

@@ -45,7 +45,6 @@ export class PluginHostWindowController {
   private readonly memoryMonitor = new PluginHostMemoryMonitor()
   private hostWindow: BrowserWindow | null = null
   private hostPort: MessagePortMain | null = null
-  private portReady = false
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private memoryTimer: ReturnType<typeof setInterval> | null = null
   private restartTimer: ReturnType<typeof setTimeout> | null = null
@@ -75,7 +74,7 @@ export class PluginHostWindowController {
       this.createHost()
       return
     }
-    if (this.portReady) this.syncWorkers()
+    if (this.hostPort) this.syncWorkers()
   }
 
   notifySettingsChanged(pluginId: string, value: Record<string, unknown>): void {
@@ -89,7 +88,7 @@ export class PluginHostWindowController {
   }
 
   invokeCommand(pluginId: string, commandId: string): boolean {
-    if (!this.portReady || !this.hostPort || !this.workers.canInvoke(pluginId, commandId)) return false
+    if (!this.hostPort || !this.workers.canInvoke(pluginId, commandId)) return false
     this.post({ type: 'invoke-command', pluginId, commandId })
     return true
   }
@@ -101,7 +100,7 @@ export class PluginHostWindowController {
 
   postUiMessageToWorker(pluginId: string, value: unknown): PluginUiMessageResult {
     const hostPort = this.hostPort
-    const available = this.portReady && Boolean(hostPort) && this.workers.currentToken(pluginId) !== null
+    const available = hostPort !== null && this.workers.currentToken(pluginId) !== null
     return dispatchPluginUiMessage({
       pluginId,
       direction: 'panel-to-worker',
@@ -145,15 +144,11 @@ export class PluginHostWindowController {
       if (this.hostWindow !== window) return
       this.run(this.workers.releaseAll())
       this.closePort()
-      this.portReady = false
     })
     window.webContents.on('render-process-gone', () => this.handleHostCrash(window))
     window.on('closed', () => {
       if (this.hostWindow !== window) return
-      this.hostWindow = null
-      this.portReady = false
-      this.closePort()
-      this.clearTimers()
+      this.teardown()
       if (!this.closingIntentionally && this.workers.desiredCount > 0) {
         const pluginIds = this.workers.desiredIds()
         for (const pluginId of pluginIds) this.recordCrash(pluginId, 'host')
@@ -175,13 +170,12 @@ export class PluginHostWindowController {
     this.hostPort.on('message', event => this.handleHostMessage(event.data))
     this.hostPort.start()
     window.webContents.postMessage(PLUGIN_IPC.hostPort.channel, null, [channel.port2])
-    this.portReady = true
     this.memoryMonitor.setBaseline(this.readHostMemoryMb(window))
     this.syncWorkers()
   }
 
   private syncWorkers(): void {
-    if (!this.portReady) return
+    if (!this.hostPort) return
     this.run(this.workers.reconcile())
     for (const pluginId of this.workers.desiredIds()) this.run(this.workers.start(pluginId))
   }
@@ -217,6 +211,8 @@ export class PluginHostWindowController {
         const runtimeToken = this.workers.currentToken(pluginId)
         if (runtimeToken === null || !isCurrentPluginRuntimeToken(runtimeToken, value.token)) return
         const requestId = isRecord(value.request) && typeof value.request.id === 'string' ? value.request.id : ''
+        const failure = { ...(requestId ? { id: requestId } : {}), ok: false, error: 'invalid_request' }
+        const reply = (result: unknown) => this.post({ type: 'rpc-result', pluginId, result })
         void Promise.resolve()
           .then(() => runPluginRpcForCurrentToken(
             () => this.workers.currentToken(pluginId),
@@ -226,18 +222,10 @@ export class PluginHostWindowController {
           .then(dispatch => {
             if (!dispatch.current) return
             const result = dispatch.value
-            const normalizedResult = requestId && isRecord(result) && result.id === requestId
-              ? result
-              : { ...(requestId ? { id: requestId } : {}), ok: false, error: 'invalid_request' }
-            this.post({ type: 'rpc-result', pluginId, result: normalizedResult })
+            reply(requestId && isRecord(result) && result.id === requestId ? result : failure)
           })
           .catch(() => {
-            if (!isCurrentPluginRuntimeToken(this.workers.currentToken(pluginId), runtimeToken)) return
-            this.post({
-              type: 'rpc-result',
-              pluginId,
-              result: { ...(requestId ? { id: requestId } : {}), ok: false, error: 'invalid_request' },
-            })
+            if (isCurrentPluginRuntimeToken(this.workers.currentToken(pluginId), runtimeToken)) reply(failure)
           })
         return
       }
@@ -251,7 +239,7 @@ export class PluginHostWindowController {
   }
 
   private pingWorkers(): void {
-    if (!this.portReady || this.workers.desiredCount === 0) return
+    if (!this.hostPort || this.workers.desiredCount === 0) return
     const now = this.workers.readNow()
     if (now === null) return
     this.post({ type: 'ping', at: now })
@@ -269,10 +257,7 @@ export class PluginHostWindowController {
     for (const pluginId of pluginIds) this.recordCrash(pluginId, 'host')
     this.closingIntentionally = true
     window.destroy()
-    this.hostWindow = null
-    this.portReady = false
-    this.closePort()
-    this.clearTimers()
+    this.teardown()
     if (this.workers.desiredCount > 0) this.scheduleHostRestart(pluginIds)
   }
 
@@ -298,14 +283,14 @@ export class PluginHostWindowController {
     this.onPluginCrash(pluginId, result.crash.count, reason)
     const next = this.workers.settleCrash(result.crash)
     if (next.giveUp) this.post({ type: 'terminate', pluginId })
-    else if (reason === 'worker' && this.portReady && this.workers.isDesired(pluginId)) this.scheduleWorkerRestart(pluginId, next.retryDelayMs)
+    else if (reason === 'worker' && this.hostPort && this.workers.isDesired(pluginId)) this.scheduleWorkerRestart(pluginId, next.retryDelayMs)
   }
 
   private scheduleWorkerRestart(pluginId: string, delayMs: number): void {
     clearTimeout(this.workerRestartTimers.get(pluginId))
     this.workerRestartTimers.set(pluginId, setTimeout(() => {
       this.workerRestartTimers.delete(pluginId)
-      if (this.portReady) this.run(this.workers.start(pluginId))
+      if (this.hostPort) this.run(this.workers.start(pluginId))
     }, delayMs))
   }
 
@@ -337,20 +322,21 @@ export class PluginHostWindowController {
     this.restartTimer = null
   }
 
-  private closeHost(): void {
-    this.run(this.workers.shutdown())
-    this.portReady = false
+  // 放掉宿主視窗參照、port 與計時器；視窗本身由呼叫端銷毀。
+  private teardown(): void {
+    this.hostWindow = null
     this.closePort()
     this.clearTimers()
+  }
+
+  private closeHost(): void {
+    this.run(this.workers.shutdown())
     const window = this.hostWindow
-    if (!window || window.isDestroyed()) {
-      this.hostWindow = null
-      return
-    }
+    this.teardown()
+    if (!window || window.isDestroyed()) return
     this.closingIntentionally = true
     window.close()
     if (!window.isDestroyed()) window.destroy()
-    this.hostWindow = null
   }
 
   handleSystemResume(): void {

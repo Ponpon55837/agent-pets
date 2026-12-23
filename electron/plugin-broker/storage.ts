@@ -1,7 +1,9 @@
 // 插件 storage：記憶體快取、大小記帳與延後落盤。
+import { assertRealDirectory, ensureRealDirectory, isRedirected } from '../storage/directory.ts'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
+import { isWithinBounds, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { isErrorCode, readRegularJson, writeJsonAtomic } from '../storage/json-file.ts'
 import { pluginStorageDirectoryName } from '../plugin-storage-directory.ts'
@@ -13,10 +15,8 @@ export const PLUGIN_STORAGE_FLUSH_DELAY_MS = 1_000
 
 interface PluginStorageState {
   values: Record<string, unknown>
-  loaded: boolean
   available: boolean
   directory: string
-  maxBytes: number
   // 之後每次寫入只增減變動的那一筆：storage 可到 50 MiB，每次重新序列化整份會卡住主程序。
   size: { bytes: number; entries: number } | null
 }
@@ -42,18 +42,16 @@ function safeStorageKey(value: unknown): value is string {
 }
 
 function safeLimit(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 64 * 1024 && value <= 50 * 1024 * 1024
+  return isWithinBounds(value, PLUGIN_RESOURCE_BOUNDS.storageBytesPerPlugin)
 }
 
 export interface PluginStorageStoreOptions {
   userDataDirectory: string
-  getContext: (pluginId: string) => PluginBrokerContext | null
   diagnose: (pluginId: string, code: PluginErrorCode, method?: string) => void
 }
 
 export class PluginStorageStore {
   private readonly pluginsDirectory: string
-  private readonly getContext: PluginStorageStoreOptions['getContext']
   private readonly diagnose: PluginStorageStoreOptions['diagnose']
   private readonly states = new Map<string, PluginStorageState>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -61,7 +59,6 @@ export class PluginStorageStore {
   constructor(options: PluginStorageStoreOptions) {
     if (!path.isAbsolute(options.userDataDirectory)) throw new TypeError('Plugin broker requires an absolute userData directory')
     this.pluginsDirectory = path.join(fs.realpathSync(options.userDataDirectory), 'plugins')
-    this.getContext = options.getContext
     this.diagnose = options.diagnose
   }
 
@@ -72,7 +69,7 @@ export class PluginStorageStore {
     if (!safeLimit(context.storageBytesPerPlugin)) return { ok: false, error: 'disabled' }
     const key = args[0]
     if (!safeStorageKey(key)) return { ok: false, error: 'invalid_request' }
-    const state = this.load(pluginId, context.storageBytesPerPlugin, pluginStorageDirectoryName(context.manifest))
+    const state = this.load(pluginId, pluginStorageDirectoryName(context.manifest))
     if (!state.available) return { ok: false, error: 'disabled' }
     if (method === 'storage.get') return { found: Object.hasOwn(state.values, key), value: state.values[key] ?? null }
     // 增減一筆時，總長只差該筆本身與一個逗號。
@@ -100,15 +97,8 @@ export class PluginStorageStore {
 
   flush(pluginId: string): boolean {
     const state = this.states.get(pluginId)
-    if (!state?.loaded || !state.available) return false
-    let maxBytes = state.maxBytes
-    try {
-      const context = this.getContext(pluginId)
-      if (context && context.manifest.id === pluginId && safeLimit(context.storageBytesPerPlugin)) {
-        maxBytes = context.storageBytesPerPlugin
-      }
-    } catch {}
-    if (!safeLimit(maxBytes)) return false
+    if (!state?.available) return false
+    // 這裡不再檢查上限：記憶體裡的每次變動不是寫入時已通過上限，就是讓用量變小。
     const storageRoot = path.join(this.pluginsDirectory, pluginId, state.directory)
     const filePath = path.join(storageRoot, 'storage.json')
     try {
@@ -117,8 +107,8 @@ export class PluginStorageStore {
         const stat = fs.lstatSync(filePath)
         if (!stat.isFile() || stat.isSymbolicLink()) return false
       }
-      if (Buffer.byteLength(JSON.stringify(state.values), 'utf8') > maxBytes) return false
-      writeJsonAtomic(filePath, state.values)
+      // 與記帳同樣不縮排，檔案大小才等於 size.bytes，不會寫得進去卻讀不回來。
+      writeJsonAtomic(filePath, state.values, 0)
       return true
     } catch {
       this.diagnose(pluginId, 'invalid_request', 'storage.flush')
@@ -140,23 +130,23 @@ export class PluginStorageStore {
     this.timers.clear()
   }
 
-  private load(pluginId: string, maxBytes: number, directory: string): PluginStorageState {
+  private load(pluginId: string, directory: string): PluginStorageState {
     const existing = this.states.get(pluginId)
-    if (existing?.loaded && existing.directory === directory) return existing
-    if (existing?.loaded) this.flush(pluginId)
+    if (existing?.directory === directory) return existing
+    if (existing) this.flush(pluginId)
     const filePath = path.join(this.pluginsDirectory, pluginId, directory, 'storage.json')
     let values: Record<string, unknown> = Object.create(null) as Record<string, unknown>
     let available = true
     try {
       this.assertStorageDirectories(pluginId, false, directory)
-      const read = readRegularJson(filePath, maxBytes)
+      const read = readRegularJson(filePath, PLUGIN_RESOURCE_BOUNDS.storageBytesPerPlugin.max)
       if (read.status === 'ok' && isRecord(read.value) && isJsonValue(read.value)) {
         values = Object.assign(Object.create(null) as Record<string, unknown>, read.value)
       } else if (read.status !== 'missing') available = false
     } catch (error) {
       if (!isErrorCode(error, 'ENOENT')) available = false
     }
-    const state: PluginStorageState = { values, loaded: true, available, directory, maxBytes, size: null }
+    const state: PluginStorageState = { values, available, directory, size: null }
     this.states.set(pluginId, state)
     if (!available) this.diagnose(pluginId, 'disabled', 'storage.read')
     return state
@@ -165,24 +155,15 @@ export class PluginStorageStore {
   private assertStorageDirectories(pluginId: string, createDataDirectory: boolean, directory: string): void {
     const pluginDirectory = path.join(this.pluginsDirectory, pluginId)
     const dataDirectory = path.join(pluginDirectory, directory)
-    for (const directory of [this.pluginsDirectory, pluginDirectory]) {
-      const stat = fs.lstatSync(directory)
-      if (!stat.isDirectory() || stat.isSymbolicLink()
-        || path.resolve(fs.realpathSync(directory)) !== path.resolve(directory)) {
-        throw new TypeError('unsafe plugin directory')
-      }
-    }
-    if (createDataDirectory) {
-      try { fs.mkdirSync(dataDirectory, { mode: 0o700 }) } catch (error) {
-        if (!isErrorCode(error, 'EEXIST')) throw error
-      }
+    const unsafe = () => new TypeError('unsafe plugin directory')
+    for (const parent of [this.pluginsDirectory, pluginDirectory]) {
+      assertRealDirectory(parent, unsafe)
+      if (isRedirected(parent)) throw unsafe()
     }
     try {
-      const dataStat = fs.lstatSync(dataDirectory)
-      if (!dataStat.isDirectory() || dataStat.isSymbolicLink()
-        || path.resolve(fs.realpathSync(dataDirectory)) !== path.resolve(dataDirectory)) {
-        throw new TypeError('unsafe plugin storage directory')
-      }
+      if (createDataDirectory) ensureRealDirectory(dataDirectory, unsafe)
+      else assertRealDirectory(dataDirectory, unsafe)
+      if (isRedirected(dataDirectory)) throw unsafe()
     } catch (error) {
       if (!createDataDirectory && isErrorCode(error, 'ENOENT')) return
       throw error

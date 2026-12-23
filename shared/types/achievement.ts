@@ -1,3 +1,5 @@
+import type { HistoryTokenQuality } from './history.ts'
+
 export type AchievementId =
   | 'hello_world'
   | 'getting_serious'
@@ -51,7 +53,7 @@ export type AchievementTranslationKey =
   | 'growth.achievementStreak30'
   | 'growth.achievementStreak30Help'
 
-export type AchievementTokenQuality = 'none' | 'estimated' | 'exact'
+export type AchievementTokenQuality = HistoryTokenQuality
 export type AchievementVisualReward = 'sparkle' | 'badge'
 
 export interface AchievementEvaluationContext {
@@ -117,153 +119,172 @@ export interface AchievementSnapshot {
   achievements: AchievementView[]
 }
 
-const definitions: readonly AchievementDefinition[] = [
+interface AchievementRule extends Omit<AchievementDefinition, 'progress' | 'evaluate'> {
+  target: number
+  measure: (context: AchievementEvaluationContext) => number
+  /** 只有 token 資料可用時才解鎖，並記下資料品質。 */
+  needsTokenData?: true
+}
+
+// 解鎖 ⇔ measure(context) >= target；進度是同一個量測值封頂在 target。
+function defineAchievement({ target, measure, needsTokenData, ...definition }: AchievementRule): AchievementDefinition {
+  return {
+    ...definition,
+    progress: context => ({ current: Math.min(target, measure(context)), target }),
+    evaluate: (context) => {
+      if (!(measure(context) >= target)) return null
+      if (!needsTokenData) return { id: definition.id }
+      return context.tokenQuality === 'none' ? null : { id: definition.id, tokenQuality: context.tokenQuality }
+    },
+  }
+}
+
+const rules: readonly AchievementRule[] = [
   {
     id: 'hello_world',
     version: 1,
     category: 'milestone',
-    progress: c => ({ current: Math.min(1, c.completedSessions), target: 1 }),
     titleKey: 'achievementHelloWorld',
     descriptionKey: 'achievementHelloWorldHelp',
     visualReward: 'sparkle',
-    evaluate: context => context.completedSessions >= 1 ? { id: 'hello_world' } : null,
+    target: 1,
+    measure: c => c.completedSessions,
   },
   {
     id: 'getting_serious',
     version: 1,
     category: 'milestone',
-    progress: c => ({ current: Math.min(100, c.completedSessions), target: 100 }),
     titleKey: 'achievementGettingSerious',
     descriptionKey: 'achievementGettingSeriousHelp',
     visualReward: 'badge',
-    evaluate: context => context.completedSessions >= 100 ? { id: 'getting_serious' } : null,
+    target: 100,
+    measure: c => c.completedSessions,
   },
   {
     id: 'night_owl',
     version: 1,
     category: 'explore',
     hidden: true,
-    progress: c => ({ current: Math.min(1, c.nightOwlCompletion ? 1 : 0), target: 1 }),
     titleKey: 'achievementNightOwl',
     descriptionKey: 'achievementNightOwlHelp',
     visualReward: 'sparkle',
-    evaluate: context => context.nightOwlCompletion ? { id: 'night_owl' } : null,
+    target: 1,
+    measure: c => c.nightOwlCompletion ? 1 : 0,
   },
   {
     id: 'one_million',
     version: 1,
     category: 'milestone',
-    progress: c => ({ current: Math.min(1_000_000, c.tokenTotal), target: 1_000_000 }),
     titleKey: 'achievementOneMillion',
     descriptionKey: 'achievementOneMillionHelp',
     visualReward: 'badge',
-    evaluate: context => context.tokenTotal >= 1_000_000 && context.tokenQuality !== 'none'
-      ? { id: 'one_million', tokenQuality: context.tokenQuality }
-      : null,
+    target: 1_000_000,
+    measure: c => c.tokenTotal,
+    needsTokenData: true,
   },
   {
     id: 'polyglot_agents',
     version: 1,
     category: 'explore',
-    progress: c => ({ current: Math.min(3, c.adapterCount), target: 3 }),
     titleKey: 'achievementPolyglotAgents',
     descriptionKey: 'achievementPolyglotAgentsHelp',
     visualReward: 'badge',
-    evaluate: context => context.adapterCount >= 3 ? { id: 'polyglot_agents' } : null,
+    target: 3,
+    measure: c => c.adapterCount,
   },
   {
     id: 'busy_day',
     version: 1,
     category: 'habit',
-    progress: c => ({ current: Math.min(20, c.completedSessionsToday), target: 20 }),
     titleKey: 'achievementBusyDay',
     descriptionKey: 'achievementBusyDayHelp',
     visualReward: 'sparkle',
-    evaluate: context => context.completedSessionsToday >= 20 ? { id: 'busy_day' } : null,
+    target: 20,
+    measure: c => c.completedSessionsToday,
   },
   {
     id: 'loyal_companion',
     version: 1,
     category: 'habit',
-    progress: c => ({ current: Math.min(7, c.currentStreak), target: 7 }),
     titleKey: 'achievementLoyalCompanion',
     descriptionKey: 'achievementLoyalCompanionHelp',
     visualReward: 'badge',
-    evaluate: context => context.currentStreak >= 7 ? { id: 'loyal_companion' } : null,
+    target: 7,
+    measure: c => c.currentStreak,
   },
   {
     id: 'old_friend',
     version: 1,
     category: 'habit',
-    progress: c => ({ current: Math.min(30, c.activeDays), target: 30 }),
     titleKey: 'achievementOldFriend',
     descriptionKey: 'achievementOldFriendHelp',
     visualReward: 'badge',
-    evaluate: context => context.activeDays >= 30 ? { id: 'old_friend' } : null,
+    target: 30,
+    measure: c => c.activeDays,
   },
   {
     id: 'level_10',
     version: 1,
     category: 'level',
-    progress: c => ({ current: Math.min(10, c.level), target: 10 }),
     titleKey: 'achievementLevel10',
     descriptionKey: 'achievementLevel10Help',
     visualReward: 'sparkle',
-    evaluate: context => context.level >= 10 ? { id: 'level_10' } : null,
+    target: 10,
+    measure: c => c.level,
   },
   {
     id: 'level_20',
     version: 1,
     category: 'level',
-    progress: c => ({ current: Math.min(20, c.level), target: 20 }),
     titleKey: 'achievementLevel20',
     descriptionKey: 'achievementLevel20Help',
     visualReward: 'badge',
-    evaluate: context => context.level >= 20 ? { id: 'level_20' } : null,
+    target: 20,
+    measure: c => c.level,
   },
   {
     id: 'sessions_10',
     version: 1,
     category: 'milestone',
-    progress: c => ({ current: Math.min(10, c.completedSessions), target: 10 }),
     titleKey: 'growth.achievementSessions10',
     descriptionKey: 'growth.achievementSessions10Help',
     visualReward: 'sparkle',
-    evaluate: context => context.completedSessions >= 10 ? { id: 'sessions_10' } : null,
+    target: 10,
+    measure: c => c.completedSessions,
   },
   {
     id: 'sessions_500',
     version: 1,
     category: 'milestone',
-    progress: c => ({ current: Math.min(500, c.completedSessions), target: 500 }),
     titleKey: 'growth.achievementSessions500',
     descriptionKey: 'growth.achievementSessions500Help',
     visualReward: 'badge',
-    evaluate: context => context.completedSessions >= 500 ? { id: 'sessions_500' } : null,
+    target: 500,
+    measure: c => c.completedSessions,
   },
   {
     id: 'streak_3',
     version: 1,
     category: 'habit',
-    progress: c => ({ current: Math.min(3, c.currentStreak), target: 3 }),
     titleKey: 'growth.achievementStreak3',
     descriptionKey: 'growth.achievementStreak3Help',
     visualReward: 'sparkle',
-    evaluate: context => context.currentStreak >= 3 ? { id: 'streak_3' } : null,
+    target: 3,
+    measure: c => c.currentStreak,
   },
   {
     id: 'streak_30',
     version: 1,
     category: 'habit',
-    progress: c => ({ current: Math.min(30, c.currentStreak), target: 30 }),
     titleKey: 'growth.achievementStreak30',
     descriptionKey: 'growth.achievementStreak30Help',
     visualReward: 'badge',
-    evaluate: context => context.currentStreak >= 30 ? { id: 'streak_30' } : null,
+    target: 30,
+    measure: c => c.currentStreak,
   },
 ]
 
-export const ACHIEVEMENT_DEFINITIONS = Object.freeze(definitions)
+export const ACHIEVEMENT_DEFINITIONS = Object.freeze(rules.map(defineAchievement))
 
 export function evaluateAchievements(context: AchievementEvaluationContext): AchievementEvaluation[] {
   return ACHIEVEMENT_DEFINITIONS

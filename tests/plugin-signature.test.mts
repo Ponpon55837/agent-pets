@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import {
   createPluginSignaturePayload,
-  formatPluginKeyFingerprint,
   parsePluginSignatureFile,
   pluginPublicKeyFingerprint,
   verifyPluginSignature,
@@ -106,7 +105,6 @@ test('valid Ed25519 signatures verify and expose the raw-key fingerprint', () =>
   const expectedFingerprint = createHash('sha256').update(pair.publicKey).digest('hex').slice(0, 16)
   assert.equal(verified.fingerprint, expectedFingerprint)
   assert.equal(pluginPublicKeyFingerprint(pair.publicKey), expectedFingerprint)
-  assert.equal(formatPluginKeyFingerprint(expectedFingerprint), expectedFingerprint.match(/.{4}/g)?.join(' '))
 })
 
 test('changing any signed file, including plugin.json, invalidates the signature', () => {
@@ -171,7 +169,6 @@ test('signature parser rejects bad lengths, non-canonical base64, unknown algori
   assert.equal(parsePluginSignatureFile({ ...valid, signature: `${valid.signature}\n` }), null)
   assert.equal(verifyPluginSignature(new Map([['signature.json', Buffer.alloc(4 * 1024 + 1)]] as const)).status, 'invalid')
   assert.equal(verifyPluginSignature(new Map()).status, 'unsigned')
-  assert.equal(formatPluginKeyFingerprint('z'.repeat(16)), null)
 })
 
 test('registry records first trust, keeps same-key updates, and gates key rotation', () => {

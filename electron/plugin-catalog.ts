@@ -5,7 +5,7 @@ import type { PluginCatalogDocument, PluginCatalogPlugin, PluginCatalogVersion }
 import type { PluginLocalizedText } from '#shared/types/plugin.ts'
 import type { PluginCatalogError } from '#shared/types/ipc.ts'
 import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-patterns.ts'
-import { isRecord } from '#shared/utils/value-guards.ts'
+import { hasOnlyKeys, isRecord } from '#shared/utils/value-guards.ts'
 export type { PluginCatalogError } from '#shared/types/ipc.ts'
 
 export const PLUGIN_CATALOG_MAX_BYTES = 1024 * 1024
@@ -42,10 +42,6 @@ interface SemverParts {
 function transportErrorCode(error: unknown): string | null {
   return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
     ? error.code : null
-}
-
-function hasOnlyKeys(value: Record<string, unknown>, allowed: Set<string>): boolean {
-  return Object.keys(value).every(key => allowed.has(key))
 }
 
 function parseSemver(value: unknown): SemverParts | null {
@@ -246,10 +242,6 @@ export function selectLatestCompatiblePluginVersion(
     if ((comparePluginSemver(version.version, latest.version) ?? -1) > 0) latest = version
   }
   return latest
-}
-
-export function isCatalogVersionNewer(installedVersion: unknown, catalogVersion: unknown): boolean {
-  return (comparePluginSemver(catalogVersion, installedVersion) ?? 0) > 0
 }
 
 export function catalogFingerprintMatches(expected: unknown, actual: unknown): boolean {

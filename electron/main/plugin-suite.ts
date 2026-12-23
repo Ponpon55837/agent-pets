@@ -59,6 +59,7 @@ export interface PluginSuite {
   panelView: PluginPanelViewController
   externalLinks: PluginExternalLinkController
   localPorts: PluginLocalPortsController
+  messageGuard: PluginUiMessageGuard
 }
 
 export interface PluginSuiteDeps {
@@ -486,7 +487,7 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
 
   return {
     registry, preferences, secrets, secretConsent, settings, hostGrants: new PluginHostGrantController(), developerWatcher,
-    badges, agentStatus, eventSource, network, themes, feed, broker, host, commands, panelView, externalLinks, localPorts,
+    badges, agentStatus, eventSource, network, themes, feed, broker, host, commands, panelView, externalLinks, localPorts, messageGuard,
   }
 }
 

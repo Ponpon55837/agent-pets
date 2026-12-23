@@ -33,7 +33,6 @@ export class PluginPanelViewController {
   private readonly options: PluginPanelViewControllerOptions
   private readonly sessions = new PluginSessionIsolation()
   private readonly sequence = new PluginPanelOpenSequence()
-  private readonly activeTokens = new Map<string, string>()
   private active: ActivePanelView | null = null
   private requestSequence = 0
 
@@ -72,7 +71,6 @@ export class PluginPanelViewController {
 
     let view: PluginPanelNativeView | null = null
     try {
-      this.activeTokens.set(pluginId, token)
       view = this.options.createView({
         webPreferences: {
           preload: this.options.preloadPath,
@@ -119,7 +117,6 @@ export class PluginPanelViewController {
     this.active = null
     if (active.ackTimeout) clearTimeout(active.ackTimeout)
     active.ackTimeout = null
-    this.activeTokens.delete(active.pluginId)
     try { this.options.revokeToken(active.pluginId, active.token) } catch {}
     try { active.view.setVisible(false) } catch {}
     if (active.attached) {
@@ -267,7 +264,8 @@ export class PluginPanelViewController {
         tokensCss: this.options.tokensCss,
       }),
       allows: (url, method) => {
-        const allowed = isPluginPanelResourceAllowed(url, this.activeTokens.get(pluginId) ?? null, method)
+        const token = this.active?.pluginId === pluginId ? this.active.token : null
+        const allowed = isPluginPanelResourceAllowed(url, token, method)
         if (!allowed) {
           try { this.options.onBlockedRequest?.(url) } catch {}
         }

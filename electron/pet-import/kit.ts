@@ -1,6 +1,6 @@
 // 使用者給的 zip → 已驗證的寵物包；只處理記憶體裡的位元組，不碰磁碟。
 import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest.ts'
-import { PET_ATLAS_WALK_ROW, PET_MOTION_NAMES, petMotionFitsAtlas } from '#shared/types/pet-atlas.ts'
+import { PET_ATLAS_WALK_ROW, type PetAtlasGrid } from '#shared/types/pet-atlas.ts'
 import {
   SPRITE_ERROR_MESSAGES,
   detectSpriteAtlas,
@@ -89,7 +89,7 @@ function baseName(path: string): string {
 export interface ParsePetZipOptions {
   limits: PetZipLimits
   sanitizePetId(value: string): string | null
-  parsePetBehaviorManifest(value: unknown): SanitizedPetBehaviorManifest | undefined
+  parsePetBehaviorManifest(value: unknown, grid?: PetAtlasGrid): SanitizedPetBehaviorManifest | undefined
   isSupportedRasterImage(data: Uint8Array): boolean
   now?: () => number
 }
@@ -156,16 +156,9 @@ export function parsePetZip(zipBytes: Uint8Array, options: ParsePetZipOptions): 
   const atlas = detectSpriteAtlas(sheetCheck.size, petData.spriteVersionNumber)
   const warnings: PetImportWarning[] = [...atlas.warnings]
   const declared = options.parsePetBehaviorManifest(petData.behaviorManifest)
-  const behaviorManifest: SanitizedPetBehaviorManifest = {}
-  for (const name of PET_MOTION_NAMES) {
-    const definition = declared?.[name]
-    if (!definition) continue
-    if (!petMotionFitsAtlas(definition, atlas)) {
-      if (!warnings.includes('behavior-row-out-of-range')) warnings.push('behavior-row-out-of-range')
-      continue
-    }
-    behaviorManifest[name] = definition
-  }
+  const fitted = options.parsePetBehaviorManifest(petData.behaviorManifest, atlas)
+  if (Object.keys(declared ?? {}).some(name => !Object.hasOwn(fitted ?? {}, name))) warnings.push('behavior-row-out-of-range')
+  const behaviorManifest: SanitizedPetBehaviorManifest = { ...fitted }
   const autoBehaviors: Array<'walk'> = []
   // v1 不補：走路回退成閒置。
   if (atlas.version === 2 && !behaviorManifest.walk) {

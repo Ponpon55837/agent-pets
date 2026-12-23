@@ -4,7 +4,6 @@ import test from 'node:test'
 import type { PluginBroker } from '../electron/plugin-broker.ts'
 import type { PluginDeveloperModeWatcher } from '../electron/plugin-developer-mode.ts'
 import type { PluginFeedController } from '../electron/plugin-feed.ts'
-import type { PluginHostGrantController } from '../electron/plugin-host-grants.ts'
 import { createPendingPluginInstalls } from '../electron/plugin-pending-installs.ts'
 import { DEFAULT_PLUGIN_PREFERENCES, type PluginPreferencesStore } from '../electron/plugin-preferences.ts'
 import type { PluginRegistry } from '../electron/plugin-registry.ts'
@@ -80,7 +79,7 @@ function fixture() {
     getDeveloperModeWatcher: () => fakeService<PluginDeveloperModeWatcher>({ unwatch: (id: string) => { calls.push(`unwatch:${id}`) } }),
     getSecretsStore: () => fakeService<PluginSecretsStore>({ remove: (id: string) => { calls.push(`secrets:remove:${id}`) } }),
     getPluginBroker: () => fakeService<PluginBroker>({ removePlugin: (id: string, keepData: boolean) => { calls.push(`broker:remove:${id}:${keepData}`) }, listLogs: () => [], listDiagnostics: () => [] }),
-    getPluginHostGrantController: () => fakeService<PluginHostGrantController>({ clearPlugin: (id: string) => { calls.push(`grant:clear:${id}`) } }),
+    forgetPlugin: (id) => { calls.push(`forget:${id}`) },
     getPluginFeedController: () => fakeService<PluginFeedController>({ clear: (id: string) => { calls.push(`feed:clear:${id}`); return 1 } }),
     isInstallConfirmation: isPluginPanelInstallConfirmation,
     isPluginPanelPluginId,
@@ -140,7 +139,7 @@ test('plugin removal clears runtime grants and preserves or removes preferences 
     'remove:sample-plugin:true',
     'unwatch:sample-plugin',
     'broker:remove:sample-plugin:true',
-    'grant:clear:sample-plugin',
+    'forget:sample-plugin',
     'host:sync',
   ])
 

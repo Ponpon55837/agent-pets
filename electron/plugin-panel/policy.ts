@@ -5,6 +5,7 @@ import { isUuidV4 } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { PLUGIN_STORAGE_DIRECTORY_NAMES } from '../plugin-storage-directory.ts'
 import { PLUGIN_UI_MESSAGE_MAX_BYTES } from '../plugin-ui-messages.ts'
+import { parsePluginUrl } from '../plugin-url.ts'
 import { isJsonValue } from '../plugin-json-value.ts'
 
 export const PLUGIN_PANEL_PARTITION_PREFIX = 'plugin-ui-'
@@ -27,22 +28,10 @@ export function isPanelEntry(value: unknown): value is string {
 
 function safePanelUrl(urlValue: string, token: string | null): boolean {
   if (!token || !isUuidV4(token)) return false
-  try {
-    const url = new URL(urlValue)
-    if (url.protocol !== 'agent-pets:' || url.hostname !== 'plugin' || url.username || url.password || url.port
-      || url.search || url.hash || !url.pathname.startsWith('/')) return false
-    const decodedSegments: string[] = []
-    for (const segment of url.pathname.slice(1).split('/')) {
-      let decoded: string
-      try { decoded = decodeURIComponent(segment) } catch { return false }
-      if (!decoded || decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\') || decoded.includes('%')) return false
-      decodedSegments.push(decoded)
-    }
-    if (decodedSegments[0] === '_shared') return decodedSegments.length === 2 && decodedSegments[1] === 'tokens.css'
-    return decodedSegments[0] === token && decodedSegments.length >= 2
-  } catch {
-    return false
-  }
+  const segments = parsePluginUrl(urlValue)?.segments
+  if (!segments) return false
+  if (segments[0] === '_shared') return segments.length === 2 && segments[1] === 'tokens.css'
+  return segments[0] === token && segments.length >= 2
 }
 
 export function errorResult(error: string): { ok: false; error: IpcErrorCode } {

@@ -1,7 +1,8 @@
+import { CodedError } from './coded-error.ts'
 import * as path from 'node:path'
 import type { PluginManifest, PluginSettingDefinition, PluginSettingScalar } from '#shared/types/plugin.ts'
 import { ensurePluginDataDirectory, readPluginDataJson, writePluginDataJson } from './plugin-data-file.ts'
-import { isRecord } from '#shared/utils/value-guards.ts'
+import { isPlainRecord } from '#shared/utils/value-guards.ts'
 
 export const PLUGIN_SETTINGS_FILENAME = 'settings.json'
 export const PLUGIN_SETTINGS_MAX_BYTES = 64 * 1024
@@ -32,14 +33,14 @@ export class PluginSettingsStore {
   }
 
   set(pluginId: string, manifest: PluginManifest, value: unknown): Record<string, PluginSettingScalar> {
-    if (!isPlainRecord(value)) throw codedError('settings_invalid')
+    if (!isPlainRecord(value)) throw new CodedError('settings_invalid')
     const definitions = manifest.contributes.settings?.properties ?? {}
     const secrets = new Set(manifest.permissions.secrets ?? [])
     const next: Record<string, PluginSettingScalar> = {}
     for (const [key, raw] of Object.entries(value)) {
       const definition = definitions[key]
       if (!definition || definition.format === 'secret' || secrets.has(key) || !isValidSettingValue(definition, raw)) {
-        throw codedError('settings_invalid')
+        throw new CodedError('settings_invalid')
       }
       next[key] = raw
     }
@@ -47,7 +48,7 @@ export class PluginSettingsStore {
       if (definition.format === 'secret') continue
       if (!Object.hasOwn(next, key) && definition.default !== undefined) next[key] = definition.default
     }
-    if (Buffer.byteLength(JSON.stringify(next), 'utf8') > PLUGIN_SETTINGS_MAX_BYTES) throw codedError('too_large')
+    if (Buffer.byteLength(JSON.stringify(next), 'utf8') > PLUGIN_SETTINGS_MAX_BYTES) throw new CodedError('too_large')
     const directory = ensurePluginDataDirectory(this.userDataDirectory, pluginId, true)
     writePluginDataJson(path.join(directory, PLUGIN_SETTINGS_FILENAME), next)
     return { ...next }
@@ -83,14 +84,4 @@ export function isValidSettingValue(definition: PluginSettingDefinition, value: 
       && (!definition.enum || definition.enum.some(item => Object.is(item, value)))
   }
   return typeof value === 'boolean'
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function codedError(code: string): Error & { code: string } {
-  return Object.assign(new Error(code), { code })
 }

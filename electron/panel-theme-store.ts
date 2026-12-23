@@ -14,6 +14,7 @@ import {
 import { PANEL_THEME_OVERLAY_CEILING } from '#shared/panel-theme/panel-themes.ts'
 import { isPanelThemeOwnerId } from '#shared/types/panel-theme-user.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
+import { PANEL_THEME_USER_IMAGE_MAX_BYTES, PANEL_THEME_USER_IMAGE_MAX_SIDE } from '#shared/panel-theme/panel-themes.ts'
 
 export const PANEL_THEME_STORE_FILENAME = 'panel-theme.json'
 export const PANEL_THEME_STORE_MAX_BYTES = 64 * 1024
@@ -61,9 +62,9 @@ function parseStoredImage(value: unknown): PanelThemeStoredUserImage | null {
   const { file, type, width, height, bytes, importedAt } = value
   if (typeof file !== 'string' || !PANEL_THEME_USER_IMAGE_FILE.test(file)
     || typeof type !== 'string' || !IMAGE_TYPES.has(type)
-    || typeof width !== 'number' || !Number.isSafeInteger(width) || width < 1 || width > 8192
-    || typeof height !== 'number' || !Number.isSafeInteger(height) || height < 1 || height > 8192
-    || typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > 20 * 1024 * 1024
+    || typeof width !== 'number' || !Number.isSafeInteger(width) || width < 1 || width > PANEL_THEME_USER_IMAGE_MAX_SIDE
+    || typeof height !== 'number' || !Number.isSafeInteger(height) || height < 1 || height > PANEL_THEME_USER_IMAGE_MAX_SIDE
+    || typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > PANEL_THEME_USER_IMAGE_MAX_BYTES
     || typeof importedAt !== 'string' || !ISO_8601.test(importedAt)
     || !isPanelThemeUserImageOptions({ fit: value.fit, position: value.position, dim: value.dim, blur: value.blur }, 0.5)) return null
   return {
@@ -95,9 +96,7 @@ export function parsePanelThemeStoreData(value: unknown): PanelThemeStoreData | 
       for (const mode of PANEL_THEME_MODES) {
         const image = parseStoredImage(modes[mode])
         if (!image || count >= PANEL_THEME_MAX_USER_IMAGES) continue
-        data.userImages[pluginId] ??= {}
-        data.userImages[pluginId]![themeId] ??= {}
-        data.userImages[pluginId]![themeId]![mode] = image
+        putImage(data, { pluginId, themeId, mode, image })
         count += 1
       }
     }
@@ -109,12 +108,34 @@ function cloneData(data: PanelThemeStoreData): PanelThemeStoreData {
   return structuredClone(data)
 }
 
-function countImages(data: PanelThemeStoreData): number {
-  let count = 0
-  for (const themes of Object.values(data.userImages)) {
-    for (const modes of Object.values(themes)) count += Object.keys(modes).length
-  }
-  return count
+interface StoredImageEntry {
+  pluginId: string
+  themeId: string
+  mode: PanelThemeMode
+  image: PanelThemeStoredUserImage
+}
+
+function userImageEntries(data: PanelThemeStoreData): StoredImageEntry[] {
+  return Object.entries(data.userImages).flatMap(([pluginId, themes]) =>
+    Object.entries(themes).flatMap(([themeId, modes]) =>
+      PANEL_THEME_MODES.flatMap((mode) => {
+        const image = modes[mode]
+        return image ? [{ pluginId, themeId, mode, image }] : []
+      })))
+}
+
+function putImage(data: PanelThemeStoreData, { pluginId, themeId, mode, image }: StoredImageEntry): void {
+  data.userImages[pluginId] ??= {}
+  data.userImages[pluginId]![themeId] ??= {}
+  data.userImages[pluginId]![themeId]![mode] = image
+}
+
+// 空掉的主題與插件節點一併移除。
+function deleteImage(data: PanelThemeStoreData, { pluginId, themeId, mode }: Omit<StoredImageEntry, 'image'>): void {
+  const themes = data.userImages[pluginId]!
+  delete themes[themeId]![mode]
+  if (Object.keys(themes[themeId]!).length === 0) delete themes[themeId]
+  if (Object.keys(themes).length === 0) delete data.userImages[pluginId]
 }
 
 export interface PanelThemeStoreValidity {
@@ -163,10 +184,8 @@ export class PanelThemeStore {
   setUserImage(ref: PanelThemeRef, mode: PanelThemeMode, image: PanelThemeStoredUserImage): string | null {
     const next = cloneData(this.load())
     const previous = next.userImages[ref.pluginId]?.[ref.themeId]?.[mode]
-    if (!previous && countImages(next) >= PANEL_THEME_MAX_USER_IMAGES) throw new RangeError('too many stored panel theme images')
-    next.userImages[ref.pluginId] ??= {}
-    next.userImages[ref.pluginId]![ref.themeId] ??= {}
-    next.userImages[ref.pluginId]![ref.themeId]![mode] = { ...image }
+    if (!previous && userImageEntries(next).length >= PANEL_THEME_MAX_USER_IMAGES) throw new RangeError('too many stored panel theme images')
+    putImage(next, { pluginId: ref.pluginId, themeId: ref.themeId, mode, image: { ...image } })
     this.persist(next)
     return previous && previous.file !== image.file ? previous.file : null
   }
@@ -182,12 +201,9 @@ export class PanelThemeStore {
 
   clearUserImage(ref: PanelThemeRef, mode: PanelThemeMode): string | null {
     const next = cloneData(this.load())
-    const themes = next.userImages[ref.pluginId]
-    const image = themes?.[ref.themeId]?.[mode]
-    if (!themes || !image) return null
-    delete themes[ref.themeId]![mode]
-    if (Object.keys(themes[ref.themeId]!).length === 0) delete themes[ref.themeId]
-    if (Object.keys(themes).length === 0) delete next.userImages[ref.pluginId]
+    const image = next.userImages[ref.pluginId]?.[ref.themeId]?.[mode]
+    if (!image) return null
+    deleteImage(next, { pluginId: ref.pluginId, themeId: ref.themeId, mode })
     this.persist(next)
     return image.file
   }
@@ -224,19 +240,11 @@ export class PanelThemeStore {
       }
     }
     const removed: string[] = []
-    for (const [pluginId, themes] of Object.entries(next.userImages)) {
-      for (const [themeId, modes] of Object.entries(themes)) {
-        for (const mode of PANEL_THEME_MODES) {
-          const image = modes[mode]
-          if (!image) continue
-          if (validity.isInstalled(pluginId) && validity.allowsUserImage(pluginId, themeId, mode)) continue
-          delete modes[mode]
-          removed.push(`${pluginId}/${image.file}`)
-          changed = true
-        }
-        if (Object.keys(modes).length === 0) delete themes[themeId]
-      }
-      if (Object.keys(themes).length === 0) delete next.userImages[pluginId]
+    for (const entry of userImageEntries(next)) {
+      if (validity.isInstalled(entry.pluginId) && validity.allowsUserImage(entry.pluginId, entry.themeId, entry.mode)) continue
+      deleteImage(next, entry)
+      removed.push(`${entry.pluginId}/${entry.image.file}`)
+      changed = true
     }
     if (changed) this.persist(next)
     const stillReferenced = this.referencedFiles()
@@ -244,13 +252,7 @@ export class PanelThemeStore {
   }
 
   referencedFiles(): Set<string> {
-    const files = new Set<string>()
-    for (const [pluginId, themes] of Object.entries(this.load().userImages)) {
-      for (const modes of Object.values(themes)) {
-        for (const image of Object.values(modes)) if (image) files.add(`${pluginId}/${image.file}`)
-      }
-    }
-    return files
+    return new Set(userImageEntries(this.load()).map(entry => `${entry.pluginId}/${entry.image.file}`))
   }
 
   private load(): PanelThemeStoreData {

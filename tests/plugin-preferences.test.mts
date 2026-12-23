@@ -3,12 +3,13 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import test from 'node:test'
+import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
+import { pluginPanelErrorCode } from '../electron/plugin-panel-validation.ts'
 import {
   DEFAULT_PLUGIN_PREFERENCES,
   DEFAULT_PLUGIN_RESOURCES,
   PLUGIN_PREFERENCES_FILENAME,
   PLUGIN_PREFERENCES_MAX_BYTES,
-  PLUGIN_RESOURCE_BOUNDS,
   PluginPreferencesFileError,
   PluginPreferencesStore,
   pluginHostMemoryBudgetMb,
@@ -253,6 +254,7 @@ test('online catalog stays off by default and persists only allowed HTTPS GitHub
     assert.equal(store.get().dailyUpdateCheck, false)
     assert.equal(store.get().catalogUrl, DEFAULT_PLUGIN_CATALOG_URL)
     assert.throws(() => store.updateGlobal({ catalogUrl: 'http://raw.githubusercontent.com/example/index.json' }), /catalog URL/)
+    assert.throws(() => store.updateGlobal({ catalogUrl: 'http://example.com' }), error => pluginPanelErrorCode(error) === 'catalog_url_invalid')
     assert.throws(() => store.updateGlobal({ catalogUrl: 'https://example.com/index.json' }), /catalog URL/)
     assert.throws(() => store.updateGlobal({ catalogUrl: 'https://user:pass@github.com/example/index.json' }), /catalog URL/)
     assert.throws(() => store.updateGlobal({ onlineCatalogEnabled: 'yes' as unknown as boolean }), /must be boolean/)

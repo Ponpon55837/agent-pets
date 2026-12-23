@@ -32,6 +32,17 @@ environment.configureSetupEnvironment({
   nodePath: () => (process.platform === 'win32' ? process.execPath : null),
 })
 
+const unknown = args.filter(arg => !Object.hasOwn(TARGETS, arg) && !['--uninstall', '--everything', '--list', '--all'].includes(arg))
+if (unknown.length > 0) {
+  console.error(`Unknown option: ${unknown.join(' ')}`)
+  process.exit(2)
+}
+const flags = [...new Set(args.filter(arg => Object.hasOwn(TARGETS, arg)))]
+if (flags.length > 1) {
+  console.error(`Choose only one target: ${flags.join(' ')}`)
+  process.exit(2)
+}
+
 if (args.includes('--list')) {
   for (const [flag, target] of Object.entries(TARGETS)) console.log(`${flag}  (${target})`)
   process.exit(0)
@@ -39,13 +50,7 @@ if (args.includes('--list')) {
 
 const uninstall = args.includes('--uninstall')
 const everything = args.includes('--everything')
-const flag = args.find(arg => arg in TARGETS)
-const unknown = args.filter(arg => arg.startsWith('--') && !(arg in TARGETS) && !['--uninstall', '--everything', '--list', '--all'].includes(arg))
-if (unknown.length > 0) {
-  console.error(`Unknown option: ${unknown.join(' ')}`)
-  process.exit(2)
-}
-const target = flag ? TARGETS[flag] : undefined
+const target = flags.length > 0 ? TARGETS[flags[0]] : undefined
 
 try {
   if (uninstall) {

@@ -1,4 +1,5 @@
 // 每個插件各一份有上限的 log 與 diagnostic 紀錄。
+import { readClock } from '../read-clock.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import type { PluginBrokerDiagnostic, PluginBrokerLogEntry } from './types.ts'
@@ -69,11 +70,6 @@ export class PluginBrokerRecords {
   }
 
   private safeNow(): number {
-    try {
-      const value = this.now()
-      return Number.isSafeInteger(value) && value >= 0 ? value : Date.now()
-    } catch {
-      return Date.now()
-    }
+    return readClock(this.now) ?? Date.now()
   }
 }

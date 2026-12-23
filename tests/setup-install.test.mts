@@ -212,6 +212,11 @@ test('install.mjs is a thin wrapper around the same installer', { skip: process.
     assert.equal(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'), '{ not json')
     fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{}')
     run('--list')
+    for (const args of [['codex'], ['constructor'], ['--codex', '--opencode'], ['--codex', '--codex', '--claude-code']]) {
+      assert.throws(() => run(...args), (error: { status?: number }) => error.status === 2, args.join(' '))
+    }
+    assert.equal(fs.existsSync(path.join(home, '.codex')), false)
+    assert.equal(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'), '{}')
   } finally {
     removeTempTree(home)
   }

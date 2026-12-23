@@ -57,9 +57,9 @@ export function isReplaceableFile(filePath: string): boolean {
   }
 }
 
-export function writeJsonAtomic(filePath: string, value: unknown): void {
+export function writeJsonAtomic(filePath: string, value: unknown, indent = 2): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  writeFileAtomicSync(filePath, JSON.stringify(value, null, 2), {
+  writeFileAtomicSync(filePath, JSON.stringify(value, null, indent), {
     temporaryPath: pidTimestampTemporaryPath(filePath),
     mode: 0o600,
     enforceMode: true,

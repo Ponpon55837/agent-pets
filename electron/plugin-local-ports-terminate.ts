@@ -1,10 +1,10 @@
 import { isProtectedProcessName, type PortInventoryEntry, type PortInventorySnapshot } from '#shared/types/local-ports.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
-import { consumeWindow, findExactEntry, localPortsGateError, type PluginLocalPortsContext } from './plugin-local-ports-shared.ts'
+import { findExactEntry, localPortsGateError, type PluginLocalPortsContext } from './plugin-local-ports-shared.ts'
 import type { LocalPortTokenClaim, LocalPortTokenSigner } from './plugin-local-ports-token.ts'
 import type { PortInventoryListOptions } from './port-inventory.ts'
 import type { ProcessControl, ProcessTarget } from './port-inventory-process-control.ts'
-import type { SlidingWindowLimiter } from './sliding-window-limiter.ts'
+import { KeyedLimiter } from './keyed-limiter.ts'
 
 export const PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW = 10
 export const PLUGIN_LOCAL_PORTS_TERMINATE_WINDOW_MS = 60_000
@@ -83,7 +83,7 @@ const REVALIDATION_FAILURE: Readonly<Record<'stale' | 'unavailable', PluginError
 
 export class PluginLocalPortTerminator {
   private readonly options: PluginPortTerminatorOptions
-  private readonly limiters = new Map<string, SlidingWindowLimiter>()
+  private readonly limiters = new KeyedLimiter(PLUGIN_LOCAL_PORTS_TERMINATE_WINDOW_MS, PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW)
   private readonly cancels = new Map<string, { count: number; lastAt: number }>()
   private readonly pending = new Set<string>()
 
@@ -101,7 +101,7 @@ export class PluginLocalPortTerminator {
   }
 
   clearPlugin(pluginId: string): void {
-    this.limiters.delete(pluginId)
+    this.limiters.forget(pluginId)
     this.cancels.delete(pluginId)
     this.pending.delete(pluginId)
   }
@@ -144,7 +144,7 @@ export class PluginLocalPortTerminator {
     const gateError = this.gateError(pluginId)
     if (gateError) return fail(gateError)
     if (this.coolingDown(pluginId)) return fail('denied')
-    if (this.pending.has(pluginId) || !consumeWindow(this.limiters, pluginId, PLUGIN_LOCAL_PORTS_TERMINATE_WINDOW_MS, PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW, this.now())) return fail('rate_limited')
+    if (this.pending.has(pluginId) || !this.limiters.consume(pluginId, this.now())) return fail('rate_limited')
     this.pending.add(pluginId)
     try {
       const verified = this.options.signer.verify(pluginId, id, this.now())

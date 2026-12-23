@@ -730,7 +730,6 @@ function catalogItem(id: string, updateAvailable: boolean): PluginCatalogPanelIt
     installedVersion: null,
     updateAvailable,
     catalogOlder: false,
-    permissionsIncreased: null,
     signingKeyChange: 'unknown',
   }
 }

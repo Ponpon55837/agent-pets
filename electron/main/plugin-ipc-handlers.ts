@@ -15,6 +15,7 @@ import { app, shell } from 'electron'
 import { locale, t } from '../i18n.ts'
 import { appUserDataPaths } from './app-user-data.ts'
 import { pluginPanelErrorCode as pluginPanelError } from '../plugin-panel-validation.ts'
+import { forgetPlugin } from './plugin-forget.ts'
 import type { MainServices } from './services.ts'
 import { createPluginFeedIpc } from '../ipc/plugin-feed.ts'
 import { createPluginPanelUiIpc } from '../ipc/plugin-panel-ui.ts'
@@ -126,15 +127,16 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       getDeveloperModeWatcher: () => plugins.suite()?.developerWatcher ?? null,
       getSecretsStore: () => plugins.suite()?.secrets ?? null,
       getPluginBroker: () => plugins.suite()?.broker ?? null,
-      getPluginHostGrantController: () => plugins.suite()?.hostGrants ?? null,
-      getPluginLocalPortsController: () => plugins.suite()?.localPorts ?? null,
       getPluginFeedController: () => plugins.suite()?.feed ?? null,
       isInstallConfirmation: isPluginPanelInstallConfirmation,
       isPluginPanelPluginId,
       pluginPanelError,
       syncPluginHost: plugins.sync,
       pluginPanelSnapshot: contexts.panelSnapshot,
-      onPluginRemoved: pluginId => plugins.suite()?.themes.removePlugin(pluginId),
+      forgetPlugin: (pluginId) => {
+        const suite = plugins.suite()
+        if (suite) forgetPlugin(suite, pluginId)
+      },
     }),
 
     panelTheme: createPanelThemeIpc({
