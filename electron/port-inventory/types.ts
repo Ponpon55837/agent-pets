@@ -47,11 +47,20 @@ export interface ProcessTarget {
 
 export type ReadProcessIdentity = (pid: number) => number | null | Promise<number | null>
 
+/** pidfd_open／pidfd_send_signal，沿用核心慣例：失敗回傳負的 errno。 */
+export interface PidfdApi {
+  open(pid: number): number
+  send(fd: number, signal: number): number
+  close(fd: number): void
+}
+
 export interface ProcessControlDependencies {
   platform?: NodeJS.Platform
   kill?: (pid: number, signal: NodeJS.Signals | 0) => void
   runPowerShell?: (file: string, args: readonly string[], env: NodeJS.ProcessEnv) => Promise<number>
   readIdentity?: ReadProcessIdentity
+  /** 只有 Linux 使用；`null` 表示不用 pidfd，走比對後 kill。 */
+  pidfd?: PidfdApi | null
   systemRoot?: string
 }
 

@@ -509,7 +509,7 @@ test('process control (Windows): one fixed PowerShell command, pid and start tim
 test('process control (POSIX): the start time is re-read right before the signal, and a different or unreadable identity sends nothing', async () => {
   const calls: Array<[number, unknown]> = []
   let identity: number | null = 1_700_000_000_000
-  const posix = createProcessControl({ platform: 'linux', readIdentity: async () => identity, kill: (pid, signal) => { calls.push([pid, signal]) } })
+  const posix = createProcessControl({ platform: 'linux', pidfd: null, readIdentity: async () => identity, kill: (pid, signal) => { calls.push([pid, signal]) } })
   assert.equal(await posix.target(10, 1_700_000_000_000).signal(false), 'sent')
   assert.equal(await posix.target(10, 1_700_000_000_000).signal(true), 'sent')
   assert.deepEqual(calls, [[10, 'SIGTERM'], [10, 'SIGKILL']])
