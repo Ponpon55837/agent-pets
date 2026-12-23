@@ -12,7 +12,6 @@ export const PLUGIN_PROTOCOL_MAX_FILE_BYTES = 5 * 1024 * 1024
 export interface PluginProtocolAssets {
   'index.html': string
   'host.js': string
-  'worker-bootstrap.js': string
 }
 
 export interface PluginProtocolOptions {
@@ -116,9 +115,7 @@ async function handlePluginHostProtocolRequest(requestUrl: string, options: Plug
     if (tokenOrHost === '_host') {
       if (!Object.hasOwn(options.hostAssets, relativePath)) return notFound()
       const bytes = new TextEncoder().encode(options.hostAssets[relativePath as keyof PluginProtocolAssets])
-      return relativePath === 'worker-bootstrap.js'
-        ? pluginWorkerResponse(relativePath, bytes)
-        : pluginResponse(relativePath, bytes, PLUGIN_CONTENT_SECURITY_POLICY)
+      return pluginResponse(relativePath, bytes, PLUGIN_CONTENT_SECURITY_POLICY)
     }
     if (!isUuidV4(tokenOrHost)) return notFound()
     const root = options.pluginRootForToken(tokenOrHost)

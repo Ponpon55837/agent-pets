@@ -18,7 +18,7 @@ import {
   PLUGIN_ID_PATTERN,
   PLUGIN_ID_SOURCE,
 } from '#shared/types/id-patterns.ts'
-import { pluginHostAssets } from '../electron/plugin-host-assets.ts'
+import { pluginHostAssets, PLUGIN_HOST_WORKER_SOURCE } from '../electron/plugin-host-assets.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
 function sourceFiles(directory: string): string[] {
@@ -78,8 +78,7 @@ test('each identifier format has exactly one source: no copied regex literal or 
 
 test('the worker host and the test packer use the same plugin id rule', () => {
   assert.equal(PLUGIN_ID_PATTERN.source, `^${PLUGIN_ID_SOURCE}$`)
-  for (const asset of ['host.js', 'worker-bootstrap.js'] as const) {
-    const source = pluginHostAssets[asset]
+  for (const [asset, source] of [['host.js', pluginHostAssets['host.js']], ['worker', PLUGIN_HOST_WORKER_SOURCE]] as const) {
     assert.ok(source.includes(`${PLUGIN_ID_PATTERN}.test(`), asset)
     assert.ok(source.includes(`${PLUGIN_COMMAND_ID_PATTERN}.test(data.commandId)`), asset)
   }

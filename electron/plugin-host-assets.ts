@@ -3,7 +3,7 @@ import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { PLUGIN_COMMAND_ID_PATTERN, PLUGIN_ID_PATTERN } from '#shared/types/id-patterns.ts'
 
 // 每個 Worker 由 data: URL 建立，origin 是各自獨立的 opaque origin；origin 鍵控的儲存（locks、OPFS、storage、cookieStore）因此全部拒絕或各自獨立。
-const workerBootstrap = String.raw`
+export const PLUGIN_HOST_WORKER_SOURCE = String.raw`
 const scope = self
 const postToHost = scope.postMessage.bind(scope)
 let pluginId = null
@@ -245,7 +245,7 @@ scope.onmessage = async ({ data }) => {
 }
 `
 
-export const PLUGIN_HOST_WORKER_URL = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(workerBootstrap)
+export const PLUGIN_HOST_WORKER_URL = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(PLUGIN_HOST_WORKER_SOURCE)
 
 // Electron 45+ routes data: worker scripts through webRequest; the host session admits only its own assets and this one worker.
 export function isPluginHostRequestAllowed(url: string): boolean {
@@ -339,5 +339,4 @@ window.addEventListener('message', (event) => {
   }
 })
 `,
-  'worker-bootstrap.js': workerBootstrap,
 }

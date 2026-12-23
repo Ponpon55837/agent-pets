@@ -10,7 +10,7 @@ import { PluginFeedController, type PluginFeedPluginState } from '../electron/pl
 import { PLUGIN_ARCHIVE_MAX_FILES, PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES, PluginRegistry } from '../electron/plugin-registry.ts'
 import { PLUGIN_CONTENT_SECURITY_POLICY } from '../electron/plugin-protocol.ts'
 import { parsePluginManifest } from '../electron/plugin-manifest.ts'
-import { pluginHostAssets } from '../electron/plugin-host-assets.ts'
+import { pluginHostAssets, PLUGIN_HOST_WORKER_SOURCE } from '../electron/plugin-host-assets.ts'
 import type { PluginManifest } from '#shared/types/plugin.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
@@ -277,7 +277,7 @@ test('evil-fetch source targets forbidden network APIs and host CSP denies conne
 test('evil-loop source contains a blocking loop for manual Worker termination checks', () => {
   const source = Buffer.from(readFixture('evil-loop').files['dist/main.js']!).toString('utf8')
   assert.match(source, /while\s*\(true\)/)
-  assert.match(pluginHostAssets['worker-bootstrap.js'] ?? '', /postToHost\(\{ type: 'pong'/)
+  assert.match(PLUGIN_HOST_WORKER_SOURCE, /postToHost\(\{ type: 'pong'/)
 })
 
 test('evil-spam is rate limited and the excess notifications stay out of bubbles', () => {
@@ -351,7 +351,7 @@ test('evil-escape logs isolation probes and Host API results are unwrapped', () 
     'nested worker', 'BroadcastChannel', 'indexedDB', 'raw rpc via prototype', 'storage round-trip',
   ]) assert.ok(source.includes(probe))
   assert.match(source, /api\.log\.info\(JSON\.stringify\(results\)\)/)
-  const bootstrap = pluginHostAssets['worker-bootstrap.js'] ?? ''
+  const bootstrap = PLUGIN_HOST_WORKER_SOURCE
   for (const api of ['indexedDB', 'caches', 'BroadcastChannel', 'Worker', 'SharedWorker', 'WebSocket', 'EventSource', 'XMLHttpRequest', 'fetch']) {
     assert.ok(bootstrap.includes(`'${api}'`), `${api} is removed before plugin import`)
   }
@@ -367,7 +367,7 @@ test('evil-escape logs isolation probes and Host API results are unwrapped', () 
 })
 
 test('optional Host API arguments are omitted from RPC instead of serializing undefined', () => {
-  const bootstrap = pluginHostAssets['worker-bootstrap.js'] ?? ''
+  const bootstrap = PLUGIN_HOST_WORKER_SOURCE
   assert.ok(bootstrap.includes("react: (reaction, options) => rpc('pet.react', options === undefined ? [reaction] : [reaction, options])"))
   assert.ok(bootstrap.includes("fetch: (url, options) => rpc('net.fetch', options === undefined ? [url] : [url, options])"))
 })

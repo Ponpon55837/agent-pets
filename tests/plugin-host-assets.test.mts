@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import vm from 'node:vm'
-import { isPluginHostRequestAllowed, PLUGIN_HOST_WORKER_URL, pluginHostAssets } from '../electron/plugin-host-assets.ts'
+import { isPluginHostRequestAllowed, PLUGIN_HOST_WORKER_URL, pluginHostAssets, PLUGIN_HOST_WORKER_SOURCE } from '../electron/plugin-host-assets.ts'
 
 const TOKEN = '123e4567-e89b-42d3-a456-426614174000'
 
@@ -14,7 +14,7 @@ test('plugin workers are created only from a data: URL of the embedded bootstrap
   assert.equal(JSON.parse(embedded[1]!), PLUGIN_HOST_WORKER_URL)
   const prefix = 'data:text/javascript;charset=utf-8,'
   assert.ok(PLUGIN_HOST_WORKER_URL.startsWith(prefix))
-  assert.equal(decodeURIComponent(PLUGIN_HOST_WORKER_URL.slice(prefix.length)), pluginHostAssets['worker-bootstrap.js'])
+  assert.equal(decodeURIComponent(PLUGIN_HOST_WORKER_URL.slice(prefix.length)), PLUGIN_HOST_WORKER_SOURCE)
   assert.match(pluginHostAssets['index.html'], /worker-src data:;/)
   assert.ok(!/worker-src[^;]*agent-pets/.test(pluginHostAssets['index.html']))
 })
@@ -37,7 +37,7 @@ function activate(origin: string) {
     fetch: () => {},
     close: () => {},
   }
-  vm.runInNewContext(pluginHostAssets['worker-bootstrap.js'], { self: scope, setInterval, clearInterval })
+  vm.runInNewContext(PLUGIN_HOST_WORKER_SOURCE, { self: scope, setInterval, clearInterval })
   return { scope, posted, run: () => (scope.onmessage as (event: unknown) => Promise<void>)({ data: { type: 'activate', pluginId: 'sample-plugin', token: TOKEN, entry: 'dist/main.js' } }) }
 }
 

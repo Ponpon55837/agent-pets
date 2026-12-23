@@ -8,7 +8,7 @@ import { PluginBroker } from '../electron/plugin-broker.ts'
 import { PluginFeedController } from '../electron/plugin-feed.ts'
 import { parsePluginManifest } from '../electron/plugin-manifest.ts'
 import { createPluginPanelPublicApi } from '../electron/plugin-panel-view-bridge.ts'
-import { pluginHostAssets } from '../electron/plugin-host-assets.ts'
+import { pluginHostAssets, PLUGIN_HOST_WORKER_SOURCE } from '../electron/plugin-host-assets.ts'
 import { builtinPanelThemeProperties, resolvePanelThemes } from '#shared/panel-theme/panel-themes.ts'
 import { buildPluginThemeSnapshot } from '../electron/plugin-theme-tokens.ts'
 import type { PluginManifest } from '#shared/types/plugin.ts'
@@ -236,7 +236,7 @@ test('the panel bridge validates theme.get and pushed changes before reaching pl
 test('panel views receive pushes on their own channel and the worker runtime forwards changes to every worker', () => {
   assert.equal('plugin-panel-theme-changed', 'plugin-panel-theme-changed')
   const host = pluginHostAssets['host.js']!
-  const bootstrap = pluginHostAssets['worker-bootstrap.js']!
+  const bootstrap = PLUGIN_HOST_WORKER_SOURCE
   assert.match(host, /data\.type === 'theme-changed'[\s\S]*for \(const worker of workers\.values\(\)\) worker\.postMessage\(\{ type: 'theme-changed'/)
   assert.match(bootstrap, /theme: Object\.freeze\(\{\s*get: \(\) => rpc\('theme\.get', \[\]\)/)
   assert.match(bootstrap, /themeListeners\.clear\(\)/)

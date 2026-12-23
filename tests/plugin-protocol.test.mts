@@ -37,18 +37,19 @@ test('plugin protocol serves only current plugin files with the required CSP and
 })
 
 test('plugin protocol serves embedded host resources and denies uninstalled or disabled ids', async () => {
-  const response = await handlePluginProtocolRequest('agent-pets://plugin/_host/worker-bootstrap.js', {
+  const response = await handlePluginProtocolRequest('agent-pets://plugin/_host/host.js', {
     pluginRootForId: () => null,
     hostAssets: pluginHostAssets,
   })
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('content-type'), 'text/javascript; charset=utf-8')
-  assert.match(await response.text(), /removeCrossPluginApis/)
+  assert.match(await response.text(), /new Worker\(workerUrl/)
 
   for (const url of [
     'agent-pets://plugin/unknown-plugin/main.js',
     'agent-pets://plugin/sample-plugin/%2e%2e/secret.js',
     'agent-pets://plugin/_host/unknown.js',
+    'agent-pets://plugin/_host/worker-bootstrap.js',
     'agent-pets://plugin/sample-plugin/main.js?query=1',
   ]) {
     assert.equal((await handlePluginProtocolRequest(url, { pluginRootForId: () => null, hostAssets: pluginHostAssets })).status, 404)
@@ -125,8 +126,7 @@ test('plugin-host partition handler serves only token-scoped plugin files and em
     assert.equal((await handler({ url: `agent-pets://plugin/${token}/dist/main.js`, method: 'GET' })).status, 404)
 
     const workerBootstrap = await handler({ url: 'agent-pets://plugin/_host/worker-bootstrap.js', method: 'GET' })
-    assert.equal(workerBootstrap.status, 200)
-    assert.equal(workerBootstrap.headers.get('content-security-policy'), PLUGIN_WORKER_CONTENT_SECURITY_POLICY)
+    assert.equal(workerBootstrap.status, 404)
     assert.match(PLUGIN_CONTENT_SECURITY_POLICY, /worker-src data:;/)
     assert.ok(!/worker-src[^;]*agent-pets/.test(PLUGIN_CONTENT_SECURITY_POLICY))
     assert.match(PLUGIN_WORKER_CONTENT_SECURITY_POLICY, /worker-src 'none'/)
@@ -205,7 +205,7 @@ test('plugin file serving keeps its own type table and refuses a symlinked plugi
   fs.symlinkSync(real, path.join(root, 'linked'))
   const serve = (pluginRoot: string, name: string) => handlePluginProtocolRequest(`agent-pets://plugin/sample/${name}`, {
     pluginRootForId: () => pluginRoot,
-    hostAssets: { 'index.html': '', 'host.js': '', 'worker-bootstrap.js': '' },
+    hostAssets: { 'index.html': '', 'host.js': '' },
   })
   const types = await Promise.all(['a.png', 'a.jpg', 'a.jpeg', 'a.woff2', 'a.bin'].map(async name => (await serve(real, name)).headers.get('content-type')))
   assert.deepEqual(types, ['image/png', ...Array<string>(4).fill('application/octet-stream')])
