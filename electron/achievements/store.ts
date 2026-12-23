@@ -358,8 +358,10 @@ export class AchievementTables {
   ): AchievementUnlock[] {
     const counts = this.readCounts(petId, this.calendar.localDate(occurredAt))
     const unlocks: AchievementUnlock[] = []
+    // 同一次判定解鎖的共用一個時間；逐項讀時鐘會讓顯示順序取決於有沒有剛好跨過一毫秒。
+    const unlockedAt = this.now()
     for (const evaluation of evaluateAchievements(evaluationContext(counts, nightOwlCompletion, progression))) {
-      const unlock = unlockFor(petId, evaluation, this.now())
+      const unlock = unlockFor(petId, evaluation, unlockedAt)
       if (!unlock) continue
       const inserted = changedCount(this.database.prepare(`
         INSERT OR IGNORE INTO achievement_unlocks(

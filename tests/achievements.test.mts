@@ -104,6 +104,20 @@ test('unlocks are idempotent per pet and survive a store restart', () => {
   removeTempTree(directory)
 })
 
+test('achievements unlocked by one event share one time, however long the evaluation takes', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'agent-pets-achievements-'))
+  let clock = BASE_TIME
+  const store = new AchievementStore(join(directory, 'achievements.sqlite'), { now: () => clock++, localDate, localHour: () => 2 })
+  try {
+    const unlocks = store.recordEvent(event('success', BASE_TIME, 'one'), 'aang-airbender')
+    assert.deepEqual(unlocks.map(unlock => unlock.achievementId).sort(), ['hello_world', 'night_owl'])
+    assert.equal(new Set(unlocks.map(unlock => unlock.unlockedAt)).size, 1)
+  } finally {
+    store.close()
+    removeTempTree(directory)
+  }
+})
+
 test('Night Owl uses the injected local hour boundary', () => {
   withStore((store) => {
     const beforeBoundary = store.recordEvent(
