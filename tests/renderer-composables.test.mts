@@ -200,6 +200,61 @@ test('plugin tab view closes a view that opened after the tab was left, and unre
   unmount()
 })
 
+test('plugin tab view sends bounds once per change, replaces its token on reopen and reacts to its own close events', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const frames: Array<() => void> = []
+  const listeners = new Map<string, () => void>()
+  Object.assign(globalThis, {
+    innerWidth: 460,
+    innerHeight: 720,
+    requestAnimationFrame: (callback: () => void) => frames.push(callback),
+    cancelAnimationFrame: () => {},
+    addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener) },
+    removeEventListener: (type: string) => { listeners.delete(type) },
+    ResizeObserver: class { observe() {} disconnect() {} },
+  })
+  globals.window = globalThis
+  let token = 0
+  const sent: unknown[][] = []
+  const closed: unknown[] = []
+  const fake = fakeBackend({
+    openPluginPanelView: () => Promise.resolve({ ok: true, value: { openToken: ++token } }),
+    setPluginPanelViewBounds: (...args) => { sent.push(args) },
+    closePluginPanelView: value => { closed.push(value) },
+  })
+  const { result, unmount } = mount(() => usePluginTabView(() => ({ pluginId: 'alpha', active: true, hasPanelView: true })))
+  let width = 100
+  const element = { getBoundingClientRect: () => ({ left: 1, top: 2, width, height: 50 }) } as unknown as HTMLElement
+  result.frame.value = element
+  result.content.value = element
+  t.mock.timers.tick(150)
+  await flush()
+  const bounds = { x: 1, y: 2, width: 100, height: 50 }
+  assert.deepEqual(sent, [[1, bounds, bounds, { width: 460, height: 720 }]])
+
+  width = 120
+  listeners.get('scroll')!()
+  listeners.get('scroll')!()
+  assert.equal(frames.length, 1, 'one send per frame')
+  frames.shift()!()
+  listeners.get('resize')!()
+  frames.shift()!()
+  assert.equal(sent.length, 2, 'unchanged bounds are not sent again')
+
+  await result.openView()
+  await flush()
+  assert.deepEqual(closed, [1])
+  assert.equal(result.openToken.value, 2)
+
+  fake.emit('onPluginPanelViewClosed', { pluginId: 'alpha', openToken: 1, reason: 'renderer_crashed' })
+  assert.equal(result.openToken.value, 2)
+  fake.emit('onPluginPanelViewClosed', { pluginId: 'alpha', openToken: 2, reason: 'renderer_crashed' })
+  assert.deepEqual([result.openToken.value, result.viewError.value], [0, 'panel_crashed'])
+  assert.equal(listeners.has('scroll'), false)
+  unmount()
+  Object.assign(globalThis, { addEventListener: () => {}, removeEventListener: () => {} })
+})
+
 test('project MCP actions report a rejected call and release the busy flag', async () => {
   const fail = () => Promise.reject(new Error('down'))
   fakeBackend({ listProjectMcp: fail, setupProjectMcp: fail, removeProjectMcp: fail })
