@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, computed, nextTick } from 'vue'
-import { isWaitingState, type AgentState } from '#shared/types/agent.ts'
+import type { AgentState } from '#shared/types/agent.ts'
 import type { PetAutonomousBehavior, PetBehaviorManifest } from '#shared/types/pet.ts'
 import Icon from '#src/components/ui/Icon.vue'
 import { useAgentStore } from '#src/stores/agentStore.ts'
+import { moodLabel } from '#src/stores/agent/mood.ts'
 import {
   PET_ATLAS_MOTIONS,
   PET_CELL_HEIGHT,
@@ -32,12 +33,7 @@ const props = defineProps<{
   facing?: -1 | 1
 }>()
 
-const moodTier = computed<'happy' | 'neutral' | 'low'>(() => {
-  if (props.mood === undefined) return 'neutral'
-  if (props.mood >= 70) return 'happy'
-  if (props.mood <= 25) return 'low'
-  return 'neutral'
-})
+const moodTier = computed(() => (props.mood === undefined ? 'neutral' : moodLabel(props.mood)))
 
 type MoodEnergyTier = 'resting' | 'charged' | 'radiant' | 'overdrive'
 
@@ -335,16 +331,6 @@ watch(() => props.state, (newState, oldState) => {
   if (!isPaused.value && isSignificantTransition(oldState, newState)) {
     playReaction()
   }
-  if (newState === 'idle' && !isPaused.value) {
-    scheduleFidget()
-  } else {
-    stopFidgetTimer()
-  }
-  if (isWaitingState(newState)) {
-    startUrgencyTimer()
-  } else {
-    stopUrgencyTimer()
-  }
 })
 
 watch(urgencyLevel, (newLevel, oldLevel) => {
@@ -358,25 +344,12 @@ watch(() => props.autonomousBehavior, (newBehavior, oldBehavior) => {
   if (newBehavior !== 'cursor-look') startAnimation()
 })
 
-watch(() => props.freeze, (freeze) => {
-  startAnimation()
-  if (freeze) stopFidgetTimer()
-  else if (!document.hidden && props.state === 'idle') scheduleFidget()
-  if (freeze) stopUrgencyTimer()
-  else if (isWaiting.value) startUrgencyTimer()
-})
+watch(() => props.freeze, () => startAnimation())
 
 function handleDocumentVisibilityChange(): void {
   documentVisible.value = document.visibilityState === 'visible'
   if (documentVisible.value) resumeAnimation()
   else pauseAnimation()
-  if (!documentVisible.value) {
-    stopFidgetTimer()
-    stopUrgencyTimer()
-  } else {
-    if (props.state === 'idle' && !props.freeze) scheduleFidget()
-    if (isWaiting.value && !props.freeze) startUrgencyTimer()
-  }
 }
 
 onMounted(() => {
@@ -385,12 +358,8 @@ onMounted(() => {
   document.addEventListener('visibilitychange', handleDocumentVisibilityChange)
   void sprite.load()
   startAnimation()
-  if (props.state === 'idle' && !isPaused.value) {
-    scheduleFidget()
-  }
-  if (isWaiting.value && !isPaused.value) {
-    startUrgencyTimer()
-  }
+  watch(() => props.state === 'idle' && !isPaused.value, run => { if (run) scheduleFidget(); else stopFidgetTimer() }, { immediate: true })
+  watch(() => isWaiting.value && !isPaused.value, run => { if (run) startUrgencyTimer(); else stopUrgencyTimer() }, { immediate: true })
 })
 
 onUnmounted(() => {
