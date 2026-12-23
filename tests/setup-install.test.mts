@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { createAgentAdapterOperations } from '../electron/agent-adapter-operations.ts'
 import { configureSetupEnvironment } from '../electron/setup-environment.ts'
 import { AgentConfigDirError } from '../electron/agent-config-dirs.ts'
 import type { AgentConfigEnv } from '../electron/setup-environment.ts'
@@ -637,4 +638,18 @@ test('the installer queue runs tasks one at a time without handing them the prev
   assert.equal(await after, 'after')
   assert.deepEqual(order, ['fail-start', 'fail-end', 'next'])
   assert.deepEqual(received, [[], [], []])
+})
+
+test('every adapter reports ready right after its own install and not before', async () => {
+  await withHome(async () => {
+    const operations = createAgentAdapterOperations()
+    for (const [id, target] of [['claude-code', 'claudeCode'], ['codex', 'codex'], ['opencode', 'opencode']] as const) {
+      assert.equal((await operations.inspect(id)).installed, false, id)
+      await operations.install(target)
+      const { installed, health, checks } = await operations.inspect(id)
+      assert.deepEqual({ installed, health }, { installed: true, health: 'ready' }, `${id} ${JSON.stringify(checks)}`)
+      await operations.uninstall(target)
+      assert.equal((await operations.inspect(id)).installed, false, id)
+    }
+  })
 })

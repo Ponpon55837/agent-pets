@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { trimQueuedEvents } from '../electron/history/queue.ts'
 import { safeModelId } from '../electron/history/values.ts'
@@ -293,13 +294,6 @@ test('history v4 migration repairs inflated completion aggregates from unique se
   })), true)
   first.close()
 
-  const moduleRequire = createRequire(import.meta.url)
-  const { DatabaseSync } = moduleRequire('node:sqlite') as {
-    DatabaseSync: new (filePath: string) => {
-      exec(sql: string): void
-      close(): void
-    }
-  }
   const raw = new DatabaseSync(database.filePath)
   raw.exec(`
     UPDATE daily_stats SET sessions_completed = 9;
@@ -314,6 +308,29 @@ test('history v4 migration repairs inflated completion aggregates from unique se
   assert.equal(repaired.getSummary().totals.tokenOutput, 5)
 })
 
+test('history v4 migration leaves an unbound session alone when a named project reused its id', (t) => {
+  const now = Date.UTC(2026, 7, 13, 12, 0, 0)
+  const { directory, filePath } = databasePath()
+  const first = new HistoryStore(filePath, { now: () => now })
+  const finish = (eventId: string, state: 'success' | 'error', hoursAgo: number, project?: string) => first.recordEvent(event({
+    eventId, state, sessionId: 'shared', timestamp: now - hoursAgo * 3_600_000, project,
+  }))
+  finish('unbound', 'error', 10)
+  finish('named', 'success', 2, 'demo')
+  const failed = first.getSummary().totals.sessionsFailed
+  assert.equal(failed, 1)
+  first.close()
+  const raw = new DatabaseSync(filePath)
+  raw.exec('DELETE FROM schema_migrations WHERE version = 4')
+  const sessions = () => raw.prepare('SELECT project_id, terminal_state, ended_at FROM sessions ORDER BY session_pk').all()
+  const before = sessions()
+
+  const repaired = new HistoryStore(filePath, { now: () => now })
+  t.after(() => { repaired.close(); raw.close(); removeTempTree(directory) })
+  assert.deepEqual(sessions(), before)
+  assert.equal(repaired.getSummary().totals.sessionsFailed, failed)
+})
+
 test('history v6 migration adds cache columns and downgrades legacy exact local-log rows to estimated', (t) => {
   const now = Date.UTC(2026, 7, 13, 1, 0, 0)
   const database = databasePath()
@@ -324,10 +341,6 @@ test('history v6 migration adds cache columns and downgrades legacy exact local-
   }), true)
   first.close()
 
-  const moduleRequire = createRequire(import.meta.url)
-  const { DatabaseSync } = moduleRequire('node:sqlite') as {
-    DatabaseSync: new (filePath: string) => { exec(sql: string): void; close(): void }
-  }
   const raw = new DatabaseSync(database.filePath)
   raw.exec(`
     DROP INDEX IF EXISTS idx_daily_stats_summary_cover;
@@ -599,14 +612,6 @@ test('v6 migration is set-based: 50k events rebuild identically to the legacy ro
   const first = new HistoryStore(database.filePath, { now: () => now, localDate })
   first.close()
 
-  const moduleRequire = createRequire(import.meta.url)
-  const { DatabaseSync } = moduleRequire('node:sqlite') as {
-    DatabaseSync: new (filePath: string) => {
-      exec(sql: string): void
-      close(): void
-      prepare(sql: string): { all(...p: unknown[]): Array<Record<string, unknown>>, run(...p: unknown[]): unknown }
-    }
-  }
   const raw = new DatabaseSync(database.filePath)
   const EVENTS = 50_000
   const pets = ['aang-airbender', 'wolf', 'local-usage']

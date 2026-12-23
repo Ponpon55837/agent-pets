@@ -98,6 +98,21 @@ test('migrations: each known version runs once, gaps re-run, newer versions are 
   assert.equal(store.hasMigration(99), true)
 })
 
+test('a step another connection applied after this one opened is not applied twice', t => {
+  const { open } = openStore(t)
+  const first = open()
+  const second = open()
+  const steps = (store: SqliteStore): SchemaStep[] => [{
+    version: 1,
+    name: 'only',
+    up: () => { store.exec('CREATE TABLE t(v INTEGER)') },
+  }]
+  // 第二個連線讀完版本清單之後，第一個連線才套用。
+  second.migrate([{ always: () => first.migrate(steps(first), () => 1) }, ...steps(second)], () => 2)
+  assert.equal(second.hasMigration(1), true)
+  assert.equal(second.prepare('SELECT applied_at FROM schema_migrations').get()!.applied_at, 1)
+})
+
 test('history batch commits nested writes once and rolls back as a unit', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-batch-'))
   const now = Date.UTC(2026, 7, 13, 1, 0, 0)

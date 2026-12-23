@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path'
 import type { AdapterInstallTarget, InstallReport } from '#shared/types/agent-adapter.ts'
 import { reportFromWrites } from './install-outcome.ts'
 import { check, projectAdapterCapabilities, type AgentAdapterOperations, type AdapterInspection, type InspectedAdapterId } from './agent-adapter.ts'
-import { configuredHookExecutableFromRoot, rootRunsHook } from './hook-config.ts'
+import { configuredHookExecutableFromRoot, rootRunsHook, type HookAgentArgument } from './hook-config.ts'
 import { agentConfigEnvReady } from './agent-config-dirs.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { claudeCodeSettingsPath } from './integrations/claude.ts'
@@ -15,7 +15,7 @@ import { openCodeCliPluginPath, openCodeDesktopPluginPath, openCodePluginIsCurre
 import { hookScriptPath, hookWrapperPath } from './integrations/paths.ts'
 import { AGENT_INSTALLERS, agentConfigDirStatus, agentPresence, installIntegration, uninstallIntegration } from './integrations/registry.ts'
 
-async function readHookConfig(settingsPath: string, agent: string): Promise<{ configured: boolean, root: Record<string, unknown> | null }> {
+async function readHookConfig(settingsPath: string, agent: HookAgentArgument): Promise<{ configured: boolean, root: Record<string, unknown> | null }> {
   const raw = await readFileAsync(settingsPath)
   if (!raw) return { configured: false, root: null }
   try {
@@ -74,7 +74,7 @@ async function inspectCodex(): Promise<AdapterInspection> {
     fileExistsAsync(codexHooksPath()),
     fileExistsAsync(hookScriptPath()),
     readFileAsync(codexConfigPath()),
-    readHookConfig(codexHooksPath(), ' codex'),
+    readHookConfig(codexHooksPath(), 'codex'),
     agentPresence(),
     agentConfigDirStatus('codex'),
   ])

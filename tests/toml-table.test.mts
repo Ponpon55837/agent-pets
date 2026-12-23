@@ -52,3 +52,22 @@ test('the features table is found once by install, check and uninstall', () => {
     }
   }
 })
+
+test('the second table an older version wrote is dropped, leaving the text the user had', () => {
+  const extra = '[features]\nhooks = true\n'
+  for (const header of ['[features] # mine', '[ features ]', '["features"]']) {
+    for (const table of ['', ...USER_TABLES]) {
+      const original = `${header}\nfoo = true\n${table}`
+      const broken = `${original}\n${extra}`
+      assert.equal(disableCodexHooksFeatureText(broken), original)
+      const reinstalled = enableCodexHooksFeatureText(broken)
+      assert.equal(reinstalled.content.match(/features/g)!.length, 1)
+      assert.equal(reinstalled.added, true)
+      assert.equal(disableCodexHooksFeatureText(reinstalled.content), original)
+    }
+  }
+  const ownHooks = '[features] # mine\nhooks = true\n'
+  assert.equal(disableCodexHooksFeatureText(`${ownHooks}\n${extra}`), ownHooks)
+  const notOurs = '[features]\nfoo = true\n\n[features]\nhooks = true\nbar = true\n'
+  assert.equal(disableCodexHooksFeatureText(notOurs), notOurs)
+})

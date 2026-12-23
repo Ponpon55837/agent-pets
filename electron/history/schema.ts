@@ -320,9 +320,10 @@ function ensureCacheColumns(database: SqliteStore): void {
 }
 
 function repairSuccessfulSessionOutcomes(database: SqliteStore): void {
-  const facts: AchievementCompletedSessionFact[] = []
-  forEachCompletedSession(database, 0, fact => { facts.push(fact) })
-  for (const fact of facts) {
+  // 用事件原本的專案鍵找列：只有專案名稱的事件沒有 projectId，拿空字串找會改到未綁專案的同名 session。
+  const facts: Array<{ fact: AchievementCompletedSessionFact; projectKey: string }> = []
+  forEachCompletedSession(database, 0, (fact, projectKey) => { facts.push({ fact, projectKey }) })
+  for (const { fact, projectKey } of facts) {
     database.prepare(`
         UPDATE sessions
         SET ended_at = ?, terminal_state = 'success', pet_id = ?
@@ -330,7 +331,7 @@ function repairSuccessfulSessionOutcomes(database: SqliteStore): void {
       `).run(
       fact.completedAt,
       fact.petId,
-      historySessionPk(fact.adapterId, fact.source, fact.sessionId, fact.projectId ?? ''),
+      historySessionPk(fact.adapterId, fact.source, fact.sessionId, projectKey),
     )
   }
 }

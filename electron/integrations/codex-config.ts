@@ -3,12 +3,37 @@ import { tomlTableRange } from './toml-table.ts'
 
 // 全是字串進字串出的 Codex 格式規則；讀寫檔在 codex.ts。
 
+const HOOKS_ON = /^\s*hooks\s*=\s*true\s*(#.*)?$/
+
+/**
+ * TOML 不允許同名的表出現兩次。舊版看不懂 `[features] # 註解` 這類表頭，會在後面多寫一張只有 `hooks = true` 的表，
+ * 使整份設定失效；移除那些多寫的表，回傳是否有移除。
+ */
+function dropDuplicateFeatureTables(lines: string[]): boolean {
+  const first = tomlTableRange(lines, 'features')
+  let dropped = false
+  for (let from = first?.[1] ?? lines.length; from < lines.length;) {
+    const next = tomlTableRange(lines.slice(from), 'features')
+    if (!next) break
+    const [header, end] = [next[0] + from, next[1] + from]
+    const body = lines.slice(header + 1, end).filter(line => line.trim() !== '')
+    if (body.length === 1 && HOOKS_ON.test(body[0]!)) {
+      lines.splice(header, end - header)
+      dropped = true
+      from = header
+    } else from = end
+  }
+  return dropped
+}
+
 export function enableCodexHooksFeatureText(existing: string): { content: string, added: boolean } {
   const eol = existing.includes('\r\n') ? '\r\n' : '\n'
   const lines = existing
     .split(/\r?\n/)
     .filter(line => !/^\s*codex_hooks\s*=/.test(line))
   while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
+  // 多寫的那張表沒了，這次補進原表的 hooks 就是我們加的，照常記為 added。
+  dropDuplicateFeatureTables(lines)
 
   const features = tomlTableRange(lines, 'features')
   let added = false
@@ -34,17 +59,23 @@ export function enableCodexHooksFeatureText(existing: string): { content: string
 export function disableCodexHooksFeatureText(existing: string): string {
   const eol = existing.includes('\r\n') ? '\r\n' : '\n'
   const lines = existing.split(/\r?\n/)
+  // 我們寫的是多出來的那張表，原表裡的 hooks 是使用者自己的。
+  if (dropDuplicateFeatureTables(lines)) return tidy(lines, eol)
   const features = tomlTableRange(lines, 'features')
   if (!features) return existing
   const [featuresIndex, end] = features
   const body = lines.slice(featuresIndex + 1, end)
-  const kept = body.filter(line => !/^\s*hooks\s*=\s*true\s*(#.*)?$/.test(line))
+  const kept = body.filter(line => !HOOKS_ON.test(line))
   if (kept.length === body.length) return existing
   const meaningful = kept.some(line => line.trim() !== '')
   const next = meaningful
     ? [...lines.slice(0, featuresIndex + 1), ...kept, ...lines.slice(end)]
     : [...lines.slice(0, featuresIndex), ...lines.slice(end)]
-  const joined = next.join(eol).replace(/(\r?\n){3,}/g, `${eol}${eol}`)
+  return tidy(next, eol)
+}
+
+function tidy(lines: readonly string[], eol: string): string {
+  const joined = lines.join(eol).replace(/(\r?\n){3,}/g, `${eol}${eol}`)
   return joined.trim() === '' ? '' : joined.replace(/(\r?\n)*$/, eol)
 }
 

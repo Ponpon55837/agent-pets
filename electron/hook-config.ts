@@ -76,8 +76,11 @@ function* ownHooks(root: JsonObject): Generator<HookEntry> {
   for (const groups of Object.values(root.hooks)) yield* ownHooksInEvent(groups)
 }
 
+/** hook 腳本的第一個參數，寫在使用者的設定檔裡。 */
+export type HookAgentArgument = 'claude' | 'codex'
+
 /** 有任一 handler 執行 `scriptPaths` 之一，且帶著 `agent` 這個參數。 */
-export function rootRunsHook(root: JsonObject, scriptPaths: readonly string[], agent: string): boolean {
+export function rootRunsHook(root: JsonObject, scriptPaths: readonly string[], agent: HookAgentArgument): boolean {
   return [...ownHooks(root)].some(hook => {
     const tokens = hookTokens(hook)
     return tokens.includes(agent) && scriptPaths.some(scriptPath => tokens.includes(scriptPath))

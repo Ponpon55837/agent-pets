@@ -174,6 +174,8 @@ export class SqliteStore {
       }
       if (this.hasMigration(step.version)) continue
       this.transaction(() => {
+        // 拿到寫入鎖後再查一次：另一個連線可能剛套用過同一步。
+        if (this.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get(step.version)) return
         step.up()
         this.prepare('INSERT INTO schema_migrations(version, name, applied_at, checksum) VALUES (?, ?, ?, ?)')
           .run(step.version, step.name, now(), step.checksum ?? step.name)
