@@ -61,7 +61,7 @@ const byHour = await api.usage.list({ grain: 'hour', from: Date.now() - 24 * 3_6
 
 ## `turns.list(cursor?)`
 
-一個回合是一次提示與之後的工作，結束時才會多一列：
+一個回合是一次提示與之後的工作；agent 還在工作時補送的提示併入進行中的回合。結束時才會多一列：
 
 ```js
 { seq: 12, agent: 'claude', outcome: 'success', startedAt: 1798008186400, endedAt: 1798008190000 }
