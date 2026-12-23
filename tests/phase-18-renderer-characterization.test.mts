@@ -39,9 +39,9 @@ test('status panel preserves dashboard and settings navigation contracts', () =>
   assert.match(source, /store\.clearOfflineSessions\(\)/)
   assert.match(source, /store\.sessionList\.filter\(session => session\.state !== 'offline'\)/)
   const shell = read('../src/components/StatusPanel.vue')
-  assert.match(shell, /defineAsyncComponent\(\(\) => import\('@\/components\/status-panel\/SettingsPage\.vue'\)\)/)
-  assert.match(shell, /void import\('@\/components\/status-panel\/SettingsPage\.vue'\)/)
-  assert.match(read('../src/components/status-panel/SettingsPage.vue'), /defineAsyncComponent\(\(\) => import\('@\/components\/status-panel\/SettingsAppearance\.vue'\)\)/)
+  assert.match(shell, /defineAsyncComponent\(\(\) => import\('#src\/components\/status-panel\/SettingsPage\.vue'\)\)/)
+  assert.match(shell, /void import\('#src\/components\/status-panel\/SettingsPage\.vue'\)/)
+  assert.match(read('../src/components/status-panel/SettingsPage.vue'), /defineAsyncComponent\(\(\) => import\('#src\/components\/status-panel\/SettingsAppearance\.vue'\)\)/)
 })
 
 test('plugin panel preserves install, settings, diagnostics and notification actions', () => {
@@ -92,13 +92,13 @@ test('renderer panel and extracted component files stay below the 500-line targe
 
 test('pet animation cadence and terminal frame behavior stay fixed', () => {
   const source = read('../src/components/PetAnimation.vue')
-  const atlas = read('../src/types/pet-atlas.ts')
+  const atlas = read('../shared/types/pet-atlas.ts')
   for (const cadence of [
     'idle: motion(\'idle\', 0, [280, 110, 110, 140, 140, 320])',
     'waving: motion(\'waving\', 3, [140, 140, 140, 280])',
     'jumping: motion(\'jumping\', 4, [140, 140, 140, 140, 280])',
   ]) assert.ok(atlas.includes(cadence), `missing animation cadence: ${cadence}`)
-  assert.match(source, /from '@\/types\/pet-atlas'/)
+  assert.match(source, /from '#shared\/types\/pet-atlas\.ts'/)
   assert.doesNotMatch(source, /const motions\b|const CELL_[WH]\b/)
   assert.ok(source.includes('刻意停在最後一格'))
   assert.ok(source.includes('等 store 回報下一個狀態'))
@@ -126,7 +126,7 @@ test('settings header, numerics, plugins CTA and server banner keep their UI con
   const css = read('../src/components/StatusPanel.css')
   assert.match(css, /\.settings-panel-title\) \{\s*display: flex;/)
   assert.match(css, /breadcrumb-current\) \{[^}]*text-overflow: ellipsis/)
-  assert.match(read('../src/styles/tokens.css'), /--builtin-organic-font-heading: 'Lining Digits'/)
+  assert.match(read('../shared/styles/tokens.css'), /--builtin-organic-font-heading: 'Lining Digits'/)
   assert.match(read('../src/styles/base.css'), /font-family: 'Lining Digits';[\s\S]*unicode-range: U\+0030-0039/)
   const panel = read('../src/components/PluginPanel.vue')
   assert.equal((panel.match(/plugins\.enablePlugins/g) ?? []).length, 1)
@@ -134,7 +134,7 @@ test('settings header, numerics, plugins CTA and server banner keep their UI con
   const banner = read('../src/components/status-panel/ServerHealthBanner.vue')
   assert.match(banner, /aria-expanded/)
   assert.doesNotMatch(banner, /attempt/)
-  const zh = JSON.parse(read('../src/locales/zh-TW.json')) as Record<string, string>
+  const zh = JSON.parse(read('../shared/locales/zh-TW.json')) as Record<string, string>
   assert.doesNotMatch(zh.presentationMcpSection, /[A-Za-z]/)
 })
 

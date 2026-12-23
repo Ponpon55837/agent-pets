@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import type { AgentFamilyKey, AgentState, AgentStatusEvent } from '../src/types/agent.ts'
+import type { AgentFamilyKey, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
 import { HistoryStore } from '../electron/history.ts'
 import { SessionSnapshotStore, type SessionSnapshotEntry } from '../electron/main/session-snapshot.ts'
-import { SESSION_REMOVE_MS } from '../src/utils/session-lifecycle.ts'
+import { SESSION_REMOVE_MS } from '#shared/utils/session-lifecycle.ts'
 import type { TranscriptFingerprint, TranscriptProbe, TranscriptTurnEnd } from '../electron/transcript-turn-end.ts'
 import {
   TURN_END_CLOCK_SKEW_MS,

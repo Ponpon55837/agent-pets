@@ -11,7 +11,7 @@ import {
   USER_PANEL_THEMES_DIRECTORY,
   UserPanelThemeStore,
 } from '../electron/panel-theme-user-store.ts'
-import { USER_PANEL_THEME_OWNER, type UserPanelThemeDefinition, type UserPanelThemeRecord } from '../src/types/panel-theme-user.ts'
+import { USER_PANEL_THEME_OWNER, type UserPanelThemeDefinition, type UserPanelThemeRecord } from '#shared/types/panel-theme-user.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { builtinDefinition, png } from './support/panel-theme-fixtures.mts'
 import { removeTempTree } from './support/temp-dir.mts'

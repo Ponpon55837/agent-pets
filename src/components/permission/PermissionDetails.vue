@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { t } from '@/i18n'
-import type { PermissionRequestView } from '@/types/permission'
-import { permissionSourceName } from '@/utils/permission-source'
+import { t } from '#src/i18n.ts'
+import type { PermissionRequestView } from '#shared/types/permission.ts'
+import { permissionSourceName } from '#src/utils/permission-source.ts'
 
 // Everything shown was already sanitized and redacted in main; copy only copies that same text.
 const props = defineProps<{

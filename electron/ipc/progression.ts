@@ -1,10 +1,10 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { AchievementStore } from '../achievements'
-import type { ProgressionStore } from '../progression'
-import type { AchievementSnapshot } from '../../src/types/achievement'
-import type { ProgressionInsights, ProgressionSnapshot } from '../../src/types/progression'
+import type { AchievementStore } from '../achievements.ts'
+import type { ProgressionStore } from '../progression.ts'
+import type { AchievementSnapshot } from '#shared/types/achievement.ts'
+import type { ProgressionInsights, ProgressionSnapshot } from '#shared/types/progression.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { DEFAULT_PET_ID } from '../../src/utils/pet-id.ts'
+import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 
 export interface ProgressionIpcDependencies {
   ipcMain: Pick<IpcMain, 'handle'>

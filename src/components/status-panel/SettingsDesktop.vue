@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { locale, t } from '@/i18n'
-import { useAgentStore } from '@/stores/agentStore'
+import { locale, t } from '#src/i18n.ts'
+import { useAgentStore } from '#src/stores/agentStore.ts'
 import {
   CLAUDE_PERMISSION_WAIT_MAX_SECONDS,
   CLAUDE_PERMISSION_WAIT_MIN_SECONDS,
   PERMISSION_DEFAULT_TTL_SECONDS,
   type PermissionAuditEntry,
-} from '@/types/permission'
-import { SOUND_CUE_PREVIEWS, SOUND_CUE_TOGGLES, SOUND_VOLUME, type SoundCue, type SoundCueSwitch } from '@/types/sound'
-import Card from '@/components/ui/Card.vue'
-import ToggleRow from '@/components/ui/ToggleRow.vue'
-import Button from '@/components/ui/Button.vue'
-import NumberField from '@/components/ui/NumberField.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import { alsoAnswerableKey, permissionSourceName } from '@/utils/permission-source'
-import { playCue } from '@/utils/sound'
-import { formatDateParts } from '@/utils/intl-format'
+} from '#shared/types/permission.ts'
+import { SOUND_CUE_PREVIEWS, SOUND_CUE_TOGGLES, SOUND_VOLUME, type SoundCue, type SoundCueSwitch } from '#shared/types/sound.ts'
+import Card from '#src/components/ui/Card.vue'
+import ToggleRow from '#src/components/ui/ToggleRow.vue'
+import Button from '#src/components/ui/Button.vue'
+import NumberField from '#src/components/ui/NumberField.vue'
+import ConfirmDialog from '#src/components/ui/ConfirmDialog.vue'
+import { alsoAnswerableKey, permissionSourceName } from '#src/utils/permission-source.ts'
+import { playCue } from '#src/utils/sound.ts'
+import { formatDateParts } from '#src/utils/intl-format.ts'
 
 const store = useAgentStore()
 // 「切換到 App」只在 macOS（LaunchServices）與 Windows（白名單視窗活化）實作；Linux 不提供。

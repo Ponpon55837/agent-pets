@@ -1,7 +1,8 @@
 import { ref, shallowRef } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import type { PanelThemeRef } from '@/types/panel-theme'
-import type { UserPanelThemeIpcResult, UserPanelThemeRecord } from '@/types/panel-theme-user'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import type { PanelThemeRef } from '#shared/types/panel-theme.ts'
+import type { UserPanelThemeIpcResult, UserPanelThemeRecord } from '#shared/types/panel-theme-user.ts'
 
 export const userPanelThemes = shallowRef<UserPanelThemeRecord[]>([])
 

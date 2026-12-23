@@ -7,13 +7,13 @@ import type {
   PresentationMood,
   PresentationPetStatus,
   PresentationStatusSnapshot,
-} from '../src/types/presentation.ts'
-import { PRESENTATION_REACTIONS, type PresentationReaction } from '../src/types/presentation.ts'
-import { FAMILY_ADAPTER_IDS, type AgentFamilyAdapterId } from '../src/types/agent.ts'
-import { isValidPetId } from '../src/utils/pet-id.ts'
+} from '#shared/types/presentation.ts'
+import { PRESENTATION_REACTIONS, type PresentationReaction } from '#shared/types/presentation.ts'
+import { FAMILY_ADAPTER_IDS, type AgentFamilyAdapterId } from '#shared/types/agent.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
-import { isPluginId, isSafeItemId } from '../src/types/id-patterns.ts'
-import { isRecord, recordOrEmpty } from './value-guards.ts'
+import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
+import { isRecord, recordOrEmpty } from '#shared/utils/value-guards.ts'
 
 export const PRESENTATION_MIN_TTL_MS = 1_000
 export const PRESENTATION_MAX_TTL_MS = 15_000

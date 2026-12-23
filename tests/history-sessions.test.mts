@@ -13,7 +13,7 @@ import {
   sanitizeProjectLabel,
   sanitizeToolName,
 } from '../electron/history-sessions.ts'
-import type { AgentStatusEvent } from '../src/types/agent.ts'
+import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 type RawDb = {

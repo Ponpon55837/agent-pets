@@ -7,7 +7,7 @@ import type { PluginHostGrantController } from '../electron/plugin-host-grants.t
 import { DEFAULT_PLUGIN_PREFERENCES, type PluginPreferencesStore } from '../electron/plugin-preferences.ts'
 import type { PluginRegistry } from '../electron/plugin-registry.ts'
 import type { PluginSecretsStore } from '../electron/plugin-secrets.ts'
-import type { PluginPanelPlugin } from '../src/types/plugin.ts'
+import type { PluginPanelPlugin } from '#shared/types/plugin.ts'
 import type { PluginInstallIpcDependencies } from '../electron/ipc/plugin-install.ts'
 import { registerPluginInstallIpc } from '../electron/ipc/plugin-install.ts'
 import { isPluginPanelInstallConfirmation, isPluginPanelPluginId } from '../electron/plugin-panel-validation.ts'

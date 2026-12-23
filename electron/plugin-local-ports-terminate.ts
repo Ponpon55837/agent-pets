@@ -1,5 +1,5 @@
-import { isProtectedProcessName, type PortInventoryEntry, type PortInventorySnapshot } from '../src/types/local-ports.ts'
-import type { PluginErrorCode } from '../src/types/plugin.ts'
+import { isProtectedProcessName, type PortInventoryEntry, type PortInventorySnapshot } from '#shared/types/local-ports.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { consumeWindow, findExactEntry, localPortsGateError, type PluginLocalPortsContext } from './plugin-local-ports-shared.ts'
 import type { LocalPortTokenClaim, LocalPortTokenSigner } from './plugin-local-ports-token.ts'
 import type { PortInventoryListOptions } from './port-inventory.ts'

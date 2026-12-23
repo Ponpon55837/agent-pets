@@ -1,28 +1,28 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { locale, t } from '@/i18n'
+import { locale, t } from '#src/i18n.ts'
 import type {
   PluginBadgeView,
   PluginEventSourceStatusView,
   PluginPanelPlugin,
   PluginPanelSnapshot,
   PluginLocalizedText,
-} from '@/types/plugin'
-import { isValidPetId } from '@/utils/pet-id'
-import { permissionHint, permissionLabel } from '@/utils/plugin-permission-copy'
-import { resourceBoundText, resourceInputValue } from '@/utils/plugin-resource-limits'
-import { createSerialQueue } from '@/composables/plugin/plugin-state-sync'
-import { createBusyScopes, createPluginPanelFeedback, createQueuedRefresh, pluginScope } from '@/composables/plugin/panel-deps'
-import { usePluginNotify } from '@/composables/plugin/usePluginNotify'
-import { usePluginSettingsEditor } from '@/composables/plugin/usePluginSettingsEditor'
-import { usePluginPanelView } from '@/composables/plugin/usePluginPanelView'
-import { usePluginNotifications } from '@/composables/plugin/usePluginNotifications'
-import { usePluginDiagnostics } from '@/composables/plugin/usePluginDiagnostics'
-import { usePluginCatalog } from '@/composables/plugin/usePluginCatalog'
-import { usePluginPreferences } from '@/composables/plugin/usePluginPreferences'
-import { usePluginInstall } from '@/composables/plugin/usePluginInstall'
-import { usePluginInstalledList, type PluginInstalledFilter } from '@/composables/plugin/usePluginInstalledList'
-import { pluginDetailRequestNonce, takePluginDetailRequest } from '@/utils/plugin-detail-request'
-export type { PermissionEntryView, PermissionGroupView } from '@/utils/plugin-permission-copy'
+} from '#shared/types/plugin.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
+import { permissionHint, permissionLabel } from '#src/utils/plugin-permission-copy.ts'
+import { resourceBoundText, resourceInputValue } from '#src/utils/plugin-resource-limits.ts'
+import { createSerialQueue } from '#src/composables/plugin/plugin-state-sync.ts'
+import { createBusyScopes, createPluginPanelFeedback, createQueuedRefresh, pluginScope } from '#src/composables/plugin/panel-deps.ts'
+import { usePluginNotify } from '#src/composables/plugin/usePluginNotify.ts'
+import { usePluginSettingsEditor } from '#src/composables/plugin/usePluginSettingsEditor.ts'
+import { usePluginPanelView } from '#src/composables/plugin/usePluginPanelView.ts'
+import { usePluginNotifications } from '#src/composables/plugin/usePluginNotifications.ts'
+import { usePluginDiagnostics } from '#src/composables/plugin/usePluginDiagnostics.ts'
+import { usePluginCatalog } from '#src/composables/plugin/usePluginCatalog.ts'
+import { usePluginPreferences } from '#src/composables/plugin/usePluginPreferences.ts'
+import { usePluginInstall } from '#src/composables/plugin/usePluginInstall.ts'
+import { usePluginInstalledList, type PluginInstalledFilter } from '#src/composables/plugin/usePluginInstalledList.ts'
+import { pluginDetailRequestNonce, takePluginDetailRequest } from '#src/utils/plugin-detail-request.ts'
+export type { PermissionEntryView, PermissionGroupView } from '#src/utils/plugin-permission-copy.ts'
 export type { PluginInstalledFilter }
 
 let consumedPanelRequestNonce = 0

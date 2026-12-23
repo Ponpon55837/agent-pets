@@ -1,4 +1,4 @@
-import { AGENT_STATE_POLICY, familyOfSource, type AgentFamilyKey, type AgentStatusEvent } from '../../src/types/agent.ts'
+import { AGENT_STATE_POLICY, familyOfSource, type AgentFamilyKey, type AgentStatusEvent } from '#shared/types/agent.ts'
 import type { TranscriptFingerprint, TranscriptProbe } from '../transcript-turn-end.ts'
 import type { SessionSnapshotEntry } from './session-snapshot.ts'
 

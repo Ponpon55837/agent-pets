@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
-import { t } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Checkbox from '@/components/ui/Checkbox.vue'
-import Chip from '@/components/ui/Chip.vue'
-import Icon from '@/components/ui/Icon.vue'
-import { usePluginController } from '@/composables/plugin/context'
-import type { PermissionGroupView } from '@/composables/usePluginPanelController'
-import { FOCUSABLE_SELECTOR, nextTrapIndex } from '@/utils/focus-trap'
-import { shouldFocusCancelOnInstall, type InstallAcknowledgementReason } from '@/utils/plugin-permissions'
+import { t } from '#src/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Checkbox from '#src/components/ui/Checkbox.vue'
+import Chip from '#src/components/ui/Chip.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import { usePluginController } from '#src/composables/plugin/context.ts'
+import type { PermissionGroupView } from '#src/composables/usePluginPanelController.ts'
+import { FOCUSABLE_SELECTOR, nextTrapIndex } from '#src/utils/focus-trap.ts'
+import { shouldFocusCancelOnInstall, type InstallAcknowledgementReason } from '#src/utils/plugin-permissions.ts'
 
 // The acknowledgement checkbox only gates the button in the UI; the IPC payload is unchanged.
 const {
@@ -227,4 +227,4 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true))
   </Transition>
 </template>
 
-<style scoped src="@/components/plugin-panel/PluginInstallSheet.css"></style>
+<style scoped src="#src/components/plugin-panel/PluginInstallSheet.css"></style>

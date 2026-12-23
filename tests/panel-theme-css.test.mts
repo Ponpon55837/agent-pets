@@ -10,8 +10,8 @@ import {
   panelThemeSettingsTarget,
   panelThemeTargetProperties,
 } from '../src/utils/panel-theme-css.ts'
-import { buildPanelThemeState, PANEL_THEME_COLOR_TOKENS, resolvePanelThemes } from '../electron/plugin-panel-themes.ts'
-import { PANEL_THEME_COLOR_PROPERTIES, PANEL_THEME_CSS_PROPERTIES, type PanelThemeState } from '../src/types/panel-theme.ts'
+import { buildPanelThemeState, PANEL_THEME_COLOR_TOKENS, resolvePanelThemes } from '#shared/panel-theme/panel-themes.ts'
+import { PANEL_THEME_COLOR_PROPERTIES, PANEL_THEME_CSS_PROPERTIES, type PanelThemeState } from '#shared/types/panel-theme.ts'
 import { DARK_COLORS, LIGHT_COLORS, theme } from './support/panel-theme-fixtures.mts'
 
 function state(slots: PanelThemeState['slots'] = { light: { ref: { pluginId: 'theme-pack', themeId: 'aurora' }, status: 'active' }, dark: { ref: null, status: 'builtin' } }): PanelThemeState {
@@ -119,7 +119,7 @@ test('no protected regions: every surface reads the semantic layer derived from 
     'src/components/ui/ConfirmDialog.vue', 'src/components/status-panel/ServerHealthBanner.vue',
     'src/components/status-panel/SettingsPanelTheme.vue', 'src/components/plugin-panel/PluginPanelThemes.vue',
   ]) assert.doesNotMatch(readFileSync(file, 'utf8'), /host-protected/, file)
-  const tokens = readFileSync('src/styles/tokens.css', 'utf8')
+  const tokens = readFileSync('shared/styles/tokens.css', 'utf8')
   assert.doesNotMatch(tokens, /host-protected/)
   for (const property of PANEL_THEME_CSS_PROPERTIES.filter(name => name !== '--panel-theme-background')) {
     assert.match(tokens, new RegExp(`^  ${property}: (?:var\\(--ap-[a-z0-9-]+, )?var\\(--builtin${property.slice(1)}\\)\\)?;`, 'm'), `${property} aliases the frozen copy`)
@@ -139,7 +139,7 @@ test('the permission card keeps its text on the overlay surface, never on the ac
 })
 
 test('previews resolve shadow and sheen strengths from the previewed mode, and the strengths match the 1.11.5 look', () => {
-  const css = readFileSync('src/styles/tokens.css', 'utf8')
+  const css = readFileSync('shared/styles/tokens.css', 'utf8')
   const block = (selector: string) => {
     const start = css.indexOf(`${selector} {`)
     assert.ok(start >= 0, selector)

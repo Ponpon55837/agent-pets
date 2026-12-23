@@ -1,4 +1,4 @@
-// 不能 import Electron 或 Node：目錄驗證器會原封不動內嵌這個檔案（連同 panel-theme-color.ts 與 pet-sprite-validation.ts）。
+// 不能 import Electron 或 Node：目錄驗證器會原封不動內嵌這個檔案（連同 color.ts、../utils/pet-sprite-validation.ts 與 ../utils/raster-image.ts）。
 // 任何違規都直接拒絕，不做任何夾限。
 
 import {
@@ -14,9 +14,9 @@ import {
   relativeLuminance,
   withAlpha,
   type PanelThemeRgba,
-} from './panel-theme-color.ts'
-import { readImageAnimated, readImageOrientation, readImageSize } from './pet-sprite-validation.ts'
-import { rasterImageTypeIn, type RasterImageType } from './raster-image.ts'
+} from './color.ts'
+import { readImageAnimated, readImageOrientation, readImageSize } from '../utils/pet-sprite-validation.ts'
+import { rasterImageTypeIn, type RasterImageType } from '../utils/raster-image.ts'
 import type {
   PluginLocalizedText,
   PluginPanelThemeBackground,
@@ -27,8 +27,8 @@ import type {
   PluginPanelThemeFontFace,
   PluginPanelThemeModeDefinition,
   PluginPanelThemePosition,
-} from '../src/types/plugin.ts'
-import type { AppLocale } from '../src/types/locale.ts'
+} from '../types/plugin.ts'
+import type { AppLocale } from '../types/locale.ts'
 import type {
   PanelThemeBackgroundState,
   PanelThemeCatalogEntry,
@@ -42,7 +42,7 @@ import type {
   PanelThemeStoreData,
   PanelThemeUnavailableReason,
   PetStatusProperty,
-} from '../src/types/panel-theme.ts'
+} from '../types/panel-theme.ts'
 
 export const PANEL_THEME_MAX_THEMES = 8
 export const PANEL_THEME_MAX_FACES_PER_THEME = 4
@@ -208,7 +208,7 @@ export function normalizePanelThemePlainText(value: unknown, maxLength: number):
   return text.length > 0 && text.length <= maxLength ? text : null
 }
 
-// 這個模組要能被目錄驗證器 vendor，只能 import 同層模組的值，所以不取 SUPPORTED_LOCALES；
+// 這個模組要能被目錄驗證器 vendor，只能 import 檔頭列出的那幾個模組的值，所以不取 SUPPORTED_LOCALES；
 // `satisfies Record<AppLocale, true>` 讓新增語系時這裡一定跟著改。
 const LOCALIZED_KEYS: readonly string[] = Object.keys({ 'zh-TW': true, 'en-US': true } satisfies Record<AppLocale, true>)
 

@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, useId } from 'vue'
-import { useDialogA11y } from '@/composables/useDialogA11y'
-import type { AgentAdapterId, InstallOutcome } from '@/types/agent-adapter'
-import type { AgentSource } from '@/types/agent'
-import { locale, t, translateBackendError, type TranslationKey } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Card from '@/components/ui/Card.vue'
-import Icon from '@/components/ui/Icon.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import SetupWizardToolCard from '@/components/setup-wizard/SetupWizardToolCard.vue'
-import type { ToolStatus } from '@/components/setup-wizard/setup-wizard-text'
-import { useRealEventWait } from '@/composables/useRealEventWait'
-import { formatNumber } from '@/utils/intl-format'
+import { useDialogA11y } from '#src/composables/useDialogA11y.ts'
+import type { InstallOutcome } from '#shared/types/agent-adapter.ts'
+import type { AgentAdapterId } from '#shared/types/agent.ts'
+import type { AgentSource } from '#shared/types/agent.ts'
+import { locale, t, translateBackendError } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Card from '#src/components/ui/Card.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import ConfirmDialog from '#src/components/ui/ConfirmDialog.vue'
+import SetupWizardToolCard from '#src/components/setup-wizard/SetupWizardToolCard.vue'
+import type { ToolStatus } from '#src/components/setup-wizard/setup-wizard-text.ts'
+import { useRealEventWait } from '#src/composables/useRealEventWait.ts'
+import { formatNumber } from '#src/utils/intl-format.ts'
 
 const props = defineProps<{
   firstRun?: boolean
@@ -344,4 +346,4 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped src="@/components/SetupWizard.css"></style>
+<style scoped src="#src/components/SetupWizard.css"></style>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, computed, nextTick } from 'vue'
-import type { AgentState } from '@/types/agent'
-import type { PetAutonomousBehavior, PetBehaviorManifest } from '@/types/pet'
-import Icon from '@/components/ui/Icon.vue'
-import { useAgentStore } from '@/stores/agentStore'
+import type { AgentState } from '#shared/types/agent.ts'
+import type { PetAutonomousBehavior, PetBehaviorManifest } from '#shared/types/pet.ts'
+import Icon from '#src/components/ui/Icon.vue'
+import { useAgentStore } from '#src/stores/agentStore.ts'
 import {
   PET_ATLAS_MOTIONS,
   PET_CELL_HEIGHT,
@@ -14,12 +14,12 @@ import {
   type PetMotionDefinition,
   type PetMotionName,
   type PetMotionTable,
-} from '@/types/pet-atlas'
-import { usePetSpriteLoader } from '@/composables/usePetSpriteLoader'
-import { REACTION_MARK_MS, usePetReactions } from '@/composables/usePetReactions'
-import { usePetFidget, usePetUrgency } from '@/composables/usePetIdleMotion'
-import { useReducedMotion } from '@/composables/useReducedMotion'
-import { frameDelayMultiplier, isSignificantTransition, motionPlanFor } from '@/utils/pet-motion-plan'
+} from '#shared/types/pet-atlas.ts'
+import { usePetSpriteLoader } from '#src/composables/usePetSpriteLoader.ts'
+import { REACTION_MARK_MS, usePetReactions } from '#src/composables/usePetReactions.ts'
+import { usePetFidget, usePetUrgency } from '#src/composables/usePetIdleMotion.ts'
+import { useReducedMotion } from '#src/composables/useReducedMotion.ts'
+import { frameDelayMultiplier, isSignificantTransition, motionPlanFor } from '#src/utils/pet-motion-plan.ts'
 
 const props = defineProps<{
   state: AgentState
@@ -480,4 +480,4 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped src="@/components/PetAnimation.css"></style>
+<style scoped src="#src/components/PetAnimation.css"></style>

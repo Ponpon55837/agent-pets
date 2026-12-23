@@ -1,10 +1,10 @@
 import { onScopeDispose, ref } from 'vue'
-import type { AgentSession } from '@/types/agent'
-import type { SoundCue } from '@/types/sound'
-import type { useToastQueue } from '@/stores/agent/toast'
-import { AGENT_STATE_PRESENTATION } from '@/utils/agent-state-presentation'
-import { UNREAD_AWAY_MS, WAITING_INPUT_DELAY_MS } from '@/utils/pet-toast'
-import { noteUnread } from '@/utils/unread-results'
+import type { AgentSession } from '#shared/types/agent.ts'
+import type { SoundCue } from '#shared/types/sound.ts'
+import type { useToastQueue } from '#src/stores/agent/toast.ts'
+import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
+import { UNREAD_AWAY_MS, WAITING_INPUT_DELAY_MS } from '#src/utils/pet-toast.ts'
+import { noteUnread } from '#src/utils/unread-results.ts'
 
 export interface UnreadAlertsDeps {
   sessionByKey: (key: string) => AgentSession | undefined

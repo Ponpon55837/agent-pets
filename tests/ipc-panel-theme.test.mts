@@ -8,7 +8,7 @@ import { registerPanelThemeIpc, type PanelThemeIpcDependencies } from '../electr
 import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
 import { PanelThemeStore } from '../electron/panel-theme-store.ts'
 import { prepareUserImage } from '../electron/panel-theme-images.ts'
-import { emptyPanelThemeState, resolvePanelThemes, type PanelThemeSourcePlugin } from '../electron/plugin-panel-themes.ts'
+import { emptyPanelThemeState, resolvePanelThemes, type PanelThemeSourcePlugin } from '#shared/panel-theme/panel-themes.ts'
 import { DARK_COLORS, LIGHT_COLORS, jpeg, png, theme } from './support/panel-theme-fixtures.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

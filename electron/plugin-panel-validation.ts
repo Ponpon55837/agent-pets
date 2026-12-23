@@ -1,7 +1,7 @@
-import type { IpcErrorCode } from '../src/types/ipc.ts'
-import { isPluginErrorCode } from '../src/types/plugin.ts'
-import { isPluginId, isSafeItemId } from '../src/types/id-patterns.ts'
-import { isRecord } from './value-guards.ts'
+import type { IpcErrorCode } from '#shared/types/ipc.ts'
+import { isPluginErrorCode } from '#shared/types/plugin-errors.ts'
+import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const isPluginPanelPluginId = isPluginId
 

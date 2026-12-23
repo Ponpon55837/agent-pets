@@ -12,7 +12,7 @@ import {
   storeUserImage,
   sweepOrphanUserImages,
 } from '../electron/panel-theme-images.ts'
-import { readImageAnimated } from '../electron/pet-sprite-validation.ts'
+import { readImageAnimated } from '#shared/utils/pet-sprite-validation.ts'
 import { jpeg, png, webp } from './support/panel-theme-fixtures.mts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'

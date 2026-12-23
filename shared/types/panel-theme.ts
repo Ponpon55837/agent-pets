@@ -1,4 +1,5 @@
-import type { PluginLocalizedText } from './plugin.ts'
+import type { IpcErrorCode } from './ipc.ts'
+import type { PluginLocalizedText, PluginPanelThemeColorKey } from './plugin.ts'
 
 // 渲染端在呼叫 style.setProperty 之前，會以下方的 pattern 重新驗證名稱與值。
 
@@ -39,7 +40,7 @@ export const PANEL_THEME_COLOR_KEY_PROPERTIES = {
   border: '--organic-border', borderSoft: '--organic-border-soft',
   dangerText: '--organic-danger-text', successText: '--organic-success-text', warnText: '--organic-warn-text', scrim: '--organic-scrim',
   infoText: '--organic-info-text', shadow: '--organic-shadow', highlight: '--organic-highlight',
-} as const satisfies Record<import('./plugin').PluginPanelThemeColorKey, PanelThemeColorProperty>
+} as const satisfies Record<PluginPanelThemeColorKey, PanelThemeColorProperty>
 
 export const PANEL_THEME_FAMILY_PROPERTIES = ['--organic-font-body', '--organic-font-heading'] as const
 export const PANEL_THEME_SIZE_PROPERTIES = [
@@ -211,7 +212,7 @@ export interface PanelThemeStoreData {
 
 export type PanelThemeIpcResult =
   | { ok: true; value: PanelThemeState }
-  | { ok: false; error: import('./ipc').IpcErrorCode; cancelled?: boolean; reason?: 'animated' }
+  | { ok: false; error: IpcErrorCode; cancelled?: boolean; reason?: 'animated' }
 
 export function isPanelThemeMode(value: unknown): value is PanelThemeMode {
   return value === 'light' || value === 'dark'

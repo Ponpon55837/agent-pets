@@ -1,17 +1,17 @@
 import { Notification } from 'electron'
-import type { DesktopPreferences } from '../src/types/desktop'
-import type { AchievementUnlock } from '../src/types/achievement'
-import type { AgentStatusEvent } from './event-server'
-import { t } from '../src/i18n.ts'
-import { AttentionTracker, type AttentionRequestLike, type AttentionSummary } from './attention-tracker'
-import { readBoundedJson, writeJsonAtomic } from './desktop-preferences'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
+import type { AchievementUnlock } from '#shared/types/achievement.ts'
+import type { AgentStatusEvent } from './event-server.ts'
+import { t } from './i18n.ts'
+import { AttentionTracker, type AttentionRequestLike, type AttentionSummary } from './attention-tracker.ts'
+import { readBoundedJson, writeJsonAtomic } from './desktop-preferences.ts'
 import {
   aggregateTerminalNotifications,
   classifyNotification,
   NotificationCooldown,
   type NotificationCandidate,
   type NotificationKind,
-} from './notification-policy'
+} from './notification-policy.ts'
 
 type NotificationOutcome =
   | 'shown'

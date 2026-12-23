@@ -4,10 +4,10 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { writeFileAtomicSync } from './atomic-file-write.ts'
 import { currentAgentConfigDirs } from './agent-config-dirs.ts'
-import { asRecord } from './value-guards.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
 import { promisify } from 'node:util'
-import { translateBackendError } from '../src/i18n.ts'
-import type { QuotaFamilyKey } from '../src/types/agent.ts'
+import { translateBackendError } from './i18n.ts'
+import type { QuotaFamilyKey } from '#shared/types/agent.ts'
 
 const execFileAsync = promisify(execFile)
 

@@ -1,7 +1,8 @@
-import { formatPanelThemeColor, oklchToRgb, rgbToOklab, rgbToOklch, validateUserPanelTheme, withAlpha, type PanelThemeRgba } from './panel-theme-host.ts'
-import type { PanelThemeMode } from '../types/panel-theme.ts'
-import type { UserPanelThemeDefinition } from '../types/panel-theme-user.ts'
-import type { PluginPanelThemeColorKey } from '../types/plugin.ts'
+import { validateUserPanelTheme } from '#shared/panel-theme/diagnostics.ts'
+import { formatPanelThemeColor, oklchToRgb, rgbToOklab, rgbToOklch, withAlpha, type PanelThemeRgba } from '#shared/panel-theme/color.ts'
+import type { PanelThemeMode } from '#shared/types/panel-theme.ts'
+import type { UserPanelThemeDefinition } from '#shared/types/panel-theme-user.ts'
+import type { PluginPanelThemeColorKey } from '#shared/types/plugin.ts'
 
 // 純函式、確定性：同樣的輸入一定得到同樣的色盤。
 

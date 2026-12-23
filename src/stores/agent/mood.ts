@@ -1,8 +1,8 @@
 import { ref } from 'vue'
-import type { AgentState, AgentStatusEvent } from '@/types/agent'
-import type { PresentationMood } from '@/types/presentation'
-import { readStored, writeStored } from '@/utils/local-storage'
-import { MOOD_BASELINE, MOOD_SYSTEM_VERSION, STORAGE_KEYS } from '@/utils/storage-keys'
+import type { AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
+import type { PresentationMood } from '#shared/types/presentation.ts'
+import { readStored, writeStored } from '#src/utils/local-storage.ts'
+import { MOOD_BASELINE, MOOD_SYSTEM_VERSION, STORAGE_KEYS } from '#src/utils/storage-keys.ts'
 
 const MOOD_SUCCESS_REWARD = 4
 const MOOD_ERROR_PENALTY = 6

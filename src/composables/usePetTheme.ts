@@ -1,7 +1,7 @@
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
-import { resolvedPetTheme } from '@/composables/useTheme'
-import type { PetThemeState } from '@/types/panel-theme'
-import { diffPanelThemeProperties, petThemeTargetProperties } from '@/utils/panel-theme-css'
+import { resolvedPetTheme } from '#src/composables/useTheme.ts'
+import type { PetThemeState } from '#shared/types/panel-theme.ts'
+import { diffPanelThemeProperties, petThemeTargetProperties } from '#src/utils/panel-theme-css.ts'
 
 export function usePetTheme() {
   const state = shallowRef<PetThemeState | null>(null)

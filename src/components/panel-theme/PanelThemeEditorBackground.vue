@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import { te, type ThemeEditorKey } from '@/utils/theme-editor-i18n'
-import Button from '@/components/ui/Button.vue'
-import Icon from '@/components/ui/Icon.vue'
-import NumberField from '@/components/ui/NumberField.vue'
-import Select from '@/components/ui/Select.vue'
-import PanelThemeColorField, { type ColorFieldIssue } from '@/components/panel-theme/PanelThemeColorField.vue'
-import PanelThemeImageControls from '@/components/panel-theme/PanelThemeImageControls.vue'
-import { PANEL_THEME_FITS, PANEL_THEME_POSITIONS, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition } from '@/types/panel-theme'
-import type { UserPanelThemeModeDefinition } from '@/types/panel-theme-user'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { te, type ThemeEditorKey } from '#src/utils/theme-editor-i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import NumberField from '#src/components/ui/NumberField.vue'
+import Select from '#src/components/ui/Select.vue'
+import PanelThemeColorField, { type ColorFieldIssue } from '#src/components/panel-theme/PanelThemeColorField.vue'
+import PanelThemeImageControls from '#src/components/panel-theme/PanelThemeImageControls.vue'
+import { PANEL_THEME_FITS, PANEL_THEME_POSITIONS, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition } from '#shared/types/panel-theme.ts'
+import type { UserPanelThemeModeDefinition } from '#shared/types/panel-theme-user.ts'
 
 type BackgroundKind = 'solid' | 'linear' | 'radial' | 'image'
 
@@ -200,7 +201,7 @@ function setImage(patch: Partial<NonNullable<UserPanelThemeModeDefinition['image
   </section>
 </template>
 
-<style scoped src="@/components/panel-theme/PanelThemeEditorSections.css"></style>
+<style scoped src="#src/components/panel-theme/PanelThemeEditorSections.css"></style>
 <style scoped>
 .stop-row {
   display: grid;

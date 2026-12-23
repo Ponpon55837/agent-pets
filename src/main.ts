@@ -1,10 +1,10 @@
 import { createApp, h } from 'vue'
 import { createPinia } from 'pinia'
-import '@/styles/tokens.css'
-import '@/styles/base.css'
-import App from '@/App.vue'
-import RendererErrorBoundary from '@/components/RendererErrorBoundary.vue'
-import { initTheme } from '@/composables/useTheme'
+import '#shared/styles/tokens.css'
+import '#src/styles/base.css'
+import App from '#src/App.vue'
+import RendererErrorBoundary from '#src/components/RendererErrorBoundary.vue'
+import { initTheme } from '#src/composables/useTheme.ts'
 
 initTheme(window.location.hash === '#panel' ? 'panel' : 'pet')
 if (import.meta.env.MODE === 'gpu-safe') document.documentElement.dataset.gpuSafe = ''

@@ -1,6 +1,6 @@
 import { computed, shallowRef, watch } from 'vue'
-import { t } from '@/i18n'
-import type { AgentFamilyKey, AgentSession, AgentSource, AgentState } from '@/types/agent'
+import { t } from '#src/i18n.ts'
+import type { AgentFamilyKey, AgentSession, AgentSource, AgentState } from '#shared/types/agent.ts'
 import {
   AGENT_FAMILY_REGISTRY,
   ALL_SOURCES,
@@ -10,9 +10,9 @@ import {
   isQuotaCapableSource,
   SOURCE_LABELS,
   STATE_PRIORITY,
-} from '@/types/agent'
-import { compareAttention, mostUrgentSession, summarizeFamilies } from '@/utils/session-attention'
-import { petWindowHeight, petWindowWidth } from '@/utils/pet-window-size'
+} from '#shared/types/agent.ts'
+import { compareAttention, mostUrgentSession, summarizeFamilies } from '#src/utils/session-attention.ts'
+import { petWindowHeight, petWindowWidth } from '#shared/utils/pet-window-size.ts'
 
 // 排序最後一層：localeCompare 順序在載入時算成名次，每次比較只做整數相減。
 const SOURCE_LABEL_RANK = Object.freeze(Object.fromEntries(

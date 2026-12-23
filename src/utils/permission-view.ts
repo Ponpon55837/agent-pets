@@ -3,7 +3,7 @@ import type {
   PermissionOutcomeKind,
   PermissionRequestStatus,
   PermissionRequestView,
-} from '@/types/permission'
+} from '#shared/types/permission.ts'
 
 export const PERMISSION_URGENT_MS = 15_000
 

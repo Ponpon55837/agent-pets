@@ -6,7 +6,7 @@ Full audit and rationale: [UI-Audit-And-Redesign-Plan.zh-TW.md](../../../../docs
 
 ## Rule: no bare hex or rgba(), no naked font-size
 
-Every colour, font size, spacing, radius, and shadow in a component `<style>` block must be a `var(--token)` from `src/styles/tokens.css`. A literal `#8b9cf7` or `rgba(139, 156, 247, 0.15)` in a new `.vue` file cannot follow the theme, and `pnpm check:design:strict` fails on it in CI.
+Every colour, font size, spacing, radius, and shadow in a component `<style>` block must be a `var(--token)` from `shared/styles/tokens.css`. A literal `#8b9cf7` or `rgba(139, 156, 247, 0.15)` in a new `.vue` file cannot follow the theme, and `pnpm check:design:strict` fails on it in CI.
 
 If the colour/size you need does not have a token yet, add one to `tokens.css` with a name that says what it is for (comment only when the name cannot) rather than inlining a literal. Keep the token count small — reuse an existing token before adding a near-duplicate.
 

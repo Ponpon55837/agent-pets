@@ -11,7 +11,7 @@ import { PLUGIN_ARCHIVE_MAX_FILES, PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES, PluginRe
 import { PLUGIN_CONTENT_SECURITY_POLICY } from '../electron/plugin-protocol.ts'
 import { parsePluginManifest } from '../electron/plugin-manifest.ts'
 import { pluginHostAssets } from '../electron/plugin-host-assets.ts'
-import type { PluginManifest } from '../src/types/plugin.ts'
+import type { PluginManifest } from '#shared/types/plugin.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const fixtureRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'plugins')

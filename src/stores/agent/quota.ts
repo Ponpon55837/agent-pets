@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef } from 'vue'
-import { t, translateBackendError } from '@/i18n'
-import { isQuotaFamilyKey } from '@/types/agent'
-import { forecastQuota, recordQuotaSample, type QuotaForecast, type QuotaSeries } from '@/utils/quota-forecast'
+import { t, translateBackendError } from '#src/i18n.ts'
+import { isQuotaFamilyKey } from '#shared/types/agent.ts'
+import { forecastQuota, recordQuotaSample, type QuotaForecast, type QuotaSeries } from '#src/utils/quota-forecast.ts'
 
 // Kept at/below main's quota cache TTL; otherwise the two throttles stack and the meter lags.
 export const QUOTA_REFRESH_MS = 2 * 60_000

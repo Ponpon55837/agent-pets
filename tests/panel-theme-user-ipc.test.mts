@@ -10,8 +10,8 @@ import { registerPanelThemeIpc, type PanelThemeIpcDependencies } from '../electr
 import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
 import { prepareUserImage, storeUserImage, deleteUserImage } from '../electron/panel-theme-images.ts'
 import { readUserPanelThemeImportFile, writeUserPanelThemeExportFile } from '../electron/panel-theme-user-store.ts'
-import { USER_PANEL_THEME_NAME_MAX, USER_PANEL_THEME_OWNER, type PanelThemeValidateIpcResult, type UserPanelThemeIpcResult } from '../src/types/panel-theme-user.ts'
-import type { PanelThemeIpcResult } from '../src/types/panel-theme.ts'
+import { USER_PANEL_THEME_NAME_MAX, USER_PANEL_THEME_OWNER, type PanelThemeValidateIpcResult, type UserPanelThemeIpcResult } from '#shared/types/panel-theme-user.ts'
+import type { PanelThemeIpcResult } from '#shared/types/panel-theme.ts'
 import { builtinDefinition, png } from './support/panel-theme-fixtures.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

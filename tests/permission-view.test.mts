@@ -4,7 +4,7 @@ import {
   classifyDecideResponse,
   inferVanishedOutcome,
 } from '../src/utils/permission-view.ts'
-import type { PermissionRequestView } from '../src/types/permission.ts'
+import type { PermissionRequestView } from '#shared/types/permission.ts'
 import { makePermissionRequestView } from './support/permission-request-view.mts'
 import { formatClockDuration } from '../src/utils/intl-format.ts'
 

@@ -19,7 +19,7 @@ on:
       - 'electron/plugin-panel-view.ts'
       - 'electron/plugin-host-assets.ts'
       - 'electron/plugin-protocol.ts'
-      - 'src/types/local-ports.ts'
+      - 'shared/types/local-ports.ts'
       - 'tests/port-inventory*.test.mts'
       - 'tests/plugin-local-ports*.test.mts'
       - 'tests/plugin-storage-directory.test.mts'

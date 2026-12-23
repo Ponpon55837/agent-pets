@@ -6,8 +6,8 @@ import type {
   PermissionOutcome,
   PermissionOutcomeKind,
   PermissionRequestView,
-} from '@/types/permission'
-import { classifyDecideResponse, inferVanishedOutcome, outcomeVisibleMs } from '@/utils/permission-view'
+} from '#shared/types/permission.ts'
+import { classifyDecideResponse, inferVanishedOutcome, outcomeVisibleMs } from '#src/utils/permission-view.ts'
 
 type OutcomeSubject = Pick<PermissionRequestView, 'requestId' | 'agentId' | 'action' | 'projectId'>
 

@@ -1,24 +1,24 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useAgentStore } from '@/stores/agentStore'
-import DesktopPet from '@/components/DesktopPet.vue'
-import GrowthCelebration from '@/components/growth/GrowthCelebration.vue'
-import ToastHost from '@/components/ui/ToastHost.vue'
-import type { SoundCue } from '@/types/sound'
-import { playCue, setSoundVolume } from '@/utils/sound'
-import { shouldPlayCue } from '@/utils/sound-policy'
-import type { DesktopPreferences } from '@/types/desktop'
-import type { AchievementSnapshot, AchievementUnlock } from '@/types/achievement'
-import { setLocale as applyLocale } from '@/i18n'
-import { STORAGE_KEYS } from '@/utils/storage-keys'
-import { listenStorageSync, syncOn } from '@/utils/local-storage'
-import { EDGE_HOVER_EXPAND_MS } from '@/utils/pet-edge'
-import { HIT_DILATE_PX, decidePassthrough, hasOpaquePixel } from '@/utils/pet-hit-test'
-import { PET_CELL_WIDTH } from '@/types/pet-atlas'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import DesktopPet from '#src/components/DesktopPet.vue'
+import GrowthCelebration from '#src/components/growth/GrowthCelebration.vue'
+import ToastHost from '#src/components/ui/ToastHost.vue'
+import type { SoundCue } from '#shared/types/sound.ts'
+import { playCue, setSoundVolume } from '#src/utils/sound.ts'
+import { shouldPlayCue } from '#src/utils/sound-policy.ts'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
+import type { AchievementSnapshot, AchievementUnlock } from '#shared/types/achievement.ts'
+import { setLocale as applyLocale } from '#src/i18n.ts'
+import { STORAGE_KEYS } from '#src/utils/storage-keys.ts'
+import { listenStorageSync, syncOn } from '#src/utils/local-storage.ts'
+import { EDGE_HOVER_EXPAND_MS } from '#src/utils/pet-edge.ts'
+import { HIT_DILATE_PX, decidePassthrough, hasOpaquePixel } from '#src/utils/pet-hit-test.ts'
+import { PET_CELL_WIDTH } from '#shared/types/pet-atlas.ts'
 
-const StatusPanel = defineAsyncComponent(() => import('@/components/StatusPanel.vue'))
-const SetupWizard = defineAsyncComponent(() => import('@/components/SetupWizard.vue'))
-const ProjectMcpPanel = defineAsyncComponent(() => import('@/components/ProjectMcpPanel.vue'))
+const StatusPanel = defineAsyncComponent(() => import('#src/components/StatusPanel.vue'))
+const SetupWizard = defineAsyncComponent(() => import('#src/components/SetupWizard.vue'))
+const ProjectMcpPanel = defineAsyncComponent(() => import('#src/components/ProjectMcpPanel.vue'))
 
 const store = useAgentStore()
 const isPanelWindow = window.location.hash === '#panel'

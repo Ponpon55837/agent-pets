@@ -1,5 +1,5 @@
-import type { TranslationKey } from '@/i18n'
-import type { DesktopPreferences } from '@/types/desktop'
+import type { TranslationKey } from '../i18n.ts'
+import type { DesktopPreferences } from './desktop.ts'
 import { deepFreeze } from './freeze.ts'
 
 // 主程序、Node 測試、renderer 都會載入這個檔案，所以只放純資料；唯一的執行期 import 是同樣沒有相依的 ./freeze.ts。

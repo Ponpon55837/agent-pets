@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { t } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Icon from '@/components/ui/Icon.vue'
-import Card from '@/components/ui/Card.vue'
-import NumberField from '@/components/ui/NumberField.vue'
-import ToggleRow from '@/components/ui/ToggleRow.vue'
-import { usePluginController } from '@/composables/plugin/context'
+import { t } from '#src/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import Card from '#src/components/ui/Card.vue'
+import NumberField from '#src/components/ui/NumberField.vue'
+import ToggleRow from '#src/components/ui/ToggleRow.vue'
+import { usePluginController } from '#src/composables/plugin/context.ts'
 
 const {
   snapshot, busy, loading, resourceFields, updateGlobalPreferences, updateResourceLimit,

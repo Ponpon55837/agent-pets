@@ -9,7 +9,7 @@ import {
   levelForTotalXp,
   totalXpForLevel,
   xpToNext,
-} from '../src/types/progression.ts'
+} from '#shared/types/progression.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 function event(state: 'thinking' | 'tool-running' | 'success' | 'error', timestamp: number, sessionId = 'session-1') {

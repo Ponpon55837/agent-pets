@@ -2,19 +2,19 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { pidTimestampTemporaryPath, writeFileAtomicSync } from './atomic-file-write.ts'
 import { dndHasExpired, normalizeDndUntil } from './dnd-schedule.ts'
-import type { DesktopPreferences, DesktopPreferencesPatch, LaunchAtStartupStatus } from '../src/types/desktop'
-import { DEFAULT_LOCALE, isAppLocale } from '../src/types/locale.ts'
+import type { DesktopPreferences, DesktopPreferencesPatch, LaunchAtStartupStatus } from '#shared/types/desktop.ts'
+import { DEFAULT_LOCALE, isAppLocale } from '#shared/types/locale.ts'
 import {
   CLAUDE_PERMISSION_WAIT_DEFAULT_SECONDS,
   CLAUDE_PERMISSION_WAIT_MAX_SECONDS,
   CLAUDE_PERMISSION_WAIT_MIN_SECONDS,
-} from '../src/types/permission.ts'
-import { SOUND_DEFAULTS, SOUND_VOLUME } from '../src/types/sound.ts'
+} from '#shared/types/permission.ts'
+import { SOUND_DEFAULTS, SOUND_VOLUME } from '#shared/types/sound.ts'
 import {
   UNSUPPORTED_DESKTOP_VISIBILITY_CAPABILITIES,
   type DesktopVisibilityCapabilities,
-} from '../src/types/desktop-visibility.ts'
-import { isRecord } from './value-guards.ts'
+} from '#shared/types/desktop-visibility.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export function readBoundedJson(filePath: string, maxBytes = 64 * 1024): unknown | null {
   try {

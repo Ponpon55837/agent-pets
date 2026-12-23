@@ -1,15 +1,15 @@
 // 主程序是桌面偏好的唯一真相（Tray 與兩個視窗才會一致）；renderer 只保存鏡像。
 import { computed, ref, type Ref } from 'vue'
-import { setLocale as applyLocale } from '@/i18n'
-import type { AgentSession } from '@/types/agent'
-import type { DesktopPreferences, DesktopPreferencesPatch, LaunchAtStartupStatus } from '@/types/desktop'
-import type { DesktopVisibilityCapabilities } from '@/types/desktop-visibility'
-import type { AppLocale } from '@/types/locale'
-import { CLAUDE_PERMISSION_WAIT_DEFAULT_SECONDS } from '@/types/permission'
-import { SOUND_DEFAULTS } from '@/types/sound'
-import { isDesktopEffectActive } from '@/utils/desktop-effects'
-import { readStored, writeStored } from '@/utils/local-storage'
-import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { setLocale as applyLocale } from '#src/i18n.ts'
+import type { AgentSession } from '#shared/types/agent.ts'
+import type { DesktopPreferences, DesktopPreferencesPatch, LaunchAtStartupStatus } from '#shared/types/desktop.ts'
+import type { DesktopVisibilityCapabilities } from '#shared/types/desktop-visibility.ts'
+import type { AppLocale } from '#shared/types/locale.ts'
+import { CLAUDE_PERMISSION_WAIT_DEFAULT_SECONDS } from '#shared/types/permission.ts'
+import { SOUND_DEFAULTS } from '#shared/types/sound.ts'
+import { isDesktopEffectActive } from '#src/utils/desktop-effects.ts'
+import { readStored, writeStored } from '#src/utils/local-storage.ts'
+import { STORAGE_KEYS } from '#src/utils/storage-keys.ts'
 
 export interface DesktopPreferencesDeps {
   reactionsEnabled: Ref<boolean>

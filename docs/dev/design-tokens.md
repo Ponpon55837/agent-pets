@@ -1,6 +1,6 @@
 # 設計 token：間距、動態與檢查器
 
-顏色、字級、圓角的規則見 `.agents/skills/pet-skill/references/ui-design-system.md`；這份只寫間距與動態，以及 `pnpm run check:design` 每一項結果代表什麼、怎麼處理。所有值都定義在 `src/styles/tokens.css` 的 `:root`。
+顏色、字級、圓角的規則見 `.agents/skills/pet-skill/references/ui-design-system.md`；這份只寫間距與動態，以及 `pnpm run check:design` 每一項結果代表什麼、怎麼處理。所有值都定義在 `shared/styles/tokens.css` 的 `:root`。
 
 ## 間距
 

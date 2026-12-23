@@ -13,7 +13,8 @@ import { PLUGIN_PANEL_API_METHODS } from '../electron/plugin-panel-view-bridge.t
 import { PluginExternalLinkController } from '../electron/plugin-external-links.ts'
 import { effectivePluginGrantedHosts } from '../electron/plugin-host-grants.ts'
 import { PluginRegistry } from '../electron/plugin-registry.ts'
-import { PLUGIN_ERROR_CODES, type PluginManifest } from '../src/types/plugin.ts'
+import type { PluginManifest } from '#shared/types/plugin.ts'
+import { PLUGIN_ERROR_CODES } from '#shared/types/plugin-errors.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const NAME = { 'zh-TW': '埠', 'en-US': 'Ports' }

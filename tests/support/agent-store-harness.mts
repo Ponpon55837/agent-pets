@@ -1,4 +1,3 @@
-import './src-alias.mts'
 import { mock } from 'node:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'

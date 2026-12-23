@@ -1,8 +1,8 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { DesktopPreferencesStore } from '../desktop-preferences'
-import type { DesktopTrayController } from '../desktop-tray'
-import type { DesktopPreferences } from '../../src/types/desktop'
-import type { PetWindowMode, PetWindowModeState } from '../../src/types/pet-window'
+import type { DesktopPreferencesStore } from '../desktop-preferences.ts'
+import type { DesktopTrayController } from '../desktop-tray.ts'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
+import type { PetWindowMode, PetWindowModeState } from '#shared/types/pet-window.ts'
 import { IPC_CHANNELS } from './channels.ts'
 
 export interface DesktopIpcDependencies {

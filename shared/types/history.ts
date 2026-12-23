@@ -1,4 +1,4 @@
-import type { AgentState } from '@/types/agent'
+import type { AgentState } from './agent.ts'
 
 export type HistoryTokenQuality = 'none' | 'estimated' | 'exact'
 
@@ -57,7 +57,7 @@ export interface HistoryModelStat {
   tokenCacheWrite: number
 }
 
-/** Rule in src/utils/usage-blocks.ts; times are epoch milliseconds. */
+/** Rule in shared/utils/usage-blocks.ts; times are epoch milliseconds. */
 export interface HistoryUsageBlock {
   adapterId: string
   startAt: number

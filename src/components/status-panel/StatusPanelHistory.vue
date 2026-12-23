@@ -1,33 +1,34 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { t, tPlural, type TranslationKey } from '@/i18n'
-import { useHistoryFormat } from '@/composables/useHistoryFormat'
-import { useProgressionLabels } from '@/composables/useProgressionLabels'
-import { useQuotaFormat } from '@/composables/useQuotaFormat'
-import { useAgentStore } from '@/stores/agentStore'
+import { t, tPlural } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
+import { useProgressionLabels } from '#src/composables/useProgressionLabels.ts'
+import { useQuotaFormat } from '#src/composables/useQuotaFormat.ts'
+import { useAgentStore } from '#src/stores/agentStore.ts'
 import {
   HISTORY_RANGE_OPTIONS,
   type HistoryAgentStat,
   type HistoryRangeDays,
   type HistorySummary,
-} from '@/types/history'
-import { agentDisplayName } from '@/utils/agent-label'
-import { localDateKey } from '@/utils/local-date'
-import GrowthEmptyState from '@/components/growth/GrowthEmptyState.vue'
-import HistoryChart from '@/components/growth/HistoryChart.vue'
-import HistoryModelList from '@/components/growth/HistoryModelList.vue'
-import HistorySessions from '@/components/growth/HistorySessions.vue'
-import Button from '@/components/ui/Button.vue'
-import Card from '@/components/ui/Card.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import Icon from '@/components/ui/Icon.vue'
-import ProgressTrack from '@/components/ui/ProgressTrack.vue'
-import Select from '@/components/ui/Select.vue'
-import TabPanel from '@/components/ui/TabPanel.vue'
-import Tabs from '@/components/ui/Tabs.vue'
-import { formatDate } from '@/utils/intl-format'
-import { STORAGE_KEYS, type HistoryView } from '@/utils/storage-keys'
-import { readStored, writeStored } from '@/utils/local-storage'
+} from '#shared/types/history.ts'
+import { agentDisplayName } from '#src/utils/agent-label.ts'
+import { localDateKey } from '#shared/utils/local-date.ts'
+import GrowthEmptyState from '#src/components/growth/GrowthEmptyState.vue'
+import HistoryChart from '#src/components/growth/HistoryChart.vue'
+import HistoryModelList from '#src/components/growth/HistoryModelList.vue'
+import HistorySessions from '#src/components/growth/HistorySessions.vue'
+import Button from '#src/components/ui/Button.vue'
+import Card from '#src/components/ui/Card.vue'
+import ConfirmDialog from '#src/components/ui/ConfirmDialog.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import ProgressTrack from '#src/components/ui/ProgressTrack.vue'
+import Select from '#src/components/ui/Select.vue'
+import TabPanel from '#src/components/ui/TabPanel.vue'
+import Tabs from '#src/components/ui/Tabs.vue'
+import { formatDate } from '#src/utils/intl-format.ts'
+import { STORAGE_KEYS, type HistoryView } from '#src/utils/storage-keys.ts'
+import { readStored, writeStored } from '#src/utils/local-storage.ts'
 
 const props = defineProps<{ active: boolean }>()
 const store = useAgentStore()
@@ -443,4 +444,4 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped src="@/components/status-panel/StatusPanelHistory.css"></style>
+<style scoped src="#src/components/status-panel/StatusPanelHistory.css"></style>

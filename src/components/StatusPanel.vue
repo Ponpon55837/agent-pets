@@ -1,34 +1,35 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
-import { useAgentStore } from '@/stores/agentStore'
-import { t, type TranslationKey } from '@/i18n'
-import { useProgressionLabels } from '@/composables/useProgressionLabels'
-import type { PluginEventSourceStatusView } from '@/types/plugin'
-import Button from '@/components/ui/Button.vue'
-import Icon from '@/components/ui/Icon.vue'
-import { DIALOG_HOST_KEY } from '@/components/ui/dialog-host'
-import ActionMenu, { type ActionMenuItem } from '@/components/ui/ActionMenu.vue'
-import { type ThemePreference, nextThemePreference, setThemePreference, themePreference } from '@/composables/useTheme'
-import SegmentedControl from '@/components/ui/SegmentedControl.vue'
-import InlinePermissionCard from '@/components/ui/InlinePermissionCard.vue'
-import PermissionOutcomeNotice from '@/components/permission/PermissionOutcomeNotice.vue'
-import PetAnimation from '@/components/PetAnimation.vue'
-import PanelThemeBackdrop from '@/components/PanelThemeBackdrop.vue'
-import { usePanelTheme } from '@/composables/usePanelTheme'
-import ServerHealthBanner from '@/components/status-panel/ServerHealthBanner.vue'
-import StatusPanelHistory from '@/components/status-panel/StatusPanelHistory.vue'
-import StatusPanelSessions from '@/components/status-panel/StatusPanelSessions.vue'
-import StatusPanelUsage from '@/components/status-panel/StatusPanelUsage.vue'
-import PluginTabContent from '@/components/status-panel/PluginTabContent.vue'
-import { usePluginTabs } from '@/composables/usePluginTabs'
-import { isBuiltInDashboardTab, pluginIdOfTab, resolveDashboardTab } from '@/utils/plugin-tabs'
-import { requestPluginDetail, type PluginDetailRequestSection } from '@/utils/plugin-detail-request'
-import { panelThemeTargetRequest } from '@/utils/settings-navigation'
-import { closePanelThemeEditor, panelThemeEditorRequest } from '@/composables/useMyPanelThemes'
-import { countByBucket } from '@/utils/session-view'
-import { SETTINGS_GROUPS, type SettingsGroupId } from '@/utils/settingsRegistry'
-import { STORAGE_KEYS } from '@/utils/storage-keys'
-import { readStored, writeStored } from '@/utils/local-storage'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { useProgressionLabels } from '#src/composables/useProgressionLabels.ts'
+import type { PluginEventSourceStatusView } from '#shared/types/plugin.ts'
+import Button from '#src/components/ui/Button.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import { DIALOG_HOST_KEY } from '#src/components/ui/dialog-host.ts'
+import ActionMenu, { type ActionMenuItem } from '#src/components/ui/ActionMenu.vue'
+import { type ThemePreference, nextThemePreference, setThemePreference, themePreference } from '#src/composables/useTheme.ts'
+import SegmentedControl from '#src/components/ui/SegmentedControl.vue'
+import InlinePermissionCard from '#src/components/ui/InlinePermissionCard.vue'
+import PermissionOutcomeNotice from '#src/components/permission/PermissionOutcomeNotice.vue'
+import PetAnimation from '#src/components/PetAnimation.vue'
+import PanelThemeBackdrop from '#src/components/PanelThemeBackdrop.vue'
+import { usePanelTheme } from '#src/composables/usePanelTheme.ts'
+import ServerHealthBanner from '#src/components/status-panel/ServerHealthBanner.vue'
+import StatusPanelHistory from '#src/components/status-panel/StatusPanelHistory.vue'
+import StatusPanelSessions from '#src/components/status-panel/StatusPanelSessions.vue'
+import StatusPanelUsage from '#src/components/status-panel/StatusPanelUsage.vue'
+import PluginTabContent from '#src/components/status-panel/PluginTabContent.vue'
+import { usePluginTabs } from '#src/composables/usePluginTabs.ts'
+import { isBuiltInDashboardTab, pluginIdOfTab, resolveDashboardTab } from '#src/utils/plugin-tabs.ts'
+import { requestPluginDetail, type PluginDetailRequestSection } from '#src/utils/plugin-detail-request.ts'
+import { panelThemeTargetRequest } from '#src/utils/settings-navigation.ts'
+import { closePanelThemeEditor, panelThemeEditorRequest } from '#src/composables/useMyPanelThemes.ts'
+import { countByBucket } from '#src/utils/session-view.ts'
+import { SETTINGS_GROUPS, type SettingsGroupId } from '#src/utils/settingsRegistry.ts'
+import { STORAGE_KEYS } from '#src/utils/storage-keys.ts'
+import { readStored, writeStored } from '#src/utils/local-storage.ts'
 
 const store = useAgentStore()
 const panelRoot = ref<HTMLElement | null>(null)
@@ -85,8 +86,8 @@ let removePluginViewRequestListener: (() => void) | null = null
 let removePanelSettingsListener: (() => void) | null = null
 let cleanupPluginEventSourceChanged: (() => void) | null = null
 
-const SettingsPage = defineAsyncComponent(() => import('@/components/status-panel/SettingsPage.vue'))
-const PanelThemeEditor = defineAsyncComponent(() => import('@/components/panel-theme/PanelThemeEditor.vue'))
+const SettingsPage = defineAsyncComponent(() => import('#src/components/status-panel/SettingsPage.vue'))
+const PanelThemeEditor = defineAsyncComponent(() => import('#src/components/panel-theme/PanelThemeEditor.vue'))
 
 const settingsGroupLabel = computed(() => {
   const group = SETTINGS_GROUPS.find(item => item.id === settingsGroup.value)
@@ -224,7 +225,7 @@ watch(settingsGroup, group => {
 })
 
 onMounted(() => {
-  void import('@/components/status-panel/SettingsPage.vue').catch(() => {})
+  void import('#src/components/status-panel/SettingsPage.vue').catch(() => {})
   progressionTimeout = setTimeout(() => { progressionTimedOut.value = true }, 8000)
   document.addEventListener('visibilitychange', syncTickTimer)
   window.addEventListener('keydown', onGlobalKeydown)
@@ -353,4 +354,4 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped src="@/components/StatusPanel.css"></style>
+<style scoped src="#src/components/StatusPanel.css"></style>

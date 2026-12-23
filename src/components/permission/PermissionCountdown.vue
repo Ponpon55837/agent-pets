@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { t } from '@/i18n'
-import type { PermissionRequestView } from '@/types/permission'
-import { PERMISSION_CLOCK_INTERVAL_MS } from '@/components/permission/usePermissionClock'
-import { formatClockDuration } from '@/utils/intl-format'
+import { t } from '#src/i18n.ts'
+import type { PermissionRequestView } from '#shared/types/permission.ts'
+import { PERMISSION_CLOCK_INTERVAL_MS } from '#src/components/permission/usePermissionClock.ts'
+import { formatClockDuration } from '#src/utils/intl-format.ts'
 import {
   permissionIsUrgent,
   permissionRemainingFraction,
   permissionRemainingMs,
-} from '@/utils/permission-view'
+} from '#src/utils/permission-view.ts'
 
 const props = defineProps<{
   request: Pick<PermissionRequestView, 'expiresAt' | 'receivedAt'>

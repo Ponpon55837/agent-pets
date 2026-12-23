@@ -1,7 +1,7 @@
 // 只聽工具自己送出的事件，壞掉的 hook 或錯誤的 Node 路徑才不會被接收器測試蓋住。
 import { onUnmounted, ref } from 'vue'
-import type { AgentAdapterId } from '@/types/agent-adapter'
-import type { AgentSource } from '@/types/agent'
+import type { AgentAdapterId } from '#shared/types/agent.ts'
+import type { AgentSource } from '#shared/types/agent.ts'
 
 export const REAL_EVENT_WAIT_MS = 30_000
 

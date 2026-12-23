@@ -1,7 +1,7 @@
 import { createPluginCatalogGateway, isPluginCatalogUrl, PLUGIN_CATALOG_ALLOWED_HOSTS, PLUGIN_CATALOG_MAX_PACKAGE_BYTES } from '../plugin-catalog.ts'
 import { buildPluginCatalogPanelItems, PluginCatalogAutoCheckSchedule } from '../plugin-catalog-updates.ts'
-import { isRecord } from '../value-guards.ts'
-import type { TranslationKey, TranslationParams } from '../../src/i18n'
+import { isRecord } from '#shared/utils/value-guards.ts'
+import type { TranslationKey, TranslationParams } from '#shared/i18n.ts'
 import type { MainState } from './state.ts'
 
 export type PluginCatalogRuntimeState = Pick<MainState,

@@ -1,10 +1,11 @@
 import { isAbsolute, join } from 'node:path'
-import type { AgentAdapterId, AdapterInstallTarget, InstallReport } from '../src/types/agent-adapter'
+import type { AdapterInstallTarget, InstallReport } from '#shared/types/agent-adapter.ts'
+import type { AgentAdapterId } from '#shared/types/agent.ts'
 import { reportFromWrites } from './install-outcome.ts'
 import { projectAdapterCapabilities, type AgentAdapterOperations, type AdapterInspection } from './agent-adapter.ts'
 import { configuredHookExecutableFromRoot, isCodexHooksFeatureEnabled } from './hook-config.ts'
 import { agentConfigEnvReady } from './agent-config-dirs.ts'
-import { LOCAL_WIRE_PATHS } from '../src/types/local-wire.ts'
+import { LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
 import {
   agentConfigDirStatus,
   agentPresence,

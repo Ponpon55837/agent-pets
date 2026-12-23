@@ -1,23 +1,21 @@
-/// <reference types="vite/client" />
-
-import type { OnboardingAction, OnboardingState } from '@/types/onboarding'
-import type { DesktopPreferences, DesktopPreferencesPatch } from '@/types/desktop'
-import type { AppUpdateCheckResponse, AppUpdateState } from '@/types/app-update'
-import type { SessionJumpRequest, SessionJumpResult } from '@/types/session-jump'
-import type { PermissionDecisionValue, PermissionRequestStatus, PermissionRequestView, PermissionAuditEntry } from '@/types/permission'
-import type { ProgressionAwardEvent, ProgressionInsights, ProgressionSnapshot } from '@/types/progression'
-import type { AchievementSnapshot, AchievementUnlock } from '@/types/achievement'
-import type { DbMaintenanceResult, GrowthResetArmResult, GrowthResetResult } from '@/types/growth-maintenance'
-import type { HistoryClearResult, HistoryCommandResult, HistoryExportRequest, HistorySessionDetail, HistorySessionPage, HistorySessionQuery, HistorySummary, HistoryUsageBlock } from '@/types/history'
-import type { PetWindowMode, PetWindowModeState } from '@/types/pet-window'
-import type { PetBehaviorManifest, PluginSkinPetSource } from '@/types/pet'
-import type { PetImportCommitResult, PetImportDecision, PetImportPrepareResult } from '@/types/pet-import'
-import type { AgentSession, AgentSource, AgentStatusEvent, QuotaFamilyKey } from '@/types/agent'
-import type { AgentAdapterId } from '@/types/agent-adapter'
-import type { LocalServerHealthSnapshot, LocalServerId } from '@/types/reliability'
-import type { PresentationIntent, PresentationStatusUpdate } from '@/types/presentation'
-import type { PanelThemeIpcResult, PanelThemeMode, PanelThemeRef, PanelThemeState, PanelThemeUserImageOptions, PetThemeState } from '@/types/panel-theme'
-import type { PanelThemeValidateIpcResult, UserPanelThemeDefinition, UserPanelThemeIpcResult } from '@/types/panel-theme-user'
+import type { OnboardingAction, OnboardingState } from './onboarding.ts'
+import type { DesktopPreferences, DesktopPreferencesPatch } from './desktop.ts'
+import type { AppUpdateCheckResponse, AppUpdateState } from './app-update.ts'
+import type { SessionJumpRequest, SessionJumpResult } from './session-jump.ts'
+import type { PermissionDecisionValue, PermissionRequestStatus, PermissionRequestView, PermissionAuditEntry } from './permission.ts'
+import type { ProgressionAwardEvent, ProgressionInsights, ProgressionSnapshot } from './progression.ts'
+import type { AchievementSnapshot, AchievementUnlock } from './achievement.ts'
+import type { DbMaintenanceResult, GrowthResetArmResult, GrowthResetResult } from './growth-maintenance.ts'
+import type { HistoryClearResult, HistoryCommandResult, HistoryExportRequest, HistorySessionDetail, HistorySessionPage, HistorySessionQuery, HistorySummary, HistoryUsageBlock } from './history.ts'
+import type { PetWindowMode, PetWindowModeState } from './pet-window.ts'
+import type { PetBehaviorManifest, PluginSkinPetSource } from './pet.ts'
+import type { PetImportCommitResult, PetImportDecision, PetImportPrepareResult } from './pet-import.ts'
+import type { AgentSession, AgentSource, AgentStatusEvent, QuotaFamilyKey } from './agent.ts'
+import type { AgentAdapterId } from './agent.ts'
+import type { LocalServerHealthSnapshot, LocalServerId } from './reliability.ts'
+import type { PresentationIntent, PresentationStatusUpdate } from './presentation.ts'
+import type { PanelThemeIpcResult, PanelThemeMode, PanelThemeRef, PanelThemeState, PanelThemeUserImageOptions, PetThemeState } from './panel-theme.ts'
+import type { PanelThemeValidateIpcResult, UserPanelThemeDefinition, UserPanelThemeIpcResult } from './panel-theme-user.ts'
 import type {
   PluginBadgeView,
   PluginBrokerDiagnostic,
@@ -34,22 +32,22 @@ import type {
   PluginPanelViewClosedEvent,
   PluginPreferences,
   PluginSettingScalar,
-} from '@/types/plugin'
-import type { PluginCatalogPanelItem } from '@/types/plugin-catalog'
+} from './plugin.ts'
+import type { PluginCatalogPanelItem } from './plugin-catalog.ts'
 import type {
   ProjectMcpApplyRequest,
   ProjectMcpPlan,
   ProjectMcpRegistrySnapshot,
   ProjectMcpRemovalSummary,
   ProjectMcpSetupSummary,
-} from '@/types/project-mcp'
-import type { ProjectPetArchiveResult, ProjectPetCommandResult, ProjectPetView } from '@/types/project-pet'
+} from './project-mcp.ts'
+import type { ProjectPetArchiveResult, ProjectPetCommandResult, ProjectPetView } from './project-pet.ts'
 
 import type {
   AdapterDiagnoseIpcResult,
   AdapterInstallIpcResult,
   AdapterIntegrationStatusIpcResult,
-} from '@/types/ipc'
+} from './ipc.ts'
 
 export interface ElectronAPI {
       reportRendererError: (report: { message: string; stack?: string; kind: 'vue' | 'unhandledrejection' | 'error' }) => void

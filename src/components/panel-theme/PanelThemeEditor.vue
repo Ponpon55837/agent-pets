@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { locale, t, type TranslationKey } from '@/i18n'
-import { te, type ThemeEditorKey } from '@/utils/theme-editor-i18n'
-import Button from '@/components/ui/Button.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import Dialog from '@/components/ui/Dialog.vue'
-import Input from '@/components/ui/Input.vue'
-import SegmentedControl from '@/components/ui/SegmentedControl.vue'
-import Select from '@/components/ui/Select.vue'
-import ToggleRow from '@/components/ui/ToggleRow.vue'
-import PanelThemeColorField, { type ColorFieldIssue } from '@/components/panel-theme/PanelThemeColorField.vue'
-import PanelThemeEditorPreview from '@/components/panel-theme/PanelThemeEditorPreview.vue'
-import PanelThemeEditorBackground from '@/components/panel-theme/PanelThemeEditorBackground.vue'
-import PanelThemeEditorShape from '@/components/panel-theme/PanelThemeEditorShape.vue'
-import { resolvedTheme } from '@/composables/useTheme'
-import { panelThemeMedia, panelThemeState, refreshPanelThemeState } from '@/composables/usePanelTheme'
-import { usePanelThemeActions } from '@/composables/usePanelThemeActions'
-import { refreshUserPanelThemes, userPanelThemes, useUserThemeActions, type PanelThemeEditorRequest } from '@/composables/useMyPanelThemes'
+import { locale, t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { te, type ThemeEditorKey } from '#src/utils/theme-editor-i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import ConfirmDialog from '#src/components/ui/ConfirmDialog.vue'
+import Dialog from '#src/components/ui/Dialog.vue'
+import Input from '#src/components/ui/Input.vue'
+import SegmentedControl from '#src/components/ui/SegmentedControl.vue'
+import Select from '#src/components/ui/Select.vue'
+import ToggleRow from '#src/components/ui/ToggleRow.vue'
+import PanelThemeColorField, { type ColorFieldIssue } from '#src/components/panel-theme/PanelThemeColorField.vue'
+import PanelThemeEditorPreview from '#src/components/panel-theme/PanelThemeEditorPreview.vue'
+import PanelThemeEditorBackground from '#src/components/panel-theme/PanelThemeEditorBackground.vue'
+import PanelThemeEditorShape from '#src/components/panel-theme/PanelThemeEditorShape.vue'
+import { resolvedTheme } from '#src/composables/useTheme.ts'
+import { panelThemeMedia, panelThemeState, refreshPanelThemeState } from '#src/composables/usePanelTheme.ts'
+import { usePanelThemeActions } from '#src/composables/usePanelThemeActions.ts'
+import { refreshUserPanelThemes, userPanelThemes, useUserThemeActions, type PanelThemeEditorRequest } from '#src/composables/useMyPanelThemes.ts'
 import {
   applyFix,
   canSave,
@@ -35,12 +36,13 @@ import {
   resetDraft,
   undoChange,
   type EditorDraft,
-} from '@/utils/panel-theme-editor'
-import { describeIssue } from '@/utils/panel-theme-issue-text'
-import { extractDominantColors, paletteFromSeed, sampleSize, seedFromClusters } from '@/utils/panel-theme-palette'
-import { builtinPanelThemeProperties, parsePanelThemeColor } from '@/utils/panel-theme-host'
-import { PANEL_THEME_MODES, type PanelThemeMode } from '@/types/panel-theme'
-import { isPanelThemeAssetUrl } from '@/utils/panel-theme-css'
+} from '#src/utils/panel-theme-editor.ts'
+import { describeIssue } from '#src/utils/panel-theme-issue-text.ts'
+import { extractDominantColors, paletteFromSeed, sampleSize, seedFromClusters } from '#src/utils/panel-theme-palette.ts'
+import { builtinPanelThemeProperties } from '#shared/panel-theme/panel-themes.ts'
+import { parsePanelThemeColor } from '#shared/panel-theme/color.ts'
+import { PANEL_THEME_MODES, type PanelThemeMode } from '#shared/types/panel-theme.ts'
+import { isPanelThemeAssetUrl } from '#src/utils/panel-theme-css.ts'
 import {
   USER_PANEL_THEME_COLOR_GROUPS,
   USER_PANEL_THEME_COLOR_KEYS,
@@ -51,8 +53,8 @@ import {
   type PanelThemeValidation,
   type UserPanelThemeDefinition,
   type UserPanelThemePetStatusKey,
-} from '@/types/panel-theme-user'
-import type { PluginPanelThemeColorKey } from '@/types/plugin'
+} from '#shared/types/panel-theme-user.ts'
+import type { PluginPanelThemeColorKey } from '#shared/types/plugin.ts'
 
 const props = defineProps<{ request: PanelThemeEditorRequest }>()
 const emit = defineEmits<{ close: [] }>()
@@ -545,5 +547,5 @@ onBeforeUnmount(() => {
   </Dialog>
 </template>
 
-<style scoped src="@/components/panel-theme/PanelThemeEditorSections.css"></style>
-<style scoped src="@/components/panel-theme/PanelThemeEditor.css"></style>
+<style scoped src="#src/components/panel-theme/PanelThemeEditorSections.css"></style>
+<style scoped src="#src/components/panel-theme/PanelThemeEditor.css"></style>

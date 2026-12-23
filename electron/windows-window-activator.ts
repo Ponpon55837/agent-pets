@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
-// 只接受 src/types/host-app.ts 白名單中的小寫 basename，不接受事件給的路徑或 PID。
+// 只接受 shared/types/host-app.ts 白名單中的小寫 basename，不接受事件給的路徑或 PID。
 
 export type WindowsActivationResult = 'activated' | 'not_found' | 'failed'
 

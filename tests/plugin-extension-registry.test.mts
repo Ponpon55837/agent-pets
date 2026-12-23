@@ -3,9 +3,11 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { createAgentAdapterRegistry, isAgentAdapterId } from '../electron/agent-adapter.ts'
-import { AGENT_ADAPTER_REGISTRY } from '../src/types/agent-adapter.ts'
-import { IPC_ERROR_CODES } from '../src/types/ipc.ts'
-import { PLUGIN_CONTRIBUTION_REGISTRY, PLUGIN_ERROR_CODES } from '../src/types/plugin.ts'
+import { AGENT_ADAPTER_REGISTRY } from '#shared/types/agent-adapter.ts'
+import { AGENT_FAMILY_REGISTRY } from '#shared/types/agent.ts'
+import { IPC_ERROR_CODES } from '#shared/types/ipc.ts'
+import { PLUGIN_CONTRIBUTION_REGISTRY } from '#shared/types/plugin.ts'
+import { PLUGIN_ERROR_CODES } from '#shared/types/plugin-errors.ts'
 
 function read(relativePath: string): string {
   return readFileSync(path.resolve(relativePath), 'utf8')
@@ -22,11 +24,12 @@ test('adapter ids and public metadata are driven by the shared registry', async 
   assert.deepEqual((await createAgentAdapterRegistry().listStatuses()).map(status => status.id), expected)
   for (const id of expected) assert.equal(isAgentAdapterId(id), true)
   assert.equal(isAgentAdapterId('unregistered-adapter'), false)
-  assert.match(read('src/types/agent-adapter.ts'), /AgentAdapterId = typeof AGENT_ADAPTER_REGISTRY\[number\]\['id'\]/)
+  // AgentAdapterId 由家族表推導；型別只擋多出的 id，少登記的在這裡擋。
+  assert.deepEqual([...expected].sort(), [...Object.values(AGENT_FAMILY_REGISTRY).map(family => family.adapterId), 'generic-http'].sort())
   assert.match(read('electron/agent-adapter.ts'), /AGENT_ADAPTER_REGISTRY\.map\(definition => createAdapter/)
   assert.match(read('electron/ipc/adapters.ts'), /AdapterDiagnoseIpcResult/)
   assert.match(read('electron/preload.ts'), /AdapterDiagnoseIpcResult/)
-  assert.match(read('src/types/electron-api.ts'), /AdapterDiagnoseIpcResult/)
+  assert.match(read('shared/types/electron-api.ts'), /AdapterDiagnoseIpcResult/)
 })
 
 test('plugin contribution registry matches manifest schema, public types, implementation files and docs', () => {
@@ -100,9 +103,9 @@ test('remaining production double assertions document narrow external API seams'
 test('Electron preload and renderer use one shared API type contract', () => {
   const env = read('src/env.d.ts')
   const preload = read('electron/preload.ts')
-  const shared = read('src/types/electron-api.ts')
+  const shared = read('shared/types/electron-api.ts')
   assert.match(env, /electronAPI\?: ElectronAPI/)
-  assert.match(env, /@\/types\/electron-api/)
+  assert.match(env, /#shared\/types\/electron-api\.ts/)
   assert.match(preload, /const electronAPI: ElectronAPI = \{/)
   assert.match(shared, /export interface ElectronAPI \{/)
   assert.equal((env.match(/electronAPI\?: \{/g) ?? []).length, 0)

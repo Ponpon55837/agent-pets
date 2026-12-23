@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
-import { isAgentState, type AgentStatusEvent, type AgentState } from '../src/types/agent.ts'
+import { isAgentState, type AgentStatusEvent, type AgentState } from '#shared/types/agent.ts'
 import type { AchievementCompletedSessionFact } from './achievements.ts'
 import {
   HISTORY_TERMINAL_STATES,
@@ -23,14 +23,14 @@ import {
   type HistoryTokenUsageRecord,
   type HistoryTokenQuality,
   type HistoryUsageBlock,
-} from '../src/types/history.ts'
-import { latestUsageBlocks, USAGE_BLOCK_MS, type UsageBlockEntry } from '../src/utils/usage-blocks.ts'
-import { dateOffset, localDateKey } from '../src/utils/local-date.ts'
+} from '#shared/types/history.ts'
+import { latestUsageBlocks, USAGE_BLOCK_MS, type UsageBlockEntry } from '#shared/utils/usage-blocks.ts'
+import { dateOffset, localDateKey } from '#shared/utils/local-date.ts'
 import { applyWalPragmas, type SqlitePragmaState } from './sqlite-pragmas.ts'
 import { optimizeAndVacuum } from './sqlite-maintenance.ts'
 import { StatementCache } from './sqlite-statements.ts'
 import { eventPipelineStats } from './event-stats.ts'
-import { DEFAULT_PET_ID, isValidPetId } from '../src/utils/pet-id.ts'
+import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
 import {
   MAX_PERMISSION_WAIT_MS,
   SESSION_LIST_COLUMNS,
@@ -46,10 +46,10 @@ import {
   sanitizeToolName,
   type StoredSessionFinalState,
 } from './history-sessions.ts'
-import { isOpaqueId256, isProjectId } from '../src/types/id-patterns.ts'
+import { isOpaqueId256, isProjectId } from '#shared/types/id-patterns.ts'
 import { MAX_SESSION_ID_LENGTH, MAX_TOKEN_COUNT } from './event-normalizer.ts'
 import { MAX_ACTIVE_GAP_MS } from './progression.ts'
-import { asRecord } from './value-guards.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
 
 type SqliteRow = Record<string, unknown>
 

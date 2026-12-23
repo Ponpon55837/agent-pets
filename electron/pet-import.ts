@@ -7,23 +7,23 @@ import { lstat, mkdir, open, opendir, readdir, rename, rm } from 'node:fs/promis
 import { join, resolve } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { ensureDirectoryWithin } from './ipc/pet-assets-fs.ts'
-import type { SanitizedPetBehaviorManifest } from './pet-behavior-manifest'
-import { PET_ATLAS_WALK_ROW, PET_MOTION_NAMES, petMotionFitsAtlas } from '../src/types/pet-atlas.ts'
+import type { SanitizedPetBehaviorManifest } from './pet-behavior-manifest.ts'
+import { PET_ATLAS_WALK_ROW, PET_MOTION_NAMES, petMotionFitsAtlas } from '#shared/types/pet-atlas.ts'
 import {
   SPRITE_ERROR_MESSAGES,
   detectSpriteAtlas,
   validateSpriteSheet,
   type SpriteAtlasInfo,
   type SpriteValidationError,
-} from './pet-sprite-validation.ts'
+} from '#shared/utils/pet-sprite-validation.ts'
 import { extractZipEntry, inspectZipArchive, type ZipInspectError } from './zip-inspect.ts'
 import type {
   PetImportCommitResult,
   PetImportConflict,
   PetImportPreview,
   PetImportWarning,
-} from '../src/types/pet-import.ts'
-import { isRecord } from './value-guards.ts'
+} from '#shared/types/pet-import.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const PET_IMPORT_STAGING_DIRNAME = '.pet-import-staging'
 export const PET_IMPORT_TOKEN_PATTERN = /^[0-9a-f]{32}$/

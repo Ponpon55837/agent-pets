@@ -3,7 +3,7 @@ import type { PluginBrokerContext } from '../plugin-broker.ts'
 import type { PluginSecretConsentStore } from '../plugin-secret-consent.ts'
 import type { PluginSecretsStore } from '../plugin-secrets.ts'
 import { publishPluginSettingsChanged, type PluginSettingsStore } from '../plugin-settings.ts'
-import type { PluginPanelSettingsSnapshot, PluginSettingScalar } from '../../src/types/plugin.ts'
+import type { PluginPanelSettingsSnapshot, PluginSettingScalar } from '#shared/types/plugin.ts'
 import { handleWithSenderGuard } from './trusted.ts'
 import { IPC_CHANNELS } from './channels.ts'
 

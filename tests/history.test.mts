@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { HistoryStore, safeModelId, trimQueuedEvents } from '../electron/history.ts'
-import type { AgentState, AgentStatusEvent } from '../src/types/agent.ts'
+import type { AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 interface RawDatabase {

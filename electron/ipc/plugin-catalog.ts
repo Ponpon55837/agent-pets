@@ -1,5 +1,5 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { PluginCatalogDocument, PluginCatalogPanelItem, PluginCatalogVersion } from '../../src/types/plugin-catalog.ts'
+import type { PluginCatalogDocument, PluginCatalogPanelItem, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
 import type { PluginRegistry } from '../plugin-registry.ts'
 import { createPluginCatalogGateway } from '../plugin-catalog.ts'

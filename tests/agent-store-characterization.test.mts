@@ -6,11 +6,11 @@ import {
   type AgentStoreHarness,
 } from './support/agent-store-harness.mts'
 import { t } from '../src/i18n.ts'
-import type { AgentSource, AgentState, AgentStatusEvent } from '../src/types/agent.ts'
-import type { DesktopPreferences } from '../src/types/desktop.ts'
-import type { PermissionRequestView } from '../src/types/permission.ts'
+import type { AgentSource, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
+import type { PermissionRequestView } from '#shared/types/permission.ts'
 import { TOAST_ERROR_MS, TOAST_SUCCESS_MS, TOAST_WAITING_MS, WAITING_INPUT_DELAY_MS } from '../src/utils/pet-toast.ts'
-import { SESSION_REMOVE_MS, SESSION_STALE_MS } from '../src/utils/session-lifecycle.ts'
+import { SESSION_REMOVE_MS, SESSION_STALE_MS } from '#shared/utils/session-lifecycle.ts'
 import { PERMISSION_FAILURE_VISIBLE_MS, PERMISSION_OUTCOME_VISIBLE_MS } from '../src/utils/permission-view.ts'
 
 let harness: AgentStoreHarness | null = null

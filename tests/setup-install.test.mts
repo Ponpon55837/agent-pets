@@ -8,7 +8,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { configureSetupEnvironment } from '../electron/setup-environment.ts'
-import { AgentConfigDirError, type AgentConfigEnv } from '../electron/agent-config-dirs.ts'
+import { AgentConfigDirError } from '../electron/agent-config-dirs.ts'
+import type { AgentConfigEnv } from '../electron/setup-environment.ts'
 import {
   agentConfigDirStatus,
   agentPresence,
@@ -34,7 +35,7 @@ import {
   uninstallIntegration,
 } from '../electron/setup.ts'
 import { codexHookCommand, fileHasAgentPetsHooksAsync, isCodexHooksFeatureEnabled } from '../electron/hook-config.ts'
-import { DEPLOY_FILES } from '../src/types/local-wire.ts'
+import { DEPLOY_FILES } from '#shared/types/local-wire.ts'
 import { ConfigRefusedError } from '../electron/safe-config-write.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 

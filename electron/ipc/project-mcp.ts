@@ -13,11 +13,11 @@ import type {
   ProjectMcpRegistrySnapshot,
   ProjectMcpRemovalSummary,
   ProjectMcpSetupSummary,
-} from '../../src/types/project-mcp.ts'
-import type { AppLocale } from '../../src/types/locale.ts'
-import { PROJECT_MCP_CLIENTS } from '../../src/types/project-mcp.ts'
+} from '#shared/types/project-mcp.ts'
+import type { AppLocale } from '#shared/types/locale.ts'
+import { PROJECT_MCP_CLIENTS } from '#shared/types/project-mcp.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { asRecord } from '../value-guards.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
 
 type DirectoryDialogResult = { canceled: boolean; filePaths: string[] }
 type DirectoryDialogOptions = { title: string; message: string; properties: Array<'openDirectory' | 'createDirectory'> }

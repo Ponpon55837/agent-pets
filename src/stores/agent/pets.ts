@@ -1,9 +1,9 @@
 import { computed, ref } from 'vue'
-import { isAgentFamilyKey } from '@/types/agent'
-import type { PetBehaviorManifest, PluginSkinPetSource } from '@/types/pet'
-import { readStored, writeStored } from '@/utils/local-storage'
-import { isPluginSkinPetId } from '@/utils/pet-id'
-import { DEFAULT_PET_ID, STORAGE_KEYS } from '@/utils/storage-keys'
+import { isAgentFamilyKey } from '#shared/types/agent.ts'
+import type { PetBehaviorManifest, PluginSkinPetSource } from '#shared/types/pet.ts'
+import { readStored, writeStored } from '#src/utils/local-storage.ts'
+import { isPluginSkinPetId } from '#shared/utils/pet-id.ts'
+import { DEFAULT_PET_ID, STORAGE_KEYS } from '#src/utils/storage-keys.ts'
 
 export interface PetEntry {
   id: string

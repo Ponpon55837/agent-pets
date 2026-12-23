@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import type { PermissionRisk } from '@/types/permission'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import type { PermissionRisk } from '#shared/types/permission.ts'
 
 // Risk is never conveyed by colour alone: icon silhouette and text label carry it too.
 const props = defineProps<{

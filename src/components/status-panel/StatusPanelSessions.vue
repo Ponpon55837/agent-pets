@@ -1,27 +1,27 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useAgentStore } from '@/stores/agentStore'
-import { locale, t, tPlural } from '@/i18n'
-import { FAMILY_SOURCES, familyOfSource, isAgentFamilyKey, QUOTA_FAMILY_KEYS, SOURCE_FAMILIES, SOURCE_LABELS } from '@/types/agent'
-import type { PluginEventSourceState, PluginEventSourceStatusView } from '@/types/plugin'
-import { useQuotaFormat } from '@/composables/useQuotaFormat'
-import SessionRow from '@/components/status-panel/SessionRow.vue'
-import Button from '@/components/ui/Button.vue'
-import Card from '@/components/ui/Card.vue'
-import EmptyState from '@/components/ui/EmptyState.vue'
-import Icon from '@/components/ui/Icon.vue'
-import ProgressTrack from '@/components/ui/ProgressTrack.vue'
-import SegmentedControl from '@/components/ui/SegmentedControl.vue'
-import Select from '@/components/ui/Select.vue'
-import { AGENT_STATE_PRESENTATION } from '@/utils/agent-state-presentation'
-import { formatTimeFull } from '@/utils/intl-format'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import { locale, t, tPlural } from '#src/i18n.ts'
+import { FAMILY_SOURCES, familyOfSource, isAgentFamilyKey, QUOTA_FAMILY_KEYS, SOURCE_FAMILIES, SOURCE_LABELS } from '#shared/types/agent.ts'
+import type { PluginEventSourceState, PluginEventSourceStatusView } from '#shared/types/plugin.ts'
+import { useQuotaFormat } from '#src/composables/useQuotaFormat.ts'
+import SessionRow from '#src/components/status-panel/SessionRow.vue'
+import Button from '#src/components/ui/Button.vue'
+import Card from '#src/components/ui/Card.vue'
+import EmptyState from '#src/components/ui/EmptyState.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import ProgressTrack from '#src/components/ui/ProgressTrack.vue'
+import SegmentedControl from '#src/components/ui/SegmentedControl.vue'
+import Select from '#src/components/ui/Select.vue'
+import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
+import { formatTimeFull } from '#src/utils/intl-format.ts'
 import {
   countByBucket,
   groupSessions,
   projectLabels,
   type SessionFilter,
   type SessionSort,
-} from '@/utils/session-view'
+} from '#src/utils/session-view.ts'
 
 const props = defineProps<{ nowTick: number; pluginEventSourceStatuses: PluginEventSourceStatusView[] }>()
 const emit = defineEmits<{ managePlugins: [] }>()

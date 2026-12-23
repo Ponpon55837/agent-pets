@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import type { AgentCapabilities } from '../src/types/capabilities'
+import type { AgentCapabilities } from '#shared/types/capabilities.ts'
 import type {
   PermissionDecisionSource,
   PermissionDecisionValue,
   PermissionRequestStatus,
   PermissionRequestView,
   PermissionRisk,
-} from '../src/types/permission'
-import { PERMISSION_DEFAULT_TTL_SECONDS } from '../src/types/permission.ts'
-import { isOpaqueId128 as isIdentifier } from '../src/types/id-patterns.ts'
-import { MAX_AUDIT_RECORDS } from './permission-audit.ts'
+} from '#shared/types/permission.ts'
+import { PERMISSION_DEFAULT_TTL_SECONDS } from '#shared/types/permission.ts'
+import { isOpaqueId128 as isIdentifier } from '#shared/types/id-patterns.ts'
+import { MAX_AUDIT_RECORDS, type PermissionAuditRecord } from './permission-audit.ts'
 import { redactSensitiveText } from './permission-redact.ts'
-import { isRecord } from './value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 const DEFAULT_TTL_MS = PERMISSION_DEFAULT_TTL_SECONDS * 1000
 const MIN_TTL_MS = 15_000
@@ -87,23 +87,6 @@ export type ExternalResolutionReason =
   | 'system_lock'
   | 'system_suspend'
   | 'broker_shutdown'
-
-export interface PermissionAuditRecord {
-  requestId: string
-  adapterId: string
-  agentId: string
-  sessionId: string
-  generation: number
-  receivedAt: number
-  resolvedAt: number
-  status: PermissionRequestStatus
-  decision?: PermissionDecisionValue
-  decidedBy?: PermissionDecisionSource
-  terminalReason: string
-  /** Never the description or arguments. */
-  action?: string
-  risk?: PermissionRisk
-}
 
 interface RegisteredAdapter {
   id: string

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { buildTimelineRows } from '../src/utils/history-timeline.ts'
-import type { HistorySessionTimelineEntry } from '../src/types/history.ts'
+import type { HistorySessionTimelineEntry } from '#shared/types/history.ts'
 
 const entries: HistorySessionTimelineEntry[] = [
   { occurredAt: 1000, state: 'thinking' },

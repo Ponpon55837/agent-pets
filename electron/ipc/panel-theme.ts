@@ -1,13 +1,13 @@
 import type { BrowserWindow, IpcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import type { PanelThemeMode, PanelThemeRef, PanelThemeState, PanelThemeStoredUserImage, PetThemeState } from '../../src/types/panel-theme.ts'
-import { isPanelThemeMode } from '../../src/types/panel-theme.ts'
-import type { PanelThemeSourcePlugin } from '../plugin-panel-themes.ts'
+import type { PanelThemeMode, PanelThemeRef, PanelThemeState, PanelThemeStoredUserImage, PetThemeState } from '#shared/types/panel-theme.ts'
+import { isPanelThemeMode } from '#shared/types/panel-theme.ts'
+import type { PanelThemeSourcePlugin } from '#shared/panel-theme/panel-themes.ts'
 import type { PanelThemeStore } from '../panel-theme-store.ts'
 import { isPanelThemeRef, isPanelThemeUserImageOptions } from '../panel-theme-store.ts'
 import type { UserImagePrepared, UserImageReadError } from '../panel-theme-images.ts'
 import { handleWithSenderGuard, onWithSenderGuard } from './trusted.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { asRecord } from '../value-guards.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
 
 type DialogOptions = {
   title: string

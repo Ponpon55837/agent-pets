@@ -17,9 +17,9 @@ import {
   PLUGIN_COMMAND_ID_PATTERN,
   PLUGIN_ID_PATTERN,
   PLUGIN_ID_SOURCE,
-} from '../src/types/id-patterns.ts'
+} from '#shared/types/id-patterns.ts'
 import { pluginHostAssets } from '../electron/plugin-host-assets.ts'
-import { isRecord } from '../electron/value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap(name => {

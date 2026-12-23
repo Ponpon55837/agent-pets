@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { locale } from '@/i18n'
-import { resolvePluginIconUrl } from '@/utils/plugin-icon'
+import { locale } from '#src/i18n.ts'
+import { resolvePluginIconUrl } from '#src/utils/plugin-icon.ts'
 import {
   pluginTabBadgeText,
   pluginTabSections,
@@ -8,13 +8,13 @@ import {
   type PluginTabSections,
   unreadCountByPlugin,
   visiblePluginTabPlugins,
-} from '@/utils/plugin-tabs'
+} from '#src/utils/plugin-tabs.ts'
 import type {
   PluginBadgeView,
   PluginNotificationRecord,
   PluginPanelPlugin,
   PluginPanelSnapshot,
-} from '@/types/plugin'
+} from '#shared/types/plugin.ts'
 
 export interface PluginDashboardTab {
   value: string

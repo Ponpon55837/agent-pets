@@ -1,5 +1,5 @@
 import type { PluginProtocolAssets } from './plugin-protocol.ts'
-import { PLUGIN_COMMAND_ID_PATTERN, PLUGIN_ID_PATTERN } from '../src/types/id-patterns.ts'
+import { PLUGIN_COMMAND_ID_PATTERN, PLUGIN_ID_PATTERN } from '#shared/types/id-patterns.ts'
 
 // 每個 Worker 由 data: URL 建立，origin 是各自獨立的 opaque origin；origin 鍵控的儲存（locks、OPFS、storage、cookieStore）因此全部拒絕或各自獨立。
 const workerBootstrap = String.raw`

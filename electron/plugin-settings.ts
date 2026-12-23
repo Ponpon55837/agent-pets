@@ -1,7 +1,7 @@
 import * as path from 'node:path'
-import type { PluginManifest, PluginSettingDefinition, PluginSettingScalar } from '../src/types/plugin.ts'
+import type { PluginManifest, PluginSettingDefinition, PluginSettingScalar } from '#shared/types/plugin.ts'
 import { ensurePluginDataDirectory, readPluginDataJson, writePluginDataJson } from './plugin-data-file.ts'
-import { isRecord } from './value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const PLUGIN_SETTINGS_FILENAME = 'settings.json'
 export const PLUGIN_SETTINGS_MAX_BYTES = 64 * 1024

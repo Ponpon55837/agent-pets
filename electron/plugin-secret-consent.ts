@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { writeJsonAtomic } from './desktop-preferences.ts'
-import { isRecord } from './value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const PLUGIN_SECRET_CONSENT_FILENAME = 'plugin-secret-consent.json'
 

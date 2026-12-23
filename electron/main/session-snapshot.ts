@@ -1,7 +1,7 @@
-import type { AgentSource, AgentState, AgentStatusEvent } from '../../src/types/agent.ts'
-import type { AgentAdapterId } from '../../src/types/agent-adapter.ts'
-import type { AgentHost } from '../../src/types/host-app.ts'
-import { SESSION_REMOVE_MS } from '../../src/utils/session-lifecycle.ts'
+import type { AgentSource, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
+import type { AgentAdapterId } from '#shared/types/agent.ts'
+import type { AgentHost } from '#shared/types/host-app.ts'
+import { SESSION_REMOVE_MS } from '#shared/utils/session-lifecycle.ts'
 
 export interface SessionSnapshotEntry {
   /** 主程序替這個 session 補送事件時要帶上，歷史才會記在同一筆。 */

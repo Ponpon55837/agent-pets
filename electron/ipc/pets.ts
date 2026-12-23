@@ -1,7 +1,7 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest'
-import { petAtlasGridFromSize, type PetAtlasGrid } from '../../src/types/pet-atlas.ts'
-import { readImageSize } from '../pet-sprite-validation.ts'
+import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest.ts'
+import { petAtlasGridFromSize, type PetAtlasGrid } from '#shared/types/pet-atlas.ts'
+import { readImageSize } from '#shared/utils/pet-sprite-validation.ts'
 import { handleWithSenderGuard } from './trusted.ts'
 import { IPC_CHANNELS } from './channels.ts'
 

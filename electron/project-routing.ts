@@ -5,10 +5,10 @@ import { basename, dirname, isAbsolute, normalize, parse, resolve, sep } from 'n
 import type {
   ProjectPetBindingStatus,
   ProjectPetView,
-} from '../src/types/project-pet.ts'
-import { DEFAULT_PET_ID, isValidPetId } from '../src/utils/pet-id.ts'
+} from '#shared/types/project-pet.ts'
+import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
 import { StatementCache } from './sqlite-statements.ts'
-import { isProjectId } from '../src/types/id-patterns.ts'
+import { isProjectId } from '#shared/types/id-patterns.ts'
 
 type SqliteRow = Record<string, unknown>
 

@@ -1,5 +1,5 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { HistoryStore } from '../history'
+import type { HistoryStore } from '../history.ts'
 import { IPC_CHANNELS } from './channels.ts'
 
 export interface QuotaIpcDependencies {

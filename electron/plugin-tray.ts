@@ -1,6 +1,6 @@
 import type { MenuItemConstructorOptions } from 'electron'
-import type { AppLocale } from '../src/types/locale.ts'
-import type { PluginLocalizedText } from '../src/types/plugin.ts'
+import type { AppLocale } from '#shared/types/locale.ts'
+import type { PluginLocalizedText } from '#shared/types/plugin.ts'
 
 export interface PluginTrayCommandItem {
   pluginId: string

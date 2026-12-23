@@ -15,8 +15,8 @@ import {
   selectLatestCompatiblePluginVersion,
 } from '../electron/plugin-catalog.ts'
 import { PluginNetworkClient } from '../electron/plugin-net.ts'
-import type { PluginCatalogPlugin, PluginCatalogVersion } from '../src/types/plugin-catalog.ts'
-import { DEFAULT_PLUGIN_CATALOG_URL, shouldShowCatalogPermissionCheck } from '../src/types/plugin-catalog.ts'
+import type { PluginCatalogPlugin, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
+import { DEFAULT_PLUGIN_CATALOG_URL, shouldShowCatalogPermissionCheck } from '#shared/types/plugin-catalog.ts'
 
 test('default catalog URL is the public index and unknown permission changes require post-download confirmation', () => {
   assert.equal(DEFAULT_PLUGIN_CATALOG_URL,

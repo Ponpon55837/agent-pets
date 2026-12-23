@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { PresentationController } from './presentation-controller.ts'
 import { hasJsonContentType, readBoundedJson, sendJson, tokenMatches } from './loopback-http.ts'
-import { LOCAL_WIRE_HEADERS, LOCAL_WIRE_PATHS } from '../src/types/local-wire.ts'
+import { LOCAL_WIRE_HEADERS, LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
 
 export const PRESENTATION_TOKEN_HEADER = LOCAL_WIRE_HEADERS.presentationToken
 export const PRESENTATION_CLIENT_HEADER = LOCAL_WIRE_HEADERS.presentationClient

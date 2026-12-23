@@ -1,7 +1,7 @@
 import { computed, ref, type ComputedRef } from 'vue'
-import { locale, t } from '@/i18n'
-import type { PluginCatalogPanelItem } from '@/types/plugin-catalog'
-import type { PluginBusyScopes, PluginPanelFeedback } from '@/composables/plugin/panel-deps'
+import { locale, t } from '#src/i18n.ts'
+import type { PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
+import type { PluginBusyScopes, PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginCatalogDeps {
   onlineCatalogEnabled: ComputedRef<boolean>

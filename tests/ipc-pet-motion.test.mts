@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DesktopPreferences } from '../src/types/desktop.ts'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { PetMotionIpcDependencies } from '../electron/ipc/pet-motion.ts'
 import { registerPetMotionIpc } from '../electron/ipc/pet-motion.ts'
 import { fakeBrowserWindow, fakeIpcMainEvent } from './support/fake-electron.mts'

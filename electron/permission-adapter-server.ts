@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import * as path from 'node:path'
-import type { PermissionDecisionValue, PermissionRisk } from '../src/types/permission'
-import { FAMILY_SOURCES, familySourceSet, type SourceOfFamily } from '../src/types/agent.ts'
-import { isOpaqueId128 as isIdentifier } from '../src/types/id-patterns.ts'
-import { LOCAL_WIRE_HEADERS, LOCAL_WIRE_PATHS } from '../src/types/local-wire.ts'
+import type { PermissionDecisionValue, PermissionRisk } from '#shared/types/permission.ts'
+import { FAMILY_SOURCES, familySourceSet, type SourceOfFamily } from '#shared/types/agent.ts'
+import { isOpaqueId128 as isIdentifier } from '#shared/types/id-patterns.ts'
+import { LOCAL_WIRE_HEADERS, LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
 import { hasJsonContentType, JSON_RESPONSE_HEADERS, readBoundedJson, sendJson, tokenMatches } from './loopback-http.ts'
-import { isRecord } from './value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 import {
   PermissionBroker,
   type AdapterPermissionDecision,

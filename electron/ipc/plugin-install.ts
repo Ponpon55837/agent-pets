@@ -1,5 +1,5 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { PluginPanelResult, PluginPanelSnapshot } from '../../src/types/plugin.ts'
+import type { PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugin.ts'
 import type { PluginBroker } from '../plugin-broker.ts'
 import type { PluginDeveloperModeWatcher } from '../plugin-developer-mode.ts'
 import type { PluginFeedController } from '../plugin-feed.ts'

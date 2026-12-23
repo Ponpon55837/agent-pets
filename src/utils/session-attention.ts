@@ -1,5 +1,5 @@
-import type { AgentFamilyKey, AgentSession, AgentSource } from '@/types/agent'
-import { AGENT_STATE_POLICY, AGENT_STATES, SOURCE_FAMILIES, STATE_PRIORITY } from '../types/agent.ts'
+import type { AgentFamilyKey, AgentSession, AgentSource } from '#shared/types/agent.ts'
+import { AGENT_STATE_POLICY, AGENT_STATES, SOURCE_FAMILIES, STATE_PRIORITY } from '#shared/types/agent.ts'
 
 const ATTENTION_STATES: ReadonlySet<AgentSession['state']> = new Set(
   AGENT_STATES.filter(state => AGENT_STATE_POLICY[state].petFocus === 'attention'),

@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useAgentStore } from '@/stores/agentStore'
+import { useAgentStore } from '#src/stores/agentStore.ts'
 import {
   canRunAutonomousBehavior,
   ShimejiScheduler,
@@ -7,8 +7,8 @@ import {
   SHIMEJI_IDLE_DELAY_MIN_MS,
   type PetAutonomousBehavior,
   type ShimejiContext,
-} from '@/types/pet'
-import { useReducedMotion } from '@/composables/useReducedMotion'
+} from '#shared/types/pet.ts'
+import { useReducedMotion } from '#src/composables/useReducedMotion.ts'
 
 interface ShimejiBattery {
   charging: boolean

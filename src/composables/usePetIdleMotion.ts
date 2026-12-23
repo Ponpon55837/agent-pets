@@ -1,5 +1,5 @@
 import { computed, onUnmounted, ref } from 'vue'
-import type { AgentState } from '@/types/agent'
+import type { AgentState } from '#shared/types/agent.ts'
 
 export function usePetFidget(isPaused: () => boolean, state: () => AgentState) {
   const isFidgeting = ref(false)

@@ -5,7 +5,7 @@ import * as path from 'node:path'
 import test from 'node:test'
 import { PluginBroker } from '../electron/plugin-broker.ts'
 import { PluginFeedController } from '../electron/plugin-feed.ts'
-import type { PluginManifest } from '../src/types/plugin.ts'
+import type { PluginManifest } from '#shared/types/plugin.ts'
 import {
   effectivePluginGrantedHosts,
   normalizePluginHostRequest,

@@ -1,9 +1,9 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest'
-import { t as translate } from '../../src/i18n.ts'
+import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest.ts'
+import { t as translate } from '../i18n.ts'
 import { PET_IMPORT_TOKEN_PATTERN, parsePetZip, type PetImportStaging } from '../pet-import.ts'
-import { PET_ATLAS_WALK_ROW } from '../../src/types/pet-atlas.ts'
-import { detectSpriteAtlas, validateSpriteSheet } from '../pet-sprite-validation.ts'
+import { PET_ATLAS_WALK_ROW } from '#shared/types/pet-atlas.ts'
+import { detectSpriteAtlas, validateSpriteSheet } from '#shared/utils/pet-sprite-validation.ts'
 import { IPC_CHANNELS } from './channels.ts'
 
 type OpenDialogResult = { canceled: boolean; filePaths: string[] }

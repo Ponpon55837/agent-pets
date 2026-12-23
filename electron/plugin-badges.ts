@@ -1,8 +1,9 @@
-import type { PluginBadgeTone, PluginBadgeView, PluginErrorCode } from '../src/types/plugin.ts'
+import type { PluginBadgeTone, PluginBadgeView } from '#shared/types/plugin.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { normalizePresentationMessage } from './presentation-controller.ts'
-import { PLUGIN_BADGE_MAX_CODE_POINTS } from '../src/utils/plugin-badges.ts'
-import { isPluginId } from '../src/types/id-patterns.ts'
-import { asRecord } from './value-guards.ts'
+import { PLUGIN_BADGE_MAX_CODE_POINTS } from '#shared/utils/plugin-badges.ts'
+import { isPluginId } from '#shared/types/id-patterns.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
 
 export const PLUGIN_BADGE_RATE_LIMIT_MS = 1_000
 export const PLUGIN_BADGE_MAX_PER_PET = 2

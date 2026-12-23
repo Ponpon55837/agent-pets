@@ -8,9 +8,9 @@ export {
   SHIMEJI_SLEEP_AFTER_MS,
   SHIMEJI_WALK_STEP_DELAY_MS,
   SHIMEJI_WALK_STEP_PX,
-} from '../src/types/pet.ts'
+} from '#shared/types/pet.ts'
 export type {
   PetAutonomousBehavior as ShimejiBehavior,
   ShimejiContext,
   ShimejiTick,
-} from '../src/types/pet.ts'
+} from '#shared/types/pet.ts'

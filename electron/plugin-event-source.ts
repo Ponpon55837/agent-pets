@@ -2,13 +2,13 @@ import type {
   PluginEventSourceState,
   PluginEventSourceStatusView,
   PluginLocalizedText,
-} from '../src/types/plugin.ts'
+} from '#shared/types/plugin.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
-import { SUPPORTED_LOCALES } from '../src/types/locale.ts'
-import { isPluginId } from '../src/types/id-patterns.ts'
-import { isRecord } from './value-guards.ts'
-import { AGENT_FAMILY_KEYS, ALL_SOURCES } from '../src/types/agent.ts'
-import { AGENT_ADAPTER_REGISTRY } from '../src/types/agent-adapter.ts'
+import { SUPPORTED_LOCALES } from '#shared/types/locale.ts'
+import { isPluginId } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
+import { AGENT_FAMILY_KEYS, ALL_SOURCES } from '#shared/types/agent.ts'
+import { AGENT_ADAPTER_REGISTRY } from '#shared/types/agent-adapter.ts'
 
 export const PLUGIN_EVENT_SOURCE_WINDOW_MS = 60_000
 export const PLUGIN_EVENT_SOURCE_RATE_PER_PLUGIN = 30

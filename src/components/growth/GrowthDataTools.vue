@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import type { DbMaintenanceResult, DbMaintenanceSuccess, GrowthResetResult } from '@/types/growth-maintenance'
-import { formatBytes } from '@/utils/bytes-format'
-import Button from '@/components/ui/Button.vue'
-import Card from '@/components/ui/Card.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import type { DbMaintenanceResult, DbMaintenanceSuccess, GrowthResetResult } from '#shared/types/growth-maintenance.ts'
+import { formatBytes } from '#src/utils/bytes-format.ts'
+import Button from '#src/components/ui/Button.vue'
+import Card from '#src/components/ui/Card.vue'
+import ConfirmDialog from '#src/components/ui/ConfirmDialog.vue'
 
 const confirmReset = ref(false)
 const resetting = ref(false)

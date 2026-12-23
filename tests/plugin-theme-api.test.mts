@@ -9,16 +9,16 @@ import { PluginFeedController } from '../electron/plugin-feed.ts'
 import { parsePluginManifest } from '../electron/plugin-manifest.ts'
 import { createPluginPanelPublicApi } from '../electron/plugin-panel-view-bridge.ts'
 import { pluginHostAssets } from '../electron/plugin-host-assets.ts'
-import { builtinPanelThemeProperties, resolvePanelThemes } from '../electron/plugin-panel-themes.ts'
+import { builtinPanelThemeProperties, resolvePanelThemes } from '#shared/panel-theme/panel-themes.ts'
 import { buildPluginThemeSnapshot } from '../electron/plugin-theme-tokens.ts'
 import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
-import type { PluginManifest } from '../src/types/plugin.ts'
+import type { PluginManifest } from '#shared/types/plugin.ts'
 import {
   isPluginThemeSnapshot,
   PLUGIN_THEME_API_VERSION,
   PLUGIN_THEME_TOKENS,
   type PluginThemeSnapshot,
-} from '../src/types/plugin-theme.ts'
+} from '#shared/types/plugin-theme.ts'
 import { DARK_COLORS, LIGHT_COLORS, manifest, theme, woff2 } from './support/panel-theme-fixtures.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 
@@ -263,7 +263,7 @@ test('the theme reader fixture is a valid permission-free panel plugin that styl
 })
 
 test('tokens.css legacy colours follow --ap-* in plugin pages: each alias names the matching palette colour', () => {
-  const tokens = fs.readFileSync('src/styles/tokens.css', 'utf8')
+  const tokens = fs.readFileSync('shared/styles/tokens.css', 'utf8')
   const aliases = [...tokens.matchAll(/^ {2}(--organic-[a-z0-9-]+): var\((--ap-[a-z0-9-]+), var\(--builtin-organic-[a-z0-9-]+\)\);$/gm)]
   assert.equal(aliases.length, 19)
   for (const mode of ['light', 'dark'] as const) {

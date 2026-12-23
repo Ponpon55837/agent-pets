@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useDialogA11y } from '@/composables/useDialogA11y'
+import { useDialogA11y } from '#src/composables/useDialogA11y.ts'
 import type {
   ProjectMcpClientId,
   ProjectMcpInstallStatus,
@@ -11,13 +11,14 @@ import type {
   ProjectMcpRemovalStatus,
   ProjectMcpResultCode,
   ProjectMcpSetupSummary,
-} from '@/types/project-mcp'
-import { t, translateBackendError, type TranslationKey } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Card from '@/components/ui/Card.vue'
-import Checkbox from '@/components/ui/Checkbox.vue'
-import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import Icon from '@/components/ui/Icon.vue'
+} from '#shared/types/project-mcp.ts'
+import { t, translateBackendError } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Card from '#src/components/ui/Card.vue'
+import Checkbox from '#src/components/ui/Checkbox.vue'
+import ConfirmDialog from '#src/components/ui/ConfirmDialog.vue'
+import Icon from '#src/components/ui/Icon.vue'
 
 const emit = defineEmits<{
   (event: 'close'): void
@@ -530,4 +531,4 @@ onMounted(() => {
   </div>
 </template>
 
-<style scoped src="@/components/ProjectMcpPanel.css"></style>
+<style scoped src="#src/components/ProjectMcpPanel.css"></style>

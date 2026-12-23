@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PANEL_THEME_COLOR_TOKENS, parsePanelThemes } from '../electron/plugin-panel-themes.ts'
+import { PANEL_THEME_COLOR_TOKENS, parsePanelThemes } from '#shared/panel-theme/panel-themes.ts'
 import {
   parseUserPanelThemeDefinition,
   parseUserPanelThemeExport,
@@ -8,10 +8,10 @@ import {
   parseUserPanelThemeRecord,
   userPanelThemeContribution,
   userPanelThemeExport,
-} from '../electron/panel-theme-user.ts'
-import { PANEL_THEME_DIAGNOSTIC_MAX_ISSUES, validateUserPanelTheme } from '../electron/panel-theme-diagnostics.ts'
-import { PANEL_THEME_COLOR_KEY_PROPERTIES } from '../src/types/panel-theme.ts'
-import { USER_PANEL_THEME_COLOR_KEYS, USER_PANEL_THEME_FONT_STACK_IDS } from '../src/types/panel-theme-user.ts'
+} from '#shared/panel-theme/user-theme.ts'
+import { PANEL_THEME_DIAGNOSTIC_MAX_ISSUES, validateUserPanelTheme } from '#shared/panel-theme/diagnostics.ts'
+import { PANEL_THEME_COLOR_KEY_PROPERTIES } from '#shared/types/panel-theme.ts'
+import { USER_PANEL_THEME_COLOR_KEYS, USER_PANEL_THEME_FONT_STACK_IDS } from '#shared/types/panel-theme-user.ts'
 import { builtinDefinition } from './support/panel-theme-fixtures.mts'
 
 type JsonObject = Record<string, unknown>

@@ -1,12 +1,12 @@
 // 只決定「寵物現在要不要演一下」；不能執行命令、讀檔、決定權限或改 XP。
 import { computed, onScopeDispose, ref } from 'vue'
-import { STATE_PRIORITY, type AgentState } from '@/types/agent'
+import { STATE_PRIORITY, type AgentState } from '#shared/types/agent.ts'
 import {
   PRESENTATION_REACTIONS,
   type PresentationIntent,
   type PresentationReaction,
-} from '@/types/presentation'
-import { isValidPetId } from '@/utils/pet-id'
+} from '#shared/types/presentation.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
 
 const PRESENTATION_MAX_QUEUE = 8
 const PRESENTATION_HIGH_PRIORITY = STATE_PRIORITY['waiting-input']

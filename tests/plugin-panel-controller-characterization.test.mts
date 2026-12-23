@@ -13,9 +13,10 @@ import {
   unmountLeftover,
   type PluginPanelHarness,
 } from './support/plugin-panel-harness.mts'
-import { t, tPlural, type TranslationKey } from '../src/i18n.ts'
-import type { PluginCatalogPanelItem } from '../src/types/plugin-catalog.ts'
-import type { PluginErrorCode } from '../src/types/plugin.ts'
+import { t, tPlural } from '../src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import type { PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 
 afterEach(() => unmountLeftover())
 

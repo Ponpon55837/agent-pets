@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { locale, t } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Chip from '@/components/ui/Chip.vue'
-import Icon from '@/components/ui/Icon.vue'
-import Spinner from '@/components/ui/Spinner.vue'
-import ActionMenu, { type ActionMenuItem } from '@/components/ui/ActionMenu.vue'
-import ToggleRow from '@/components/ui/ToggleRow.vue'
-import { pluginCapabilities } from '@/utils/plugin-capabilities'
-import { usePluginController } from '@/composables/plugin/context'
-import type { PluginPanelPlugin } from '@/types/plugin'
-import { panelThemeState } from '@/composables/usePanelTheme'
+import { locale, t } from '#src/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Chip from '#src/components/ui/Chip.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import Spinner from '#src/components/ui/Spinner.vue'
+import ActionMenu, { type ActionMenuItem } from '#src/components/ui/ActionMenu.vue'
+import ToggleRow from '#src/components/ui/ToggleRow.vue'
+import { pluginCapabilities } from '#src/utils/plugin-capabilities.ts'
+import { usePluginController } from '#src/composables/plugin/context.ts'
+import type { PluginPanelPlugin } from '#shared/types/plugin.ts'
+import { panelThemeState } from '#src/composables/usePanelTheme.ts'
 
 const props = defineProps<{ plugin: PluginPanelPlugin }>()
 

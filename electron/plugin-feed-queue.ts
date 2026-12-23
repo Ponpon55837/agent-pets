@@ -1,4 +1,4 @@
-import type { PluginFeedItem } from '../src/types/plugin.ts'
+import type { PluginFeedItem } from '#shared/types/plugin.ts'
 
 type FeedPriority = PluginFeedItem['priority']
 

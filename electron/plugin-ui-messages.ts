@@ -1,5 +1,5 @@
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
-import { isPluginId } from '../src/types/id-patterns.ts'
+import { isPluginId } from '#shared/types/id-patterns.ts'
 
 export const PLUGIN_UI_MESSAGE_MAX_BYTES = 256 * 1024
 export const PLUGIN_UI_MESSAGE_LIMIT_PER_SECOND = 20

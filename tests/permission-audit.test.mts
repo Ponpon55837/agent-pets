@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { appendPermissionAudit, clearPermissionAudit, readPermissionAudit } from '../electron/permission-audit.ts'
-import type { PermissionAuditRecord } from '../electron/permission-broker.ts'
+import type { PermissionAuditRecord } from '../electron/permission-audit.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 test('persistent permission audit remains bounded and excludes sensitive fields', () => {

@@ -1,7 +1,7 @@
 // 對比、亮度與明暗方向的問題在明度上是單調的，所以每個方向先二分搜尋邊界；
 // 結果與由近而遠逐格搜尋相同，且是確定性的。
 
-import { formatPanelThemeColor, oklchToRgb, rgbToOklch, type PanelThemeRgba } from './panel-theme-color.ts'
+import { formatPanelThemeColor, oklchToRgb, rgbToOklch, type PanelThemeRgba } from './color.ts'
 import {
   PANEL_THEME_STATE_HUES,
   minimumPanelThemeOverlay,
@@ -12,10 +12,10 @@ import {
   resolvePanelThemes,
   type PanelThemeIssue,
   type PanelThemeModeCheckInput,
-} from './plugin-panel-themes.ts'
-import { parseUserPanelThemeDefinition, userPanelThemeContribution, type UserThemeParseResult } from './panel-theme-user.ts'
-import { PANEL_THEME_MODES, type PanelThemeMode } from '../src/types/panel-theme.ts'
-import type { PanelThemeDiagnostic, PanelThemeValidation } from '../src/types/panel-theme-user.ts'
+} from './panel-themes.ts'
+import { parseUserPanelThemeDefinition, userPanelThemeContribution, type UserThemeParseResult } from './user-theme.ts'
+import { PANEL_THEME_MODES, type PanelThemeMode } from '../types/panel-theme.ts'
+import type { PanelThemeDiagnostic, PanelThemeValidation } from '../types/panel-theme-user.ts'
 
 export const PANEL_THEME_DIAGNOSTIC_MAX_ISSUES = 64
 // 每個模式各自的候選數上限，讓最壞情況的時間有界。

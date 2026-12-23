@@ -1,6 +1,5 @@
-import type { PermissionNotice } from './capabilities'
-import type { AgentAdapterId } from './agent-adapter'
-import type { AgentHost } from './host-app'
+import type { PermissionNotice } from './capabilities.ts'
+import type { AgentHost } from './host-app.ts'
 import { deepFreeze } from './freeze.ts'
 
 export type AgentSource =
@@ -136,7 +135,7 @@ export type AgentFamilyKey = 'codex' | 'claude' | 'opencode'
 
 export interface AgentFamilyDefinition {
   readonly label: string
-  readonly adapterId: AgentAdapterId
+  readonly adapterId: string
   readonly quotaProvider: boolean
   /** 歷史資料庫的 session 摘要用它組 key，值不能改。 */
   readonly localUsageSource: AgentSource | null
@@ -148,6 +147,8 @@ export const AGENT_FAMILY_REGISTRY = deepFreeze({
   claude: { label: 'Claude', adapterId: 'claude-code', quotaProvider: true, localUsageSource: 'claude' },
   opencode: { label: 'OpenCode', adapterId: 'opencode', quotaProvider: false, localUsageSource: null },
 } as const satisfies Record<AgentFamilyKey, AgentFamilyDefinition>)
+
+export type AgentAdapterId = typeof AGENT_FAMILY_REGISTRY[AgentFamilyKey]['adapterId'] | 'generic-http'
 
 export interface AgentSourceDefinition {
   /** 產品名，刻意不翻譯。 */

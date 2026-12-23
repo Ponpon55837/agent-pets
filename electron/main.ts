@@ -1,5 +1,5 @@
 // 必須是第一個 import：ES 模組依 import 順序執行，啟動標記要在其他大型模組載入前寫好。
-import { hookStartupMarker } from './main/early-hook-startup-marker'
+import { hookStartupMarker } from './main/early-hook-startup-marker.ts'
 
 import { app, BrowserWindow, screen, ipcMain, session, protocol, powerMonitor, Notification, shell, Menu } from 'electron'
 
@@ -9,11 +9,11 @@ import { join } from 'path'
 
 import * as fs from 'fs'
 import * as path from 'path'
-import { createEventServer } from './event-server'
-import { createAgentAdapterRegistry } from './agent-adapter'
-import { createAgentAdapterOperations } from './agent-adapter-operations'
-import { getQuotaUsage } from './quota'
-import { writeJsonAtomic } from './desktop-preferences'
+import { createEventServer } from './event-server.ts'
+import { createAgentAdapterRegistry } from './agent-adapter.ts'
+import { createAgentAdapterOperations } from './agent-adapter-operations.ts'
+import { getQuotaUsage } from './quota.ts'
+import { writeJsonAtomic } from './desktop-preferences.ts'
 
 
 
@@ -25,22 +25,10 @@ import { writeJsonAtomic } from './desktop-preferences'
 
 
 
-import { ProjectMcpRegistryStore } from './project-mcp-registry'
-import { installProjectMcp, planProjectMcp, removeProjectMcp } from './project-mcp-setup'
+import { ProjectMcpRegistryStore } from './project-mcp-registry.ts'
+import { installProjectMcp, planProjectMcp, removeProjectMcp } from './project-mcp-setup.ts'
 
-import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from './plugin-registry'
-
-
-
-
-
-
-
-
-
-
-
-
+import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from './plugin-registry.ts'
 
 
 
@@ -58,7 +46,6 @@ import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from './plugin-registry'
 
 
 
-import { locale, t } from '../src/i18n'
 
 
 
@@ -67,59 +54,72 @@ import { locale, t } from '../src/i18n'
 
 
 
-import { createPluginSkinPetId } from '../src/utils/pet-id.ts'
 
-import { clampWindowBounds } from './pet-window-mode'
-import { hookScriptDeployPath, installIntegration, uninstallIntegration, refreshInstalledIntegrationScripts, refreshAgentConfigIntegrations, ensurePermissionToken, ensurePresentationToken, ensurePresentationMcpScript, presentationMcpScriptPath, requireNodeBin, resolveNodeBin } from './setup'
-import { parsePetBehaviorManifest } from './pet-behavior-manifest'
-import { shouldDisableDevHardwareAcceleration } from './dev-runtime'
+
+
+
+import { locale, t } from './i18n.ts'
+
+
+
+
+
+
+
+
+import { createPluginSkinPetId } from '#shared/utils/pet-id.ts'
+
+import { clampWindowBounds } from './pet-window-mode.ts'
+import { hookScriptDeployPath, installIntegration, uninstallIntegration, refreshInstalledIntegrationScripts, refreshAgentConfigIntegrations, ensurePermissionToken, ensurePresentationToken, ensurePresentationMcpScript, presentationMcpScriptPath, requireNodeBin, resolveNodeBin } from './setup.ts'
+import { parsePetBehaviorManifest } from './pet-behavior-manifest.ts'
+import { shouldDisableDevHardwareAcceleration } from './dev-runtime.ts'
 import { ensureDirectoryWithin, writeFileWithin } from './ipc/pet-assets-fs.ts'
 
-import { registerGrowthMaintenanceIpc } from './ipc/growth-maintenance'
-import { registerHistoryIpc } from './ipc/history'
-import { pruneCorruptCopies } from './main/db-recovery'
-import { registerProgressionIpc } from './ipc/progression'
-import { registerDesktopIpc } from './ipc/desktop'
-import { registerAppUpdateIpc } from './ipc/app-update'
-import { registerPermissionIpc } from './ipc/permission'
-import { registerAdapterIpc } from './ipc/adapters'
-import { registerProjectMcpIpc } from './ipc/project-mcp'
-import { registerOnboardingIpc } from './ipc/onboarding'
-import { configureSetupEnvironment } from './setup-environment'
-import { agentConfigEnvReady, createAgentConfigEnvironment, currentAgentConfigDirs } from './agent-config-dirs'
-import { createTurnEndWatcher, type TurnEndWatcher, type TurnEndWatcherDeps } from './main/turn-end-watcher'
-import { familyHasTranscript, locateTranscript, probeTranscript } from './transcript-turn-end'
-import { OnboardingStore } from './onboarding-state'
-import { registerProjectPetsIpc } from './ipc/project-pets'
+import { registerGrowthMaintenanceIpc } from './ipc/growth-maintenance.ts'
+import { registerHistoryIpc } from './ipc/history.ts'
+import { pruneCorruptCopies } from './main/db-recovery.ts'
+import { registerProgressionIpc } from './ipc/progression.ts'
+import { registerDesktopIpc } from './ipc/desktop.ts'
+import { registerAppUpdateIpc } from './ipc/app-update.ts'
+import { registerPermissionIpc } from './ipc/permission.ts'
+import { registerAdapterIpc } from './ipc/adapters.ts'
+import { registerProjectMcpIpc } from './ipc/project-mcp.ts'
+import { registerOnboardingIpc } from './ipc/onboarding.ts'
+import { configureSetupEnvironment } from './setup-environment.ts'
+import { agentConfigEnvReady, createAgentConfigEnvironment, currentAgentConfigDirs } from './agent-config-dirs.ts'
+import { createTurnEndWatcher, type TurnEndWatcher, type TurnEndWatcherDeps } from './main/turn-end-watcher.ts'
+import { familyHasTranscript, locateTranscript, probeTranscript } from './transcript-turn-end.ts'
+import { OnboardingStore } from './onboarding-state.ts'
+import { registerProjectPetsIpc } from './ipc/project-pets.ts'
 
-import { registerPetAssetIpc } from './ipc/pet-assets'
+import { registerPetAssetIpc } from './ipc/pet-assets.ts'
 import { PetImportStaging } from './pet-import.ts'
-import { isSupportedRasterImage, rasterContentType } from './pet-sprite-validation.ts'
-import { isIntegrationTarget, registerIntegrationIpc } from './ipc/integrations'
-import { registerWindowControlsIpc } from './ipc/window-controls'
-import { registerQuotaIpc } from './ipc/quota'
-import { registerPetsIpc } from './ipc/pets'
-import { registerReliabilityIpc } from './ipc/reliability'
-import { registerSessionJumpIpc } from './ipc/session-jump'
-import { takeSessionJumpContext } from './main/session-jump-runtime'
+import { isSupportedRasterImage, rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
+import { isIntegrationTarget, registerIntegrationIpc } from './ipc/integrations.ts'
+import { registerWindowControlsIpc } from './ipc/window-controls.ts'
+import { registerQuotaIpc } from './ipc/quota.ts'
+import { registerPetsIpc } from './ipc/pets.ts'
+import { registerReliabilityIpc } from './ipc/reliability.ts'
+import { registerSessionJumpIpc } from './ipc/session-jump.ts'
+import { takeSessionJumpContext } from './main/session-jump-runtime.ts'
 
-import { registerPetMotionIpc } from './ipc/pet-motion'
-import { registerPetContextMenuIpc } from './ipc/pet-context-menu'
-import { t as translate } from '../src/i18n'
-
-
+import { registerPetMotionIpc } from './ipc/pet-motion.ts'
+import { registerPetContextMenuIpc } from './ipc/pet-context-menu.ts'
+import { t as translate } from './i18n.ts'
 
 
-import { mainState } from './main/state'
-import { appUserDataPaths } from './main/app-user-data'
-import { createShutdownCoordinator } from './main/shutdown'
-import { acquireSingleInstanceLock, relaunchApp } from './relaunch'
-import { disposeMainTimers } from './main/dispose-timers'
-import { flushMainLog, logMain, teeConsoleToLog } from './diagnostics/main-log'
-import { acquireRunMarker } from './diagnostics/session-marker'
-import type { LocalServerListenStatus } from './local-server-listen'
-import { installChildProcessGoneLogger, installCrashGuard, runStartupStep, type StartupStepResult } from './main/crash-guard'
-import { MAX_PET_IMAGE_BYTES, MAX_PET_JSON_BYTES, MAX_PET_UNCOMPRESSED_BYTES, MAX_PET_ZIP_BYTES, MAX_PET_ZIP_ENTRIES, animateBounds, applyNormalPetBounds, assertTrustedIpcSender, availablePetIds, broadcastDesktopPreferences, broadcastHistoryUpdated, broadcastPowerSaveState, clearEdgeDwell, configureSecureProtocol, createAchievementServices, createDesktopServices, createHistoryServices, createPanelWindow, createPermissionServices, isClaudePermissionRespondEnabled, createPetWindow, createPluginServices, createPresentationServices, createProgressionServices, createProjectRoutingServices, createWindowsFullscreenServices, currentDesktopPreferences, currentHistorySummary, currentPowerSaveState, displayForBounds, enabledPluginRoot, finiteNumber, getPetsJsonPath, hidePetWindow, initializePluginCatalogAutoCheck, appUpdateRuntime, isProgressionPetId, isTrustedIpcSender, normalizeIngressEvent, persistCurrentPetWindowState, persistPetBounds, petModeState, readRegularFileWithin, refreshLocalUsage, rehomePetWindowForDisplayChange, repositionVisiblePanel, safeJoin, sanitizePetId, scheduleEdgeDwell, scheduleShimejiPositionPersist, sendIntegrationTestEvent, setActiveProgressionPet, growth, dbMaintenance, historyRuntime, localPorts, nativeDialogs, petWindowModes, pluginCatalogRuntime, pluginRuntime, reloadPetRenderers, registerRuntimeDiagnostics, exportDiagnostics, serverHealthTracker, setPetWindowMode, showPanelWindow, showPetWindow, syncPluginHost, syncWindowsFullscreenTargets, unregisterPermissionHotkeys, updateDesktopPreferences, waitForIntegrationTestReceipt, scheduleEdgeRedock, listPermissionAuditEntries, clearPermissionAuditLog, toggleMiniMode, requestPanelMinimum, resetPanelSize } from './main/runtime'
+
+
+import { mainState } from './main/state.ts'
+import { appUserDataPaths } from './main/app-user-data.ts'
+import { createShutdownCoordinator } from './main/shutdown.ts'
+import { acquireSingleInstanceLock, relaunchApp } from './relaunch.ts'
+import { disposeMainTimers } from './main/dispose-timers.ts'
+import { flushMainLog, logMain, teeConsoleToLog } from './diagnostics/main-log.ts'
+import { acquireRunMarker } from './diagnostics/session-marker.ts'
+import type { LocalServerListenStatus } from './local-server-listen.ts'
+import { installChildProcessGoneLogger, installCrashGuard, runStartupStep, type StartupStepResult } from './main/crash-guard.ts'
+import { MAX_PET_IMAGE_BYTES, MAX_PET_JSON_BYTES, MAX_PET_UNCOMPRESSED_BYTES, MAX_PET_ZIP_BYTES, MAX_PET_ZIP_ENTRIES, animateBounds, applyNormalPetBounds, assertTrustedIpcSender, availablePetIds, broadcastDesktopPreferences, broadcastHistoryUpdated, broadcastPowerSaveState, clearEdgeDwell, configureSecureProtocol, createAchievementServices, createDesktopServices, createHistoryServices, createPanelWindow, createPermissionServices, isClaudePermissionRespondEnabled, createPetWindow, createPluginServices, createPresentationServices, createProgressionServices, createProjectRoutingServices, createWindowsFullscreenServices, currentDesktopPreferences, currentHistorySummary, currentPowerSaveState, displayForBounds, enabledPluginRoot, finiteNumber, getPetsJsonPath, hidePetWindow, initializePluginCatalogAutoCheck, appUpdateRuntime, isProgressionPetId, isTrustedIpcSender, normalizeIngressEvent, persistCurrentPetWindowState, persistPetBounds, petModeState, readRegularFileWithin, refreshLocalUsage, rehomePetWindowForDisplayChange, repositionVisiblePanel, safeJoin, sanitizePetId, scheduleEdgeDwell, scheduleShimejiPositionPersist, sendIntegrationTestEvent, setActiveProgressionPet, growth, dbMaintenance, historyRuntime, localPorts, nativeDialogs, petWindowModes, pluginCatalogRuntime, pluginRuntime, reloadPetRenderers, registerRuntimeDiagnostics, exportDiagnostics, serverHealthTracker, setPetWindowMode, showPanelWindow, showPetWindow, syncPluginHost, syncWindowsFullscreenTargets, unregisterPermissionHotkeys, updateDesktopPreferences, waitForIntegrationTestReceipt, scheduleEdgeRedock, listPermissionAuditEntries, clearPermissionAuditLog, toggleMiniMode, requestPanelMinimum, resetPanelSize } from './main/runtime.ts'
 
 
 

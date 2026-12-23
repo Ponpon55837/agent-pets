@@ -1,9 +1,9 @@
 import { onScopeDispose, ref } from 'vue'
-import { t } from '@/i18n'
-import { SOURCE_LABELS, type AgentSource } from '@/types/agent'
-import { formatProject } from '@/utils/format'
-import { formatElapsedShort, toastDurationFor, type ToastTone } from '@/utils/pet-toast'
-import { createToastCountdown, type ToastCountdown } from '@/utils/toast-countdown'
+import { t } from '#src/i18n.ts'
+import { SOURCE_LABELS, type AgentSource } from '#shared/types/agent.ts'
+import { formatProject } from '#src/utils/format.ts'
+import { formatElapsedShort, toastDurationFor, type ToastTone } from '#src/utils/pet-toast.ts'
+import { createToastCountdown, type ToastCountdown } from '#src/utils/toast-countdown.ts'
 
 export interface PetToast {
   id: number

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { registerAppUpdateIpc } from '../electron/ipc/app-update.ts'
 import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
-import type { AppUpdateState } from '../src/types/app-update.ts'
+import type { AppUpdateState } from '#shared/types/app-update.ts'
 import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 

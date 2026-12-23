@@ -1,9 +1,9 @@
 // revision 計數避免「初次 get 的回應」蓋掉較新的推送。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useAgentStore } from '@/stores/agentStore'
-import { locale, t } from '@/i18n'
-import type { PluginBadgeView } from '@/types/plugin'
-import { summarizePluginBadgesForPet } from '@/utils/plugin-badges'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import { locale, t } from '#src/i18n.ts'
+import type { PluginBadgeView } from '#shared/types/plugin.ts'
+import { summarizePluginBadgesForPet } from '#shared/utils/plugin-badges.ts'
 
 export type PluginBadgeSummary = ReturnType<typeof summarizePluginBadgesForPet>
 

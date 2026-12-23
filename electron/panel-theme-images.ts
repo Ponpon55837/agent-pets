@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { writeFileAtomicSync } from './atomic-file-write.ts'
-import { checkPanelThemeUserImage, PANEL_THEME_USER_IMAGE_MAX_BYTES, type PanelThemeImageKind } from './plugin-panel-themes.ts'
+import { checkPanelThemeUserImage, PANEL_THEME_USER_IMAGE_MAX_BYTES, type PanelThemeImageKind } from '#shared/panel-theme/panel-themes.ts'
 import { PANEL_THEME_USER_IMAGE_FILE } from './panel-theme-store.ts'
-import { isPanelThemeOwnerId } from '../src/types/panel-theme-user.ts'
+import { isPanelThemeOwnerId } from '#shared/types/panel-theme-user.ts'
 
 export const PANEL_THEME_IMAGES_DIRECTORY = 'panel-theme-images'
 export const PANEL_THEME_SWEEP_LIMIT = 256

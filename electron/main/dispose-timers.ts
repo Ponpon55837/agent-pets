@@ -1,4 +1,4 @@
-import type { MainState } from './state'
+import type { MainState } from './state.ts'
 
 type TimerKey =
   | 'resizeAnimHandle' | 'dragPollHandle' | 'shimejiPersistHandle' | 'persistBoundsHandle'

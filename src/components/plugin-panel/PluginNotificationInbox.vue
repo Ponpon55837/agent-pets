@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { t } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import EmptyState from '@/components/ui/EmptyState.vue'
-import Icon from '@/components/ui/Icon.vue'
-import RelativeTime from '@/components/ui/RelativeTime.vue'
-import Select from '@/components/ui/Select.vue'
-import { usePluginController } from '@/composables/plugin/context'
-import { linkHost } from '@/utils/link-host'
-import { FEED_RELATIVE_TIME } from '@/utils/intl-format'
+import { t } from '#src/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import EmptyState from '#src/components/ui/EmptyState.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import RelativeTime from '#src/components/ui/RelativeTime.vue'
+import Select from '#src/components/ui/Select.vue'
+import { usePluginController } from '#src/composables/plugin/context.ts'
+import { linkHost } from '#src/utils/link-host.ts'
+import { FEED_RELATIVE_TIME } from '#src/utils/intl-format.ts'
 
 const {
   visibleNotifications, notificationSource, markNotificationRead, markAllNotificationsRead,

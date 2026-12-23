@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Select from '@/components/ui/Select.vue'
-import SegmentedControl from '@/components/ui/SegmentedControl.vue'
-import { usePanelThemeActions } from '@/composables/usePanelThemeActions'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Select from '#src/components/ui/Select.vue'
+import SegmentedControl from '#src/components/ui/SegmentedControl.vue'
+import { usePanelThemeActions } from '#src/composables/usePanelThemeActions.ts'
 import {
   PANEL_THEME_FITS,
   PANEL_THEME_POSITIONS,
@@ -15,7 +16,7 @@ import {
   type PanelThemeRef,
   type PanelThemeUserImageOptions,
   type PanelThemeUserImageState,
-} from '@/types/panel-theme'
+} from '#shared/types/panel-theme.ts'
 
 // 檔案在主程序的原生對話框選取；渲染端永遠看不到它的路徑。
 const props = defineProps<{ themeRef: PanelThemeRef; mode: PanelThemeMode; userImage: PanelThemeUserImageState }>()

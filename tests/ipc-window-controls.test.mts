@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { DesktopPreferences } from '../src/types/desktop.ts'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
 import { registerWindowControlsIpc, type WindowControlsIpcDependencies } from '../electron/ipc/window-controls.ts'
 import { fakeBrowserWindow, fakeIpcMainEvent } from './support/fake-electron.mts'

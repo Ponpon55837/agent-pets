@@ -1,10 +1,10 @@
 import type { BrowserWindow, IpcMain, IpcMainEvent } from 'electron'
-import type { DesktopPreferences } from '../../src/types/desktop'
-import type { PetWindowMode } from '../../src/types/pet-window'
-import type { WindowBounds } from '../pet-window-mode'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
+import type { PetWindowMode } from '#shared/types/pet-window.ts'
+import type { WindowBounds } from '../pet-window-mode.ts'
 import { clampDraggedBounds, spriteRect } from '../pet-drag.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { asRecord, recordOrEmpty } from '../value-guards.ts'
+import { asRecord, recordOrEmpty } from '#shared/utils/value-guards.ts'
 
 type CursorPoint = { x: number; y: number }
 type WorkArea = { x: number; y: number; width: number; height: number }

@@ -1,3 +1,5 @@
+import type { IpcErrorCode } from './ipc.ts'
+import type { PluginErrorCode } from './plugin-errors.ts'
 import type { AppLocale } from './locale.ts'
 import type { PetMotionManifest } from './pet-atlas.ts'
 
@@ -145,7 +147,7 @@ export const PLUGIN_CONTRIBUTION_REGISTRY = Object.freeze({
   badge: { implementationFile: 'electron/plugin-badges.ts', hostApi: 'badge.set' },
   skins: { implementationFile: 'electron/plugin-skins.ts', hostApi: null, allowsWorkerlessPlugin: true },
   eventSource: { implementationFile: 'electron/plugin-event-source.ts', hostApi: 'agent.emit' },
-  panelThemes: { implementationFile: 'electron/plugin-panel-themes.ts', hostApi: null, allowsWorkerlessPlugin: true },
+  panelThemes: { implementationFile: 'shared/panel-theme/panel-themes.ts', hostApi: null, allowsWorkerlessPlugin: true },
 } as const)
 
 export type PluginContributionId = keyof typeof PLUGIN_CONTRIBUTION_REGISTRY
@@ -287,20 +289,6 @@ export interface PluginGlobalPreferencesPatch {
   resources?: Partial<PluginResourceLimits>
 }
 
-export const PLUGIN_ERROR_CODES = Object.freeze([
-  'not_permitted', 'rate_limited', 'invalid_request', 'too_large', 'timeout', 'host_not_allowed', 'disabled',
-  'queue_full', 'duplicate', 'not_found', 'too_many_enabled', 'host_unavailable', 'too_many_redirects',
-  'secret_unavailable', 'secret_not_found', 'settings_invalid', 'schedule_invalid', 'agent_status_unavailable', 'denied',
-  'port_inventory_unavailable', 'entry_stale', 'not_openable', 'process_protected',
-] as const)
-
-export type PluginErrorCode = typeof PLUGIN_ERROR_CODES[number]
-
-const pluginErrorCodeSet: ReadonlySet<string> = new Set(PLUGIN_ERROR_CODES)
-export function isPluginErrorCode(value: unknown): value is PluginErrorCode {
-  return typeof value === 'string' && pluginErrorCodeSet.has(value)
-}
-
 export type PluginRuntimeState = 'installed' | 'enabled' | 'disabled_crashed' | 'incompatible'
 
 export type PluginInstallKind = 'new' | 'update' | 'downgrade' | 'reinstall' | 'incompatible'
@@ -371,4 +359,4 @@ export interface PluginNotificationRecord {
 export type PluginPanelResult<T> =
   | { ok: true; value: T }
   /** `diagnostic`：開發者模式安裝提示，經清理且最多 200 字元。 */
-  | { ok: false; error: import('./ipc').IpcErrorCode; cancelled?: boolean; diagnostic?: string }
+  | { ok: false; error: IpcErrorCode; cancelled?: boolean; diagnostic?: string }

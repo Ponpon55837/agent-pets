@@ -14,7 +14,7 @@ import {
 } from '../electron/plugin-panel-view.ts'
 import { createPluginPanelPublicApi } from '../electron/plugin-panel-view-bridge.ts'
 import { PluginUiMessageGuard } from '../electron/plugin-ui-messages.ts'
-import { PLUGIN_THEME_API_VERSION, PLUGIN_THEME_TOKENS, type PluginThemeSnapshot, type PluginThemeToken } from '../src/types/plugin-theme.ts'
+import { PLUGIN_THEME_API_VERSION, PLUGIN_THEME_TOKENS, type PluginThemeSnapshot, type PluginThemeToken } from '#shared/types/plugin-theme.ts'
 
 const token = '123e4567-e89b-42d3-a456-426614174000'
 const initialBounds = { x: 8, y: 64, width: 480, height: 360 }

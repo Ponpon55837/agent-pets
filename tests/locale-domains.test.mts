@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = join(import.meta.dirname, '..', 'src', 'locales')
+const root = join(import.meta.dirname, '..', 'shared', 'locales')
 const read = (p: string): Record<string, string> => JSON.parse(readFileSync(p, 'utf8'))
 const domains = readdirSync(root).filter((d) => statSync(join(root, d)).isDirectory())
 
@@ -33,7 +33,6 @@ test('every panel-domain key is referenced by the renderer source', () => {
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
       const full = join(dir, name)
-      if (full.includes(`${join('src', 'locales')}`)) continue
       if (statSync(full).isDirectory()) walk(full)
       else if (/\.(vue|ts)$/.test(name)) files.push(full)
     }
@@ -46,7 +45,7 @@ test('every panel-domain key is referenced by the renderer source', () => {
 })
 
 test('every theme-editor key is used: literally, or through the colour, pill, state and font tables', async () => {
-  const { USER_PANEL_THEME_COLOR_KEYS, USER_PANEL_THEME_FONT_STACK_IDS, USER_PANEL_THEME_PET_STATUS_KEYS } = await import('../src/types/panel-theme-user.ts')
+  const { USER_PANEL_THEME_COLOR_KEYS, USER_PANEL_THEME_FONT_STACK_IDS, USER_PANEL_THEME_PET_STATUS_KEYS } = await import('#shared/types/panel-theme-user.ts')
   const sourceRoot = join(import.meta.dirname, '..', 'src', 'components', 'panel-theme')
   const text = [
     ...readdirSync(sourceRoot).filter(name => name.endsWith('.vue')).map(name => readFileSync(join(sourceRoot, name), 'utf8')),

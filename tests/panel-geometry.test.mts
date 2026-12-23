@@ -4,7 +4,7 @@ import { createPanelGeometry, type PanelGeometryState } from '../electron/main/p
 import type { PanelSizeStore } from '../electron/panel-size-store.ts'
 import { PROGRAMMATIC_PANEL_RESIZE_WINDOW_MS } from '../electron/plugin-panel-window.ts'
 import { fakeBrowserWindow, fakeDisplay } from './support/fake-electron.mts'
-import { PANEL_HEIGHT, PANEL_MIN_HEIGHT, PANEL_MIN_WIDTH, PANEL_WIDTH } from '../src/utils/panel-layout.ts'
+import { PANEL_HEIGHT, PANEL_MIN_HEIGHT, PANEL_MIN_WIDTH, PANEL_WIDTH } from '#shared/utils/panel-layout.ts'
 
 interface Rect { x: number; y: number; width: number; height: number }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { PluginFeedItem } from '../src/types/plugin.ts'
+import type { PluginFeedItem } from '#shared/types/plugin.ts'
 import { PluginFeedQueue } from '../electron/plugin-feed-queue.ts'
 
 function seededRandom(seed: number): () => number {

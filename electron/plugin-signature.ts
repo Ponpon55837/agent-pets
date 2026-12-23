@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { isRecord } from './value-guards.ts'
-import { isKeyFingerprint } from '../src/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
+import { isKeyFingerprint } from '#shared/types/id-patterns.ts'
 
 export const PLUGIN_SIGNATURE_FILENAME = 'signature.json'
 export const PLUGIN_SIGNATURE_MAX_BYTES = 4 * 1024

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AgentSessionIndex } from '../src/utils/agent-session-index.ts'
-import type { AgentSession, AgentState } from '../src/types/agent.ts'
+import type { AgentSession, AgentState } from '#shared/types/agent.ts'
 
 const states: AgentState[] = ['offline', 'idle', 'thinking', 'tool-running', 'waiting-permission', 'waiting-input', 'success', 'error']
 

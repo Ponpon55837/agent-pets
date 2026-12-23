@@ -10,18 +10,18 @@ import {
   PANEL_THEME_USER_IMAGE_MAX_BYTES,
   type PanelThemeSourcePlugin,
   type ResolvedPanelTheme,
-} from '../plugin-panel-themes.ts'
+} from '#shared/panel-theme/panel-themes.ts'
 import { PanelThemeStore, PANEL_THEME_USER_IMAGE_FILE } from '../panel-theme-store.ts'
 import { panelThemePluginImageDirectory, removePluginImages, sweepOrphanUserImages, deleteUserImage } from '../panel-theme-images.ts'
-import type { PluginLocalizedText, PluginManifest } from '../../src/types/plugin.ts'
-import { PET_THEME_COLOR_PROPERTIES, type PanelThemeMode, type PanelThemeState, type PetThemeModeState, type PetThemeState } from '../../src/types/panel-theme.ts'
-import type { PluginThemeSnapshot } from '../../src/types/plugin-theme.ts'
+import type { PluginLocalizedText, PluginManifest } from '#shared/types/plugin.ts'
+import { PET_THEME_COLOR_PROPERTIES, type PanelThemeMode, type PanelThemeState, type PetThemeModeState, type PetThemeState } from '#shared/types/panel-theme.ts'
+import type { PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { buildPluginThemeSnapshot } from '../plugin-theme-tokens.ts'
 import { ContentHashCache, PanelThemeResolveCache } from './panel-theme-cache.ts'
 import { UserPanelThemeStore } from '../panel-theme-user-store.ts'
-import { parseUserPanelThemeDefinition, userPanelThemeContribution } from '../panel-theme-user.ts'
-import { userPanelThemeSchemaFailure, validateUserPanelTheme } from '../panel-theme-diagnostics.ts'
-import { USER_PANEL_THEME_MAX_COUNT, USER_PANEL_THEME_OWNER, USER_PANEL_THEME_SOURCE_NAME, type PanelThemeValidation } from '../../src/types/panel-theme-user.ts'
+import { parseUserPanelThemeDefinition, userPanelThemeContribution } from '#shared/panel-theme/user-theme.ts'
+import { userPanelThemeSchemaFailure, validateUserPanelTheme } from '#shared/panel-theme/diagnostics.ts'
+import { USER_PANEL_THEME_MAX_COUNT, USER_PANEL_THEME_OWNER, USER_PANEL_THEME_SOURCE_NAME, type PanelThemeValidation } from '#shared/types/panel-theme-user.ts'
 
 type AssetKind = 'image' | 'font' | 'user'
 

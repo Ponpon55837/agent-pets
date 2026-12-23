@@ -1,9 +1,9 @@
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import type { PluginErrorCode } from '../src/types/plugin.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
-import { isRecord } from './value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const PLUGIN_NET_MAX_REDIRECTS = 3
 export const PLUGIN_NET_MAX_REQUEST_BYTES = 256 * 1024

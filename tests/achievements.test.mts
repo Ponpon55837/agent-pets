@@ -8,9 +8,9 @@ import {
   ACHIEVEMENT_DEFINITIONS,
   evaluateAchievements,
   type AchievementEvaluationContext,
-} from '../src/types/achievement.ts'
-import type { AgentStatusEvent } from '../src/types/agent.ts'
-import type { ProgressionSnapshot } from '../src/types/progression.ts'
+} from '#shared/types/achievement.ts'
+import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import type { ProgressionSnapshot } from '#shared/types/progression.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const BASE_TIME = Date.UTC(2026, 0, 1, 12)

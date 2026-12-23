@@ -2,8 +2,8 @@ import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import type { AgentAdapterRegistry } from '../agent-adapter.ts'
 import { isAgentAdapterId } from '../agent-adapter.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import type { InstallOutcome } from '../../src/types/agent-adapter.ts'
-import type { AdapterDiagnoseIpcResult, AdapterInstallIpcResult, AdapterIntegrationStatusIpcResult, AdapterUninstallIpcResult } from '../../src/types/ipc.ts'
+import type { InstallOutcome } from '#shared/types/agent-adapter.ts'
+import type { AdapterDiagnoseIpcResult, AdapterInstallIpcResult, AdapterIntegrationStatusIpcResult, AdapterUninstallIpcResult } from '#shared/types/ipc.ts'
 
 export interface AdapterIpcDependencies {
   ipcMain: Pick<IpcMain, 'handle'>

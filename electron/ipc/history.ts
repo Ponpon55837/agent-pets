@@ -1,5 +1,5 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { HistoryStore } from '../history'
+import type { HistoryStore } from '../history.ts'
 import type {
   HistoryClearResult,
   HistoryCommandResult,
@@ -8,13 +8,13 @@ import type {
   HistorySessionPage,
   HistorySummary,
   HistoryUsageBlock,
-} from '../../src/types/history'
-import { t } from '../../src/i18n.ts'
+} from '#shared/types/history.ts'
+import { t } from '../i18n.ts'
 import { historyDaysToCsv, historyExportFileName } from '../history-export.ts'
 import { isHistorySessionId, normalizeSessionQuery } from '../history-sessions.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { DEFAULT_PET_ID } from '../../src/utils/pet-id.ts'
-import { isProjectId } from '../../src/types/id-patterns.ts'
+import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
+import { isProjectId } from '#shared/types/id-patterns.ts'
 
 type HistoryExportDialogOptions = {
   title: string

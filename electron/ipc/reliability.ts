@@ -1,5 +1,5 @@
 import type { BrowserWindow, IpcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import type { LocalServerHealthSnapshot, LocalServerId } from '../../src/types/reliability.ts'
+import type { LocalServerHealthSnapshot, LocalServerId } from '#shared/types/reliability.ts'
 import type { SessionSnapshotEntry } from '../main/session-snapshot.ts'
 import { IPC_CHANNELS } from './channels.ts'
 

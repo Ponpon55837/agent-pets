@@ -5,7 +5,7 @@ import {
   reducePanelRoute,
   type PanelRouteAction,
   type PanelRouteState,
-} from '@/utils/panel-route'
+} from '#src/utils/panel-route.ts'
 
 export function usePanelNavigation() {
   const panelRoute = ref<PanelRouteState>(INITIAL_PANEL_ROUTE)

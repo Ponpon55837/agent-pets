@@ -4,7 +4,7 @@ import type { PluginSecretConsentStore } from '../electron/plugin-secret-consent
 import type { PluginSecretsStore } from '../electron/plugin-secrets.ts'
 import type { PluginSettingsStore } from '../electron/plugin-settings.ts'
 import type { PluginBrokerContext } from '../electron/plugin-broker.ts'
-import type { PluginPanelSettingsSnapshot } from '../src/types/plugin.ts'
+import type { PluginPanelSettingsSnapshot } from '#shared/types/plugin.ts'
 import { registerPluginSettingsIpc, type PluginSettingsIpcDependencies } from '../electron/ipc/plugin-settings.ts'
 import { fakeIpcMainInvokeEvent } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'

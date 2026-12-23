@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { locale, t, type TranslationKey } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Card from '@/components/ui/Card.vue'
-import { panelThemeMedia, panelThemeState, refreshPanelThemeState } from '@/composables/usePanelTheme'
-import { usePanelThemeActions } from '@/composables/usePanelThemeActions'
-import { openPanelThemeSettings } from '@/utils/settings-navigation'
-import { panelThemeSettingsTarget } from '@/utils/panel-theme-css'
-import { openPanelThemeEditor } from '@/composables/useMyPanelThemes'
-import { resolvedTheme } from '@/composables/useTheme'
-import { USER_PANEL_THEME_OWNER } from '@/types/panel-theme-user'
-import { PANEL_THEME_MODES, type PanelThemeMode } from '@/types/panel-theme'
+import { locale, t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Card from '#src/components/ui/Card.vue'
+import { panelThemeMedia, panelThemeState, refreshPanelThemeState } from '#src/composables/usePanelTheme.ts'
+import { usePanelThemeActions } from '#src/composables/usePanelThemeActions.ts'
+import { openPanelThemeSettings } from '#src/utils/settings-navigation.ts'
+import { panelThemeSettingsTarget } from '#src/utils/panel-theme-css.ts'
+import { openPanelThemeEditor } from '#src/composables/useMyPanelThemes.ts'
+import { resolvedTheme } from '#src/composables/useTheme.ts'
+import { USER_PANEL_THEME_OWNER } from '#shared/types/panel-theme-user.ts'
+import { PANEL_THEME_MODES, type PanelThemeMode } from '#shared/types/panel-theme.ts'
 
 const MODE_LABEL: Record<PanelThemeMode, TranslationKey> = { light: 'design.panelTheme.lightSlot', dark: 'design.panelTheme.darkSlot' }
 const { busy, status, error, restoreBuiltIn } = usePanelThemeActions()

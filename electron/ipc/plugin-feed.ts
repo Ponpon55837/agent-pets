@@ -4,8 +4,8 @@ import type { PluginFeedController } from '../plugin-feed.ts'
 import type { PluginEventSourceController } from '../plugin-event-source.ts'
 import { isPluginPanelNotificationId } from '../plugin-panel-validation.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { isSafeItemId } from '../../src/types/id-patterns.ts'
-import type { PluginLocalizedText } from '../../src/types/plugin.ts'
+import { isSafeItemId } from '#shared/types/id-patterns.ts'
+import type { PluginLocalizedText } from '#shared/types/plugin.ts'
 
 export interface PluginFeedIpcDependencies {
   ipcMain: Pick<IpcMain, 'handle'>

@@ -1,8 +1,8 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { pidTimestampTemporaryPath, writeFileAtomicSync } from './atomic-file-write.ts'
-import { isPluginId } from '../src/types/id-patterns.ts'
-import { isRecord } from './value-guards.ts'
+import { isPluginId } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 
 export class PluginDataFileError extends Error {

@@ -14,7 +14,7 @@ const pluginUiPreloadSource = readFileSync(path.resolve('electron/plugin-ui-prel
 const pluginUiBridgeSource = readFileSync(path.resolve('electron/plugin-panel-view-bridge.ts'), 'utf8')
 const preloadSource = readFileSync(path.resolve('electron/preload.ts'), 'utf8')
 const pluginHostPreloadSource = readFileSync(path.resolve('electron/plugin-host-preload.ts'), 'utf8')
-const sharedElectronApiSource = readFileSync(path.resolve('src/types/electron-api.ts'), 'utf8')
+const sharedElectronApiSource = readFileSync(path.resolve('shared/types/electron-api.ts'), 'utf8')
 
 test('IPC inventory matches main registrations, preload APIs, and sender guards', () => {
   const inventory = analyzeIpcInventory()

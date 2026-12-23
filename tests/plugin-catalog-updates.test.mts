@@ -5,7 +5,7 @@ import {
   comparePluginPermissionUnits,
   PluginCatalogAutoCheckSchedule,
 } from '../electron/plugin-catalog-updates.ts'
-import type { PluginCatalogDocument, PluginCatalogPlugin, PluginCatalogVersion } from '../src/types/plugin-catalog.ts'
+import type { PluginCatalogDocument, PluginCatalogPlugin, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
 
 function version(overrides: Partial<PluginCatalogVersion> = {}): PluginCatalogVersion {
   return {

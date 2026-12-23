@@ -1,7 +1,8 @@
 import { computed, ref, type ComputedRef } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import { lookupOwn } from '@/utils/own-lookup'
-import type { PluginNotifyInput, PluginToastAction } from '@/composables/plugin/usePluginNotify'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { lookupOwn } from '#src/utils/own-lookup.ts'
+import type { PluginNotifyInput, PluginToastAction } from '#src/composables/plugin/usePluginNotify.ts'
 
 export function pluginScope(pluginId: string): string {
   return `plugin:${pluginId}`

@@ -1,8 +1,8 @@
 import { isIP } from 'node:net'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
-import { isPluginId } from '../src/types/id-patterns.ts'
-import type { PluginManifest } from '../src/types/plugin.ts'
+import { isPluginId } from '#shared/types/id-patterns.ts'
+import type { PluginManifest } from '#shared/types/plugin.ts'
 
 export const PLUGIN_HOST_REQUEST_LIMIT = 3
 export const PLUGIN_HOST_REQUEST_WINDOW_MS = 10 * 60 * 1_000

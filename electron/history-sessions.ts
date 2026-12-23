@@ -4,7 +4,7 @@ import {
   LOCAL_USAGE_SOURCE_BY_ADAPTER,
   type AgentState,
   type AgentStateHistoryOutcome,
-} from '../src/types/agent.ts'
+} from '#shared/types/agent.ts'
 import {
   HISTORY_SESSION_OUTCOMES,
   HISTORY_SESSION_PAGE_DEFAULT,
@@ -13,9 +13,9 @@ import {
   type HistorySessionListItem,
   type HistorySessionOutcome,
   type HistorySessionQuery,
-} from '../src/types/history.ts'
-import { isOpaqueId64, isProjectId } from '../src/types/id-patterns.ts'
-import { asRecord, recordOrEmpty } from './value-guards.ts'
+} from '#shared/types/history.ts'
+import { isOpaqueId64, isProjectId } from '#shared/types/id-patterns.ts'
+import { asRecord, recordOrEmpty } from '#shared/utils/value-guards.ts'
 
 type SqliteRow = Record<string, unknown>
 

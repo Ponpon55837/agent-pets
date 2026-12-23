@@ -1,5 +1,5 @@
-import type { PluginErrorCode } from '../src/types/plugin.ts'
-import { isPluginId, isPluginCommandId } from '../src/types/id-patterns.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
+import { isPluginId, isPluginCommandId } from '#shared/types/id-patterns.ts'
 
 export interface PluginCommandContext {
   enabled: boolean

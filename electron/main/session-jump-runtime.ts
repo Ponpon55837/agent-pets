@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import { clipboard, shell } from 'electron'
 import { activateMacBundle, SessionJumpService } from '../session-jump.ts'
 import { activateWindowsApp } from '../windows-window-activator.ts'
-import type { DesktopPreferences } from '../../src/types/desktop'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
 
 export { takeSessionJumpContext, withSessionJumpContext } from '../session-jump.ts'
 

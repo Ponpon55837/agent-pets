@@ -1,8 +1,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { locale, t, tPlural } from '@/i18n'
-import type { PluginNotificationRecord, PluginPanelPlugin } from '@/types/plugin'
-import { formatDateTime } from '@/utils/intl-format'
-import { createCoalescedRefresh, type PluginPanelFeedback } from '@/composables/plugin/panel-deps'
+import { locale, t, tPlural } from '#src/i18n.ts'
+import type { PluginNotificationRecord, PluginPanelPlugin } from '#shared/types/plugin.ts'
+import { formatDateTime } from '#src/utils/intl-format.ts'
+import { createCoalescedRefresh, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginNotificationsDeps {
   pluginById(pluginId: string): PluginPanelPlugin | null

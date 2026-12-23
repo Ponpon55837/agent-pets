@@ -7,19 +7,19 @@ import type {
   AdapterNormalizeResult,
   AdapterRuntimeStatus,
   AgentAdapter,
-  AgentAdapterId,
   AgentAdapterDefinition,
   DiagnosticReport,
   InstallOutcome,
   InstallReport,
-} from '../src/types/agent-adapter'
-import type { AgentCapabilities } from '../src/types/capabilities'
+} from '#shared/types/agent-adapter.ts'
+import type { AgentAdapterId } from '#shared/types/agent.ts'
+import type { AgentCapabilities } from '#shared/types/capabilities.ts'
 import { normalizeAgentStatusEvent } from './event-normalizer.ts'
 import { buildOutcome, failedOutcome } from './install-outcome.ts'
-import { AGENT_ADAPTER_REGISTRY } from '../src/types/agent-adapter.ts'
-import { familyOfSource } from '../src/types/agent.ts'
-import { LOCAL_WIRE_PATHS } from '../src/types/local-wire.ts'
-import { recordOrEmpty } from './value-guards.ts'
+import { AGENT_ADAPTER_REGISTRY } from '#shared/types/agent-adapter.ts'
+import { familyOfSource } from '#shared/types/agent.ts'
+import { LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
+import { recordOrEmpty } from '#shared/utils/value-guards.ts'
 
 const ADAPTER_VERSION = '1.0.0'
 const ADAPTER_IDS: ReadonlySet<string> = new Set(AGENT_ADAPTER_REGISTRY.map(definition => definition.id))

@@ -1,4 +1,3 @@
-import './support/src-alias.mts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 

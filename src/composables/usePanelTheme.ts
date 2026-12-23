@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { resolvedTheme } from '@/composables/useTheme'
-import { isPanelThemeFit, isPanelThemePosition, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition, type PanelThemeState } from '@/types/panel-theme'
+import { resolvedTheme } from '#src/composables/useTheme.ts'
+import { isPanelThemeFit, isPanelThemePosition, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition, type PanelThemeState } from '#shared/types/panel-theme.ts'
 import {
   activePanelTheme,
   diffPanelThemeProperties,
@@ -9,7 +9,7 @@ import {
   isPanelThemePropertyValue,
   panelThemeTargetProperties,
   type PanelThemeMediaFlags,
-} from '@/utils/panel-theme-css'
+} from '#src/utils/panel-theme-css.ts'
 
 export interface PanelThemeBackdropView {
   url: string

@@ -1,13 +1,13 @@
 // Secret 值只存在 secretDrafts，儲存成功後立即清空，不進 log、toast 或其他 state。
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
-import { locale, t } from '@/i18n'
-import type { PluginLocalizedText, PluginPanelPlugin, PluginPanelSettingsSnapshot, PluginSettingScalar } from '@/types/plugin'
+import { locale, t } from '#src/i18n.ts'
+import type { PluginLocalizedText, PluginPanelPlugin, PluginPanelSettingsSnapshot, PluginSettingScalar } from '#shared/types/plugin.ts'
 import {
   defaultSettingsDraft, isSettingsDirty, validateSettings, type SettingErrorCode,
-} from '@/utils/plugin-settings-form'
+} from '#src/utils/plugin-settings-form.ts'
 import {
   createLatestRequest, pluginScope, type PluginBusyScopes, type PluginPanelFeedback,
-} from '@/composables/plugin/panel-deps'
+} from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginSettingsEditorDeps {
   selectedPluginId: Readonly<Ref<string>>

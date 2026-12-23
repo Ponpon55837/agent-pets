@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { te, type ThemeEditorKey } from '@/utils/theme-editor-i18n'
-import NumberField from '@/components/ui/NumberField.vue'
-import Select from '@/components/ui/Select.vue'
-import { USER_PANEL_THEME_FONT_STACK_IDS, type UserPanelThemeDefinition, type UserPanelThemeFontStackId } from '@/types/panel-theme-user'
+import { te, type ThemeEditorKey } from '#src/utils/theme-editor-i18n.ts'
+import NumberField from '#src/components/ui/NumberField.vue'
+import Select from '#src/components/ui/Select.vue'
+import { USER_PANEL_THEME_FONT_STACK_IDS, type UserPanelThemeDefinition, type UserPanelThemeFontStackId } from '#shared/types/panel-theme-user.ts'
 
 const props = defineProps<{ definition: UserPanelThemeDefinition }>()
 const emit = defineEmits<{ change: [next: Pick<UserPanelThemeDefinition, 'typography' | 'shape'>] }>()
@@ -75,4 +75,4 @@ function emitWith(mutate: (next: Pick<UserPanelThemeDefinition, 'typography' | '
   </section>
 </template>
 
-<style scoped src="@/components/panel-theme/PanelThemeEditorSections.css"></style>
+<style scoped src="#src/components/panel-theme/PanelThemeEditorSections.css"></style>

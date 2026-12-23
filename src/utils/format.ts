@@ -1,4 +1,4 @@
-import { t } from '@/i18n'
+import { t } from '#src/i18n.ts'
 
 export function formatProject(project?: string): string {
   if (!project) return ''

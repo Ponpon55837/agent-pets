@@ -1,12 +1,12 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
-import type { PluginPanelPlugin, PluginPanelViewClosedEvent } from '@/types/plugin'
+import type { PluginPanelPlugin, PluginPanelViewClosedEvent } from '#shared/types/plugin.ts'
 import {
   isCurrentPluginPanelViewClose,
   maximizedPluginPanelWindowSize,
   pluginPanelViewCloseError,
   shouldResetPluginPanelMaximized,
-} from '@/utils/plugin-panel-view'
-import { createLatestRequest } from '@/composables/plugin/panel-deps'
+} from '#src/utils/plugin-panel-view.ts'
+import { createLatestRequest } from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginPanelViewDeps {
   pluginById(pluginId: string): PluginPanelPlugin | null

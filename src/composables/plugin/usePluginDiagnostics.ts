@@ -1,9 +1,10 @@
 import { ref, type Ref } from 'vue'
-import { locale, t, type TranslationKey } from '@/i18n'
-import type { PluginBrokerDiagnostic, PluginBrokerLogEntry } from '@/types/plugin'
-import { formatDateParts } from '@/utils/intl-format'
-import { lookupOwn } from '@/utils/own-lookup'
-import { createLatestRequest, type PluginPanelFeedback } from '@/composables/plugin/panel-deps'
+import { locale, t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import type { PluginBrokerDiagnostic, PluginBrokerLogEntry } from '#shared/types/plugin.ts'
+import { formatDateParts } from '#src/utils/intl-format.ts'
+import { lookupOwn } from '#src/utils/own-lookup.ts'
+import { createLatestRequest, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginDiagnosticsDeps {
   selectedPluginId: Readonly<Ref<string>>

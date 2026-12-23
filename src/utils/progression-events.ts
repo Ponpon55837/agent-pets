@@ -1,5 +1,5 @@
-import { isOpaqueId128 } from '../types/id-patterns.ts'
-import type { EvolutionStage, ProgressionAwardEvent } from '../types/progression.ts'
+import { isOpaqueId128 } from '#shared/types/id-patterns.ts'
+import type { EvolutionStage, ProgressionAwardEvent } from '#shared/types/progression.ts'
 
 const STAGES = new Set<string>(['egg', 'baby', 'teen', 'adult', 'master'])
 const RULE_ID = /^[A-Za-z0-9._-]{1,64}$/

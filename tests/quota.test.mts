@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseClaudeCliUsage, parseClaudeResetTime, type QuotaErrorKind, type QuotaProvider } from '../electron/quota.ts'
-import { setLocale, translateBackendError } from '../src/i18n.ts'
+import { setLocale, translateBackendError } from '../electron/i18n.ts'
 
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR

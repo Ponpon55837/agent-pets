@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useAgentStore } from '@/stores/agentStore'
-import { t, tPlural, type TranslationKey } from '@/i18n'
-import { alsoAnswerableKey, permissionSourceName } from '@/utils/permission-source'
-import type { PermissionOutcomeKind } from '@/types/permission'
-import Button from '@/components/ui/Button.vue'
-import PermissionRiskBadge from '@/components/permission/PermissionRiskBadge.vue'
-import PermissionDetails from '@/components/permission/PermissionDetails.vue'
-import PermissionCountdown from '@/components/permission/PermissionCountdown.vue'
-import PermissionQueueOverview from '@/components/permission/PermissionQueueOverview.vue'
-import { usePermissionClickGuard } from '@/components/permission/usePermissionClickGuard'
-import { usePermissionClock } from '@/components/permission/usePermissionClock'
-import { usePermissionKeyboard } from '@/components/permission/usePermissionKeyboard'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import { t, tPlural } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { alsoAnswerableKey, permissionSourceName } from '#src/utils/permission-source.ts'
+import type { PermissionOutcomeKind } from '#shared/types/permission.ts'
+import Button from '#src/components/ui/Button.vue'
+import PermissionRiskBadge from '#src/components/permission/PermissionRiskBadge.vue'
+import PermissionDetails from '#src/components/permission/PermissionDetails.vue'
+import PermissionCountdown from '#src/components/permission/PermissionCountdown.vue'
+import PermissionQueueOverview from '#src/components/permission/PermissionQueueOverview.vue'
+import { usePermissionClickGuard } from '#src/components/permission/usePermissionClickGuard.ts'
+import { usePermissionClock } from '#src/components/permission/usePermissionClock.ts'
+import { usePermissionKeyboard } from '#src/components/permission/usePermissionKeyboard.ts'
 
 const store = useAgentStore()
 const now = usePermissionClock()
@@ -196,4 +197,4 @@ watch(() => request.value?.requestId, (id) => {
   </section>
 </template>
 
-<style scoped src="@/components/permission/PermissionBubble.css"></style>
+<style scoped src="#src/components/permission/PermissionBubble.css"></style>

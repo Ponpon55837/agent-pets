@@ -1,5 +1,5 @@
-import type { PetStatusChange } from '../src/types/plugin.ts'
-import type { PresentationStatusSnapshot } from '../src/types/presentation.ts'
+import type { PetStatusChange } from '#shared/types/plugin.ts'
+import type { PresentationStatusSnapshot } from '#shared/types/presentation.ts'
 import { normalizePresentationStatus } from './presentation-controller.ts'
 
 interface PendingStatusChange {

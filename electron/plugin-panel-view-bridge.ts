@@ -1,6 +1,6 @@
-import { isPluginErrorCode, type PluginErrorCode } from '../src/types/plugin.ts'
-import { clonePluginThemeSnapshot, isPluginThemeSnapshot, type PluginThemeSnapshot } from '../src/types/plugin-theme.ts'
-import { isRecord } from './value-guards.ts'
+import { isPluginErrorCode, type PluginErrorCode } from '#shared/types/plugin-errors.ts'
+import { clonePluginThemeSnapshot, isPluginThemeSnapshot, type PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 // preload 與主程序的 PluginPanelViewController 共用同一份白名單。
 export const PLUGIN_PANEL_API_METHODS = Object.freeze([

@@ -1,11 +1,10 @@
-import './src-alias.mts'
 import { mock } from 'node:test'
 import { createRenderer, defineComponent, nextTick, reactive } from 'vue'
 import type {
   PluginPanelPlugin,
   PluginPanelSnapshot,
   PluginPreferences,
-} from '../../src/types/plugin.ts'
+} from '#shared/types/plugin.ts'
 
 export const START_TIME = Date.UTC(2026, 10, 10, 8, 0, 0)
 

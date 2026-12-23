@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { PluginFeedQueue } from './plugin-feed-queue.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
-import type { PluginErrorCode, PluginFeedItem, PluginLocalizedText } from '../src/types/plugin.ts'
-import { isValidPetId } from '../src/utils/pet-id.ts'
+import type { PluginFeedItem, PluginLocalizedText } from '#shared/types/plugin.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
 import { normalizePresentationMessage } from './presentation-controller.ts'
-import { isPluginId, isSafeItemId } from '../src/types/id-patterns.ts'
-import { isRecord } from './value-guards.ts'
+import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const PLUGIN_FEED_RATE_WINDOW_MS = 10 * 60 * 1_000
 export const PLUGIN_FEED_DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1_000

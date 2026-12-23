@@ -8,7 +8,7 @@ import { DEFAULT_PLUGIN_PREFERENCES } from '../electron/plugin-preferences.ts'
 import type {
   PluginContributions, PluginLocalizedText, PluginManifest, PluginNotificationRecord, PluginPanelPlugin,
   PluginPanelThemeContribution, PluginSkinContribution,
-} from '../src/types/plugin.ts'
+} from '#shared/types/plugin.ts'
 import { overflowState, pageScrollDelta, scrollLeftToReveal, wheelScrollDelta } from '../src/utils/tab-overflow.ts'
 
 type Snap = Parameters<typeof visiblePluginTabPlugins>[0]

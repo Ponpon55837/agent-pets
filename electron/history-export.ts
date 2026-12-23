@@ -1,5 +1,5 @@
-import type { HistoryDailyStat, HistoryExportFormat } from '../src/types/history.ts'
-import { isProjectId } from '../src/types/id-patterns.ts'
+import type { HistoryDailyStat, HistoryExportFormat } from '#shared/types/history.ts'
+import { isProjectId } from '#shared/types/id-patterns.ts'
 
 const CSV_HEADER = [
   'date',

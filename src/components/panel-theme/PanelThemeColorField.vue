@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { te } from '@/utils/theme-editor-i18n'
-import Button from '@/components/ui/Button.vue'
-import Icon from '@/components/ui/Icon.vue'
-import NumberField from '@/components/ui/NumberField.vue'
-import Tooltip from '@/components/ui/Tooltip.vue'
-import { colorAlpha, colorFromHex, colorFromOklch, colorToHex, colorToOklch, parseColorInput, type OklchValue } from '@/utils/panel-theme-editor'
+import { te } from '#src/utils/theme-editor-i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import NumberField from '#src/components/ui/NumberField.vue'
+import Tooltip from '#src/components/ui/Tooltip.vue'
+import { colorAlpha, colorFromHex, colorFromOklch, colorToHex, colorToOklch, parseColorInput, type OklchValue } from '#src/utils/panel-theme-editor.ts'
 
 // 值一律是主機標準的 rgb() 字串。
 

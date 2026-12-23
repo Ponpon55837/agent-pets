@@ -13,7 +13,7 @@ import {
   initialPetWindowSize,
   petWindowHeight,
   petWindowWidth,
-} from '../src/utils/pet-window-size.ts'
+} from '#shared/utils/pet-window-size.ts'
 
 const legacy = {
   coldStartWidth: (scale: number) => Math.max(Math.round(250 * scale), 260),

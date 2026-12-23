@@ -1,15 +1,16 @@
 import { ref, type ComputedRef, type Ref } from 'vue'
-import { t, tPlural, type TranslationKey } from '@/i18n'
+import { t, tPlural } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
 import type {
   PluginGlobalPreferencesPatch, PluginPanelPlugin, PluginPanelSnapshot, PluginResourceLimits,
-} from '@/types/plugin'
-import { DEFAULT_PLUGIN_CATALOG_URL } from '@/types/plugin-catalog'
-import { resourceValueFromInput } from '@/utils/plugin-resource-limits'
+} from '#shared/types/plugin.ts'
+import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
+import { resourceValueFromInput } from '#src/utils/plugin-resource-limits.ts'
 import {
   applyPreferencePatch, mergePreferencesResult, rollbackPreferencePatch, type PluginPreferencePatch,
-} from '@/composables/plugin/plugin-state-sync'
-import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '@/composables/plugin/panel-deps'
-import type { PluginNotifyInput } from '@/composables/plugin/usePluginNotify'
+} from '#src/composables/plugin/plugin-state-sync.ts'
+import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import type { PluginNotifyInput } from '#src/composables/plugin/usePluginNotify.ts'
 
 export interface PluginPreferencesDeps {
   snapshot: Ref<PluginPanelSnapshot | null>

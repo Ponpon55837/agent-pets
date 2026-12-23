@@ -1,11 +1,11 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { ProjectRoutingStore } from '../project-routing'
-import type { ProjectPetArchiveResult, ProjectPetCommandResult, ProjectPetView } from '../../src/types/project-pet'
-import { isValidPetId } from '../../src/utils/pet-id.ts'
+import type { ProjectRoutingStore } from '../project-routing.ts'
+import type { ProjectPetArchiveResult, ProjectPetCommandResult, ProjectPetView } from '#shared/types/project-pet.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { IPC_CHANNELS } from './channels.ts'
 import { handleTrusted } from './trusted.ts'
-import { isProjectId } from '../../src/types/id-patterns.ts'
-import { isRecord } from '../value-guards.ts'
+import { isProjectId } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 type DirectoryDialogResult = { canceled: boolean; filePaths: string[] }
 type DirectoryDialogOptions = { title: string; message: string; properties: Array<'openDirectory' | 'createDirectory'> }

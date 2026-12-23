@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { resolvePanelThemes, type ResolvedPanelTheme } from '../plugin-panel-themes.ts'
+import { resolvePanelThemes, type ResolvedPanelTheme } from '#shared/panel-theme/panel-themes.ts'
 
 // 鍵是宣告內容的 SHA-256，所以同版本號下內容改變（開發者資料夾重新載入）一定重新驗證。
 // 容量有上限，惡意或異常的大量插件無法讓快取無限成長。

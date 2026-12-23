@@ -9,9 +9,9 @@ import { PluginHostMemoryMonitor, pluginHostMemoryMb } from './plugin-host-memor
 import { dispatchPluginUiMessage, PluginUiMessageGuard, type PluginUiMessageResult } from './plugin-ui-messages.ts'
 import { join } from 'node:path'
 import { isCurrentPluginRuntimeToken, runPluginRpcForCurrentToken } from './plugin-host-token.ts'
-import type { PluginThemeSnapshot } from '../src/types/plugin-theme.ts'
-import { isPluginId, isPluginCommandId, isUuidV4 } from '../src/types/id-patterns.ts'
-import { isRecord } from './value-guards.ts'
+import type { PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
+import { isPluginId, isPluginCommandId, isUuidV4 } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export interface PluginHostDescriptor {
   id: string

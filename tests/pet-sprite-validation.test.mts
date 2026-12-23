@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { detectSpriteAtlas, readImageOrientation, readImageSize, validateSpriteSheet, SPRITE_MAX_HEIGHT, SPRITE_MAX_WIDTH } from '../electron/pet-sprite-validation.ts'
+import { detectSpriteAtlas, readImageOrientation, readImageSize, validateSpriteSheet, SPRITE_MAX_HEIGHT, SPRITE_MAX_WIDTH } from '#shared/utils/pet-sprite-validation.ts'
 
 function png(width: number, height: number): Uint8Array {
   const bytes = new Uint8Array(33)

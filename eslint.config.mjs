@@ -4,13 +4,10 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import pluginVue from 'eslint-plugin-vue'
 import vueParser from 'vue-eslint-parser'
-import { nodeTestClosure } from './scripts/node-test-closure.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const vueFiles = ['src/**/*.vue']
-const tsFiles = ['src/**/*.ts', 'electron/**/*.ts', 'tests/**/*.mts', 'vite.config.mts']
-
-const nodeClosure = nodeTestClosure(root).filter(file => file.endsWith('.ts'))
+const tsFiles = ['shared/**/*.ts', 'src/**/*.ts', 'electron/**/*.ts', 'tests/**/*.mts', 'vite.config.mts']
 
 export default tseslint.config(
   { ignores: ['dist/**', 'dist-electron/**', 'release/**', 'node_modules/**', 'tests/fixtures/**', 'docs/plugins/examples/**', 'public/**', '.claude/**', '.playwright-mcp/**'] },
@@ -51,30 +48,6 @@ export default tseslint.config(
         { selector: 'TSAsExpression > TSNeverKeyword.typeAnnotation', message: '不要用 `as never` 跳過型別檢查：測試假物件用 tests/support 的 helper，刻意的非法輸入用 `invalid<T>()`。' },
         { selector: 'TSTypeAssertion > TSNeverKeyword.typeAnnotation', message: '不要用 `<never>` 跳過型別檢查。' },
       ],
-    },
-  },
-
-  {
-    files: ['src/**/*.ts', 'src/**/*.vue'],
-    ignores: nodeClosure,
-    rules: {
-      'no-restricted-imports': ['error', {
-        // `../../electron/*` 是 src 之外的檔案，沒有 `@/` 可用。
-        patterns: [{ group: ['./*', '../*', '.', '!../**/electron/*'], message: 'src 內的 import 一律使用 `@/`（conventions §1）。' }],
-      }],
-    },
-  },
-  {
-    files: nodeClosure,
-    rules: {
-      'no-restricted-imports': 'off',
-      '@typescript-eslint/no-restricted-imports': ['error', {
-        patterns: [{
-          group: ['@/*'],
-          allowTypeImports: true,
-          message: '此檔案會被 tests/*.test.mts 以 Node 直接載入，執行期 import 必須用相對路徑（`@/` 只能用在 import type）。',
-        }],
-      }],
     },
   },
 

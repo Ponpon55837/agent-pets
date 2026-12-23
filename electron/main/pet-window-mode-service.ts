@@ -11,8 +11,8 @@ import {
   type WindowBounds,
 } from '../pet-window-mode.ts'
 import type { readWindowState, writeWindowState } from '../setup.ts'
-import type { PetEdge, PetWindowMode, PetWindowModeState } from '../../src/types/pet-window'
-import { clampPetWindowDimension } from '../../src/utils/pet-window-size.ts'
+import type { PetEdge, PetWindowMode, PetWindowModeState } from '#shared/types/pet-window.ts'
+import { clampPetWindowDimension } from '#shared/utils/pet-window-size.ts'
 import type { MainState } from './state.ts'
 
 const SHIMEJI_PERSIST_DELAY_MS = 2_000

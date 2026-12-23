@@ -1,6 +1,6 @@
 import { ref } from 'vue'
-import { t, translateBackendError } from '@/i18n'
-import type { ProjectPetView } from '@/types/project-pet'
+import { t, translateBackendError } from '#src/i18n.ts'
+import type { ProjectPetView } from '#shared/types/project-pet.ts'
 
 export function useProjectPets() {
   const projectPets = ref<ProjectPetView[]>([])

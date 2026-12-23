@@ -7,7 +7,7 @@ import {
   type LocalPortPlatformSupport,
   type PortInventoryEntry,
   type PortInventorySnapshot,
-} from '../src/types/local-ports.ts'
+} from '#shared/types/local-ports.ts'
 import {
   classifyAddress,
   parseLsof,

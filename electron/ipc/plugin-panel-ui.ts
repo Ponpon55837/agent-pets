@@ -1,9 +1,9 @@
 import type { BrowserWindow, IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
-import type { PluginPanelResult, PluginPanelSnapshot } from '../../src/types/plugin'
+import type { PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugin.ts'
 import { pluginPanelViewInsets, type PluginPanelInsets, type PluginPanelRect, type PluginPanelSize } from '../plugin-panel-window.ts'
 import { handleWithSenderGuard, onWithSenderGuard } from './trusted.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { isRecord, recordOrEmpty } from '../value-guards.ts'
+import { isRecord, recordOrEmpty } from '#shared/utils/value-guards.ts'
 
 const MAX_VIEWPORT_SIZE = 16_384
 

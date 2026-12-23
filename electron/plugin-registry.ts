@@ -6,15 +6,15 @@ import { renameSyncWithRetry } from './fs-rename.ts'
 import { zipSync } from 'fflate'
 import { guardArchive } from './archive-guard.ts'
 import { parsePluginManifest } from './plugin-manifest.ts'
-import { rasterImageTypeIn, type RasterImageType } from './raster-image.ts'
-import { checkPanelThemePackagedImage, isWoff2, panelThemeAssetPaths, PANEL_THEME_FONT_MAX_BYTES, PANEL_THEME_IMAGE_MAX_BYTES } from './plugin-panel-themes.ts'
+import { rasterImageTypeIn, type RasterImageType } from '#shared/utils/raster-image.ts'
+import { checkPanelThemePackagedImage, isWoff2, panelThemeAssetPaths, PANEL_THEME_FONT_MAX_BYTES, PANEL_THEME_IMAGE_MAX_BYTES } from '#shared/panel-theme/panel-themes.ts'
 import { verifyPluginSignature } from './plugin-signature.ts'
-import type { PluginManifest, PluginRuntimeState } from '../src/types/plugin.ts'
-import type { PluginRegistryError } from '../src/types/ipc.ts'
-import { isPluginId, isKeyFingerprint, isSemverCore } from '../src/types/id-patterns.ts'
-import { isRecord } from './value-guards.ts'
+import type { PluginManifest, PluginRuntimeState } from '#shared/types/plugin.ts'
+import type { PluginRegistryError } from '#shared/types/ipc.ts'
+import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 import { PLUGIN_STORAGE_DIRECTORY_NAMES } from './plugin-storage-directory.ts'
-import { grantedPermissionUnits } from '../src/utils/plugin-permission-units.ts'
+import { grantedPermissionUnits } from '#shared/utils/plugin-permission-units.ts'
 
 export const PLUGIN_ARCHIVE_MAX_BYTES = 5 * 1024 * 1024
 export const PLUGIN_ARCHIVE_SKIN_MAX_BYTES = 25 * 1024 * 1024
@@ -55,7 +55,7 @@ export interface PluginInstallPlan {
   developerMode?: boolean
 }
 
-export type { PluginRegistryError } from '../src/types/ipc.ts'
+export type { PluginRegistryError } from '#shared/types/ipc.ts'
 
 export type PluginRegistryResult<T> = { ok: true; value: T } | { ok: false; error: PluginRegistryError; diagnostic?: string }
 

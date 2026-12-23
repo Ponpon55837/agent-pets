@@ -92,7 +92,7 @@ test('presentation queue has a bounded depth and status projection is sanitized'
 })
 
 test('plugin reactions share the low-priority presentation queue without requiring the MCP switch', (t) => {
-  const emitted: import('../src/types/presentation.ts').PresentationIntent[] = []
+  const emitted: import('#shared/types/presentation.ts').PresentationIntent[] = []
   let dnd = false
   const controller = new PresentationController({
     now: () => 10_000,

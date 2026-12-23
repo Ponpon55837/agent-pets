@@ -1,5 +1,5 @@
-import type { AppLocale } from '@/types/locale'
-import type { DesktopVisibilityCapabilities } from '@/types/desktop-visibility'
+import type { AppLocale } from './locale.ts'
+import type { DesktopVisibilityCapabilities } from './desktop-visibility.ts'
 
 export type LaunchAtStartupStatus =
   | 'enabled'

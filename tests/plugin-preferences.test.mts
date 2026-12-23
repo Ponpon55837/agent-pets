@@ -13,7 +13,7 @@ import {
   PluginPreferencesStore,
   pluginHostMemoryBudgetMb,
 } from '../electron/plugin-preferences.ts'
-import { DEFAULT_PLUGIN_CATALOG_URL } from '../src/types/plugin-catalog.ts'
+import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
 import { POSIX_FILE_MODES, SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

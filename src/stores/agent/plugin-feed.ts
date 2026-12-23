@@ -1,8 +1,8 @@
 // 佇列、速率與保存期限都在主程序；renderer 只重新驗證形狀。
 import { onScopeDispose, ref, shallowRef } from 'vue'
-import type { PluginFeedItem } from '@/types/plugin'
-import { isPluginId, isSafeItemId } from '@/types/id-patterns'
-import { isValidPetId } from '@/utils/pet-id'
+import type { PluginFeedItem } from '#shared/types/plugin.ts'
+import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
 
 const MAX_FEED_LIFETIME_MS = 15_000
 const MAX_UNREAD_COUNT = 1_000_000

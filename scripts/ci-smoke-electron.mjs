@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const { DEPLOY_DIR_NAME, DEPLOY_FILES, LOCAL_WIRE_HEADERS, LOCAL_WIRE_HOST, LOCAL_WIRE_PATHS } =
-  await import(pathToFileURL(join(repoRoot, 'src/types/local-wire.ts')).href)
+  await import(pathToFileURL(join(repoRoot, 'shared/types/local-wire.ts')).href)
 
 function freePort() {
   return new Promise((done, reject) => {

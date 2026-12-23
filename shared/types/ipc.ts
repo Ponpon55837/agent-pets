@@ -1,4 +1,5 @@
-import { PLUGIN_ERROR_CODES } from './plugin.ts'
+import type { DiagnosticReport, AdapterDetection, InstallOutcome, AdapterRuntimeStatus } from './agent-adapter.ts'
+import { PLUGIN_ERROR_CODES } from './plugin-errors.ts'
 
 export const PLUGIN_REGISTRY_ERROR_CODES = Object.freeze([
   'archive_too_large', 'invalid_archive', 'invalid_manifest', 'incompatible', 'missing_entry', 'missing_icon',
@@ -60,23 +61,23 @@ export function isIpcErrorCode(value: unknown): value is IpcErrorCode {
 
 export interface AdapterDiagnoseIpcResult {
   ok: boolean
-  report?: import('./agent-adapter').DiagnosticReport
+  report?: DiagnosticReport
   error?: string
 }
 
 export interface AdapterInstallIpcResult {
   ok: boolean
-  status?: import('./agent-adapter').AdapterDetection
-  outcome?: import('./agent-adapter').InstallOutcome
+  status?: AdapterDetection
+  outcome?: InstallOutcome
   error?: string
 }
 
 export interface AdapterUninstallIpcResult {
   ok: boolean
-  status?: import('./agent-adapter').AdapterDetection
+  status?: AdapterDetection
   error?: string
 }
 
 export interface AdapterIntegrationStatusIpcResult {
-  adapters: ReadonlyArray<import('./agent-adapter').AdapterRuntimeStatus>
+  adapters: ReadonlyArray<AdapterRuntimeStatus>
 }

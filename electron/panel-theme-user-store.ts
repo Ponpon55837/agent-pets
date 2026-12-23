@@ -3,8 +3,8 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { writeFileAtomicSync } from './atomic-file-write.ts'
 import { renameSyncWithRetry } from './fs-rename.ts'
-import { isFutureUserPanelThemeRecord, parseUserPanelThemeDefinition, parseUserPanelThemeName, parseUserPanelThemeRecord } from './panel-theme-user.ts'
-import { userPanelThemeSchemaFailure, validateUserPanelTheme } from './panel-theme-diagnostics.ts'
+import { isFutureUserPanelThemeRecord, parseUserPanelThemeDefinition, parseUserPanelThemeName, parseUserPanelThemeRecord } from '#shared/panel-theme/user-theme.ts'
+import { userPanelThemeSchemaFailure, validateUserPanelTheme } from '#shared/panel-theme/diagnostics.ts'
 import {
   USER_PANEL_THEME_MAX_BYTES,
   USER_PANEL_THEME_MAX_COUNT,
@@ -13,8 +13,8 @@ import {
   type PanelThemeValidation,
   type UserPanelThemeDefinition,
   type UserPanelThemeRecord,
-} from '../src/types/panel-theme-user.ts'
-import type { PanelThemeMode } from '../src/types/panel-theme.ts'
+} from '#shared/types/panel-theme-user.ts'
+import type { PanelThemeMode } from '#shared/types/panel-theme.ts'
 
 // 修剪（插槽與背景圖）只能依「磁碟上確定不存在」來刪：目錄不安全、掃描被截斷時什麼都不刪；
 // 讀不到、版本較新（降級後）或超過數量上限的檔案仍算「存在」。

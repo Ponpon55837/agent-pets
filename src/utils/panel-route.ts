@@ -1,4 +1,4 @@
-import { PANEL_SIZES, type PanelSize, type PanelSizeKey } from './panel-layout.ts'
+import { PANEL_SIZES, type PanelSize, type PanelSizeKey } from '#shared/utils/panel-layout.ts'
 
 export type PanelView = 'sessions' | 'settings'
 export type PanelOverlay = 'wizard' | 'mcp'

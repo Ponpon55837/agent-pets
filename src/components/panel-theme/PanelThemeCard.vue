@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { locale, t, type TranslationKey } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Chip from '@/components/ui/Chip.vue'
-import PanelThemePreview from '@/components/panel-theme/PanelThemePreview.vue'
-import PanelThemeImageControls from '@/components/panel-theme/PanelThemeImageControls.vue'
-import { panelThemeMedia, panelThemeState } from '@/composables/usePanelTheme'
-import { activePanelThemeModes } from '@/utils/panel-theme-css'
-import { PANEL_THEME_MODES, type PanelThemeCatalogEntry, type PanelThemeMode } from '@/types/panel-theme'
+import { locale, t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Chip from '#src/components/ui/Chip.vue'
+import PanelThemePreview from '#src/components/panel-theme/PanelThemePreview.vue'
+import PanelThemeImageControls from '#src/components/panel-theme/PanelThemeImageControls.vue'
+import { panelThemeMedia, panelThemeState } from '#src/composables/usePanelTheme.ts'
+import { activePanelThemeModes } from '#src/utils/panel-theme-css.ts'
+import { PANEL_THEME_MODES, type PanelThemeCatalogEntry, type PanelThemeMode } from '#shared/types/panel-theme.ts'
 
 const props = defineProps<{
   entry: PanelThemeCatalogEntry

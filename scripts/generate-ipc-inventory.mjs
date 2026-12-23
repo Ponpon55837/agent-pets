@@ -17,7 +17,7 @@ const channelPaths = [
 const channelDefinitions = new Map([...source(resolve(root, 'electron/ipc/channels.ts')).matchAll(/^\s{2}([A-Za-z_$][\w$]*): '([^']+)',$/gm)]
   .map(match => [match[1], match[2]]))
 const inventoryPath = resolve(root, 'docs/security/ipc-inventory.md')
-const envTypesPath = resolve(root, 'src/types/electron-api.ts')
+const envTypesPath = resolve(root, 'shared/types/electron-api.ts')
 
 function source(path) {
   return readFileSync(path, 'utf8')

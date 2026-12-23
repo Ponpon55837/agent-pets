@@ -7,7 +7,7 @@ import {
   PRESENTATION_TOKEN_HEADER,
 } from '../electron/presentation-mcp.ts'
 import { PresentationController } from '../electron/presentation-controller.ts'
-import type { PresentationIntentResult, PresentationStatusSnapshot } from '../src/types/presentation.ts'
+import type { PresentationIntentResult, PresentationStatusSnapshot } from '#shared/types/presentation.ts'
 
 type PresentationStatusResponse = PresentationStatusSnapshot & { queueDepth: number }
 

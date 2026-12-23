@@ -6,7 +6,7 @@ import test from 'node:test'
 import { canonicalJson, PANEL_THEME_CACHE_MAX_ENTRIES, panelThemeContentHash, PanelThemeResolveCache } from '../electron/main/panel-theme-cache.ts'
 import { PanelThemeRuntime } from '../electron/main/panel-theme-runtime.ts'
 import { parsePluginManifest } from '../electron/plugin-manifest.ts'
-import { resolvePanelThemes } from '../electron/plugin-panel-themes.ts'
+import { resolvePanelThemes } from '#shared/panel-theme/panel-themes.ts'
 import { DARK_COLORS, LIGHT_COLORS, manifest, theme } from './support/panel-theme-fixtures.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

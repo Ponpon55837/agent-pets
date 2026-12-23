@@ -1,7 +1,7 @@
 // 使用者主題最後都會轉成 panelThemes 宣告交給 parsePanelThemes，不可能繞過任何對比或語意規則。
 
-import { formatPanelThemeColor, parsePanelThemeColor } from './panel-theme-color.ts'
-import { normalizePanelThemePlainText } from './plugin-panel-themes.ts'
+import { formatPanelThemeColor, parsePanelThemeColor } from './color.ts'
+import { normalizePanelThemePlainText } from './panel-themes.ts'
 import {
   PANEL_THEME_FITS,
   PANEL_THEME_MODES,
@@ -10,7 +10,7 @@ import {
   type PanelThemeGradientStop,
   type PanelThemeMode,
   type PanelThemePosition,
-} from '../src/types/panel-theme.ts'
+} from '../types/panel-theme.ts'
 import {
   USER_PANEL_THEME_COLOR_KEYS,
   USER_PANEL_THEME_EXPORT_FORMAT,
@@ -28,9 +28,9 @@ import {
   type UserPanelThemeModeDefinition,
   type UserPanelThemePetStatusKey,
   type UserPanelThemeRecord,
-} from '../src/types/panel-theme-user.ts'
-import type { PluginPanelThemeColorKey } from '../src/types/plugin.ts'
-import { isRecord } from './value-guards.ts'
+} from '../types/panel-theme-user.ts'
+import type { PluginPanelThemeColorKey } from '../types/plugin.ts'
+import { isRecord } from '../utils/value-guards.ts'
 
 export type UserThemeParseResult<T> = { ok: true; value: T } | { ok: false; path: string; problem: string }
 

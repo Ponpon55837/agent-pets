@@ -1,6 +1,6 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import type { OnboardingStore } from '../onboarding-state.ts'
-import { isOnboardingAction, type OnboardingState } from '../../src/types/onboarding.ts'
+import { isOnboardingAction, type OnboardingState } from '#shared/types/onboarding.ts'
 import { IPC_CHANNELS } from './channels.ts'
 
 export interface OnboardingIpcDependencies {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { PluginCatalogDocument, PluginCatalogPanelItem, PluginCatalogVersion } from '../src/types/plugin-catalog.ts'
+import type { PluginCatalogDocument, PluginCatalogPanelItem, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
 import type { PluginPreferencesStore } from '../electron/plugin-preferences.ts'
 import type { PluginRegistry } from '../electron/plugin-registry.ts'
 import type { PluginCatalogIpcDependencies } from '../electron/ipc/plugin-catalog.ts'

@@ -1,5 +1,5 @@
-import type { PetEdge, PetWindowMode } from '../src/types/pet-window'
-import { clamp } from '../src/utils/number.ts'
+import type { PetEdge, PetWindowMode } from '#shared/types/pet-window.ts'
+import { clamp } from '#shared/utils/number.ts'
 
 export interface WindowBounds {
   x: number

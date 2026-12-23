@@ -1,12 +1,12 @@
 import type { BrowserWindow, IpcMain, IpcMainEvent } from 'electron'
-import type { DesktopPreferences } from '../../src/types/desktop'
-import type { PresentationStatusSnapshot } from '../../src/types/presentation'
-import type { PetWindowMode } from '../../src/types/pet-window'
+import type { DesktopPreferences } from '#shared/types/desktop.ts'
+import type { PresentationStatusSnapshot } from '#shared/types/presentation.ts'
+import type { PetWindowMode } from '#shared/types/pet-window.ts'
 import { normalizePresentationStatus } from '../presentation-controller.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { recordOrEmpty } from '../value-guards.ts'
-import { clamp } from '../../src/utils/number.ts'
-import { clampPetWindowDimension } from '../../src/utils/pet-window-size.ts'
+import { recordOrEmpty } from '#shared/utils/value-guards.ts'
+import { clamp } from '#shared/utils/number.ts'
+import { clampPetWindowDimension } from '#shared/utils/pet-window-size.ts'
 
 type Bounds = { x: number; y: number; width: number; height: number }
 

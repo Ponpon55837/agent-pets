@@ -1,6 +1,6 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { IntegrationTarget } from '../setup'
-import { isAgentSource, type AgentSource } from '../../src/types/agent.ts'
+import type { IntegrationTarget } from '../setup.ts'
+import { isAgentSource, type AgentSource } from '#shared/types/agent.ts'
 import { IPC_CHANNELS } from './channels.ts'
 
 export type IntegrationTestSource = AgentSource

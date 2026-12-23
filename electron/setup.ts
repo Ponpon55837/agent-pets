@@ -4,7 +4,7 @@ import * as path from 'path'
 import { randomBytes } from 'crypto'
 import { setupEnvironment } from './setup-environment.ts'
 import { createNodeResolver, NodeNotFoundError, NodeUnsupportedError, type NodeInfo } from './node-resolver.ts'
-import type { PetEdge, PetWindowMode } from '../src/types/pet-window'
+import type { PetEdge, PetWindowMode } from '#shared/types/pet-window.ts'
 import { writeFileAtomic, writeFileAtomicSync } from './atomic-file-write.ts'
 import {
   readConfigTextAsync,
@@ -20,11 +20,11 @@ import {
   type AgentConfigDirKind,
   type ResolvedConfigDir,
 } from './agent-config-dirs.ts'
-import type { AdapterConfigDirStatus } from '../src/types/agent-adapter.ts'
+import type { AdapterConfigDirStatus } from '#shared/types/agent-adapter.ts'
 import {
   CLAUDE_PERMISSION_HOOK_TIMEOUT_SECONDS,
   clampClaudePermissionWaitSeconds,
-} from '../src/types/permission.ts'
+} from '#shared/types/permission.ts'
 import {
   DEFAULT_LOCAL_PORTS,
   DEPLOY_DIR_NAME,
@@ -32,7 +32,7 @@ import {
   LOCAL_WIRE_HEADERS,
   LOCAL_WIRE_HOST,
   LOCAL_WIRE_PATHS,
-} from '../src/types/local-wire.ts'
+} from '#shared/types/local-wire.ts'
 import {
   type AgentHooksFile,
   type HookMatcherEntry,

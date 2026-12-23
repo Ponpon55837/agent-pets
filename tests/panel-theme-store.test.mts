@@ -11,7 +11,7 @@ import {
   PANEL_THEME_STORE_FILENAME,
   PanelThemeStore,
 } from '../electron/panel-theme-store.ts'
-import type { PanelThemeStoredUserImage } from '../src/types/panel-theme.ts'
+import type { PanelThemeStoredUserImage } from '#shared/types/panel-theme.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

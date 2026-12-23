@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process'
 import path from 'node:path'
-import type { AgentStatusEvent } from '../src/types/agent'
-import { windowsExecutablesFor, type HostAppId } from '../src/types/host-app.ts'
-import type { SessionJumpAction, SessionJumpResult } from '../src/types/session-jump'
+import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import { windowsExecutablesFor, type HostAppId } from '#shared/types/host-app.ts'
+import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
 import { isValidBundleId, parseHostHints, resolveHostBundleId } from './host-app.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 import type { WindowsActivationResult } from './windows-window-activator.ts'
-import { asRecord } from './value-guards.ts'
-import { SESSION_REMOVE_MS } from '../src/utils/session-lifecycle.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
+import { SESSION_REMOVE_MS } from '#shared/utils/session-lifecycle.ts'
 
 // Project path and bundle id stay in main-process memory only; the renderer names a session by source + session id.
 // Trust boundary: hook events and generic /v1/events callers share one token, so a token holder can pose as a hook.

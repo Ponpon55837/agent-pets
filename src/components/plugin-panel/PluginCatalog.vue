@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { locale, t } from '@/i18n'
-import { DEFAULT_PLUGIN_CATALOG_URL } from '@/types/plugin-catalog'
-import Button from '@/components/ui/Button.vue'
-import Chip from '@/components/ui/Chip.vue'
-import EmptyState from '@/components/ui/EmptyState.vue'
-import Icon from '@/components/ui/Icon.vue'
-import Input from '@/components/ui/Input.vue'
-import Skeleton from '@/components/ui/Skeleton.vue'
-import ToggleRow from '@/components/ui/ToggleRow.vue'
-import { usePluginController } from '@/composables/plugin/context'
-import type { PluginCatalogPanelItem } from '@/types/plugin-catalog'
-import { formatNumber, formatTime } from '@/utils/intl-format'
+import { locale, t } from '#src/i18n.ts'
+import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
+import Button from '#src/components/ui/Button.vue'
+import Chip from '#src/components/ui/Chip.vue'
+import EmptyState from '#src/components/ui/EmptyState.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import Input from '#src/components/ui/Input.vue'
+import Skeleton from '#src/components/ui/Skeleton.vue'
+import ToggleRow from '#src/components/ui/ToggleRow.vue'
+import { usePluginController } from '#src/composables/plugin/context.ts'
+import type { PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
+import { formatNumber, formatTime } from '#src/utils/intl-format.ts'
 
 const props = defineProps<{ active: boolean }>()
 
@@ -179,4 +179,4 @@ function sizeLabel(bytes: number): string {
   </section>
 </template>
 
-<style scoped src="@/components/plugin-panel/PluginCatalog.css"></style>
+<style scoped src="#src/components/plugin-panel/PluginCatalog.css"></style>

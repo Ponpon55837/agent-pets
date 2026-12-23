@@ -1,7 +1,7 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http'
 import type { BrowserWindow } from 'electron'
 import { app } from 'electron'
-import type { AgentStatusEvent } from '../src/types/agent'
+import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import { createOrderedBatchCoalescer } from './ipc/broadcast-coalescer.ts'
 import { IPC_CHANNELS } from './ipc/channels.ts'
 import { createEventRateLimiter } from './event-rate-limit.ts'
@@ -9,9 +9,9 @@ import { eventPipelineStats } from './event-stats.ts'
 import { hasJsonContentType, readBoundedJson, sendJson, tokenMatches } from './loopback-http.ts'
 import { listenOnLocalPort, type LocalServerListenHandle, type LocalServerListenOptions } from './local-server-listen.ts'
 import { AGENT_PETS_SERVER_HEADER } from './main/server-health.ts'
-import { DEFAULT_LOCAL_PORTS, LOCAL_WIRE_HEADERS, LOCAL_WIRE_HOST, LOCAL_WIRE_PATHS } from '../src/types/local-wire.ts'
-import { normalizeAgentStatusEvent, type EventNormalizationResult } from './event-normalizer'
-export type { AgentStatusEvent } from '../src/types/agent'
+import { DEFAULT_LOCAL_PORTS, LOCAL_WIRE_HEADERS, LOCAL_WIRE_HOST, LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
+import { normalizeAgentStatusEvent, type EventNormalizationResult } from './event-normalizer.ts'
+export type { AgentStatusEvent } from '#shared/types/agent.ts'
 
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_QUEUED_EVENTS = 1_000

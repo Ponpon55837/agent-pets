@@ -1,21 +1,21 @@
-import { IPC_CHANNELS } from './ipc/channels'
-import { asRecord } from './value-guards'
-import type { ElectronAPI } from '../src/types/electron-api'
-import type { AgentSource, AgentStatusEvent } from '../src/types/agent'
-import type { AdapterDiagnoseIpcResult, AdapterInstallIpcResult } from '../src/types/ipc'
+import { IPC_CHANNELS } from './ipc/channels.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
+import type { ElectronAPI } from '#shared/types/electron-api.ts'
+import type { AgentSource, AgentStatusEvent } from '#shared/types/agent.ts'
+import type { AdapterDiagnoseIpcResult, AdapterInstallIpcResult } from '#shared/types/ipc.ts'
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopPreferences, DesktopPreferencesPatch } from '../src/types/desktop'
-import type { AppUpdateCheckResponse, AppUpdateState } from '../src/types/app-update'
-import type { SessionJumpRequest, SessionJumpResult } from '../src/types/session-jump'
-import type { PermissionDecisionValue, PermissionRequestView, PermissionAuditEntry } from '../src/types/permission'
-import type { ProgressionAwardEvent, ProgressionInsights, ProgressionSnapshot } from '../src/types/progression'
-import type { AchievementSnapshot, AchievementUnlock } from '../src/types/achievement'
-import type { DbMaintenanceResult, GrowthResetArmResult, GrowthResetResult } from '../src/types/growth-maintenance'
-import type { HistoryClearResult, HistoryCommandResult, HistoryExportRequest, HistorySessionDetail, HistorySessionPage, HistorySessionQuery, HistorySummary, HistoryUsageBlock } from '../src/types/history'
-import type { PetWindowMode, PetWindowModeState } from '../src/types/pet-window'
-import type { PetBehaviorManifest, PluginSkinPetSource } from '../src/types/pet'
-import type { PetImportDecision } from '../src/types/pet-import'
-import type { PresentationIntent, PresentationStatusUpdate } from '../src/types/presentation'
+import type { DesktopPreferences, DesktopPreferencesPatch } from '#shared/types/desktop.ts'
+import type { AppUpdateCheckResponse, AppUpdateState } from '#shared/types/app-update.ts'
+import type { SessionJumpRequest, SessionJumpResult } from '#shared/types/session-jump.ts'
+import type { PermissionDecisionValue, PermissionRequestView, PermissionAuditEntry } from '#shared/types/permission.ts'
+import type { ProgressionAwardEvent, ProgressionInsights, ProgressionSnapshot } from '#shared/types/progression.ts'
+import type { AchievementSnapshot, AchievementUnlock } from '#shared/types/achievement.ts'
+import type { DbMaintenanceResult, GrowthResetArmResult, GrowthResetResult } from '#shared/types/growth-maintenance.ts'
+import type { HistoryClearResult, HistoryCommandResult, HistoryExportRequest, HistorySessionDetail, HistorySessionPage, HistorySessionQuery, HistorySummary, HistoryUsageBlock } from '#shared/types/history.ts'
+import type { PetWindowMode, PetWindowModeState } from '#shared/types/pet-window.ts'
+import type { PetBehaviorManifest, PluginSkinPetSource } from '#shared/types/pet.ts'
+import type { PetImportDecision } from '#shared/types/pet-import.ts'
+import type { PresentationIntent, PresentationStatusUpdate } from '#shared/types/presentation.ts'
 import type {
   PluginBadgeView,
   PluginBrokerDiagnostic,
@@ -32,22 +32,22 @@ import type {
   PluginPanelViewClosedEvent,
   PluginPreferences,
   PluginSettingScalar,
-} from '../src/types/plugin.ts'
-import type { PluginCatalogPanelItem } from '../src/types/plugin-catalog.ts'
-import type { PanelThemeIpcResult, PanelThemeMode, PanelThemeRef, PanelThemeState, PanelThemeUserImageOptions, PetThemeState } from '../src/types/panel-theme.ts'
-import type { PanelThemeValidateIpcResult, UserPanelThemeDefinition, UserPanelThemeIpcResult } from '../src/types/panel-theme-user.ts'
+} from '#shared/types/plugin.ts'
+import type { PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
+import type { PanelThemeIpcResult, PanelThemeMode, PanelThemeRef, PanelThemeState, PanelThemeUserImageOptions, PetThemeState } from '#shared/types/panel-theme.ts'
+import type { PanelThemeValidateIpcResult, UserPanelThemeDefinition, UserPanelThemeIpcResult } from '#shared/types/panel-theme-user.ts'
 import type {
   ProjectMcpApplyRequest,
   ProjectMcpPlan,
   ProjectMcpRegistrySnapshot,
   ProjectMcpRemovalSummary,
   ProjectMcpSetupSummary,
-} from '../src/types/project-mcp'
-import type { ProjectPetArchiveResult, ProjectPetCommandResult, ProjectPetView } from '../src/types/project-pet'
-import type { AgentAdapterId } from '../src/types/agent-adapter'
-import type { OnboardingAction, OnboardingState } from '../src/types/onboarding'
-import type { SessionSnapshotEntry } from './main/session-snapshot'
-import type { LocalServerHealthSnapshot, LocalServerId } from '../src/types/reliability'
+} from '#shared/types/project-mcp.ts'
+import type { ProjectPetArchiveResult, ProjectPetCommandResult, ProjectPetView } from '#shared/types/project-pet.ts'
+import type { AgentAdapterId } from '#shared/types/agent.ts'
+import type { OnboardingAction, OnboardingState } from '#shared/types/onboarding.ts'
+import type { SessionSnapshotEntry } from './main/session-snapshot.ts'
+import type { LocalServerHealthSnapshot, LocalServerId } from '#shared/types/reliability.ts'
 
 const electronAPI: ElectronAPI = {
   onAgentStatusEvent: (callback: (event: AgentStatusEvent) => void) => {

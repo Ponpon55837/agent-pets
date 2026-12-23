@@ -1,4 +1,4 @@
-import type { PluginPanelViewClosedEvent, PluginPanelViewCloseReason } from '../types/plugin'
+import type { PluginPanelViewClosedEvent, PluginPanelViewCloseReason } from '#shared/types/plugin.ts'
 
 export function isCurrentPluginPanelViewClose(
   event: PluginPanelViewClosedEvent,

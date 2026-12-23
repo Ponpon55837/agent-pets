@@ -1,7 +1,7 @@
 // 主程序是唯一的真相；renderer 不保存任何東西，release 網址也不會進 renderer。
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { AppUpdateOutcomeView, AppUpdateState } from '@/types/app-update'
+import type { AppUpdateOutcomeView, AppUpdateState } from '#shared/types/app-update.ts'
 
 export const useAppUpdateStore = defineStore('appUpdate', () => {
   const state = ref<AppUpdateState | null>(null)

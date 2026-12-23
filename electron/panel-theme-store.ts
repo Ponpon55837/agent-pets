@@ -12,9 +12,9 @@ import {
   type PanelThemeStoreData,
   type PanelThemeStoredUserImage,
   type PanelThemeUserImageOptions,
-} from '../src/types/panel-theme.ts'
-import { isPanelThemeOwnerId } from '../src/types/panel-theme-user.ts'
-import { isRecord } from './value-guards.ts'
+} from '#shared/types/panel-theme.ts'
+import { isPanelThemeOwnerId } from '#shared/types/panel-theme-user.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const PANEL_THEME_STORE_FILENAME = 'panel-theme.json'
 export const PANEL_THEME_STORE_MAX_BYTES = 64 * 1024

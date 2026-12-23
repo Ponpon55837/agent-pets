@@ -1,8 +1,8 @@
-import { IPC_CHANNELS } from './ipc/channels'
+import { IPC_CHANNELS } from './ipc/channels.ts'
 import { contextBridge, ipcRenderer } from 'electron'
 import { createPluginPanelPublicApi } from './plugin-panel-view-bridge.ts'
 import { installPluginPanelApi } from './plugin-panel-api-main-world.ts'
-import { PLUGIN_ERROR_CODES } from '../src/types/plugin.ts'
+import { PLUGIN_ERROR_CODES } from '#shared/types/plugin-errors.ts'
 import { PluginUserActivationGuard } from './plugin-user-activation.ts'
 import { constructRootThemeSheet, createPluginThemeApplier, type PluginThemeDocument } from './plugin-theme-apply.ts'
 

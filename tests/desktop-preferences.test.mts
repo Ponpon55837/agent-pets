@@ -8,7 +8,7 @@ import {
   parseDesktopPreferencesPatch,
   resolveLoginItemExecutable,
 } from '../electron/desktop-preferences.ts'
-import type { DesktopVisibilityCapabilities } from '../src/types/desktop-visibility.ts'
+import type { DesktopVisibilityCapabilities } from '#shared/types/desktop-visibility.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const TEST_VISIBILITY_CAPABILITIES: DesktopVisibilityCapabilities = {

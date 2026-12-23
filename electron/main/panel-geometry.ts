@@ -10,8 +10,8 @@ import {
   panelMaxSize,
   panelMinSize,
   type PanelSize,
-} from '../../src/utils/panel-layout.ts'
-import { QUOTA_TOOLTIP_HEADROOM_H } from '../../src/utils/pet-window-size.ts'
+} from '#shared/utils/panel-layout.ts'
+import { QUOTA_TOOLTIP_HEADROOM_H } from '#shared/utils/pet-window-size.ts'
 import type { MainState } from './state.ts'
 
 const PANEL_SETTLE_DELAY_MS = 250

@@ -1,5 +1,5 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { AppUpdateCheckResponse, AppUpdateState } from '../../src/types/app-update.ts'
+import type { AppUpdateCheckResponse, AppUpdateState } from '#shared/types/app-update.ts'
 import { IPC_CHANNELS } from './channels.ts'
 import { handleTrusted } from './trusted.ts'
 

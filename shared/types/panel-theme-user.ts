@@ -1,3 +1,4 @@
+import type { IpcErrorCode } from './ipc.ts'
 import type { PanelThemeFit, PanelThemeGradientStop, PanelThemeMode, PanelThemePosition } from './panel-theme.ts'
 import type { PluginPanelThemeColorKey } from './plugin.ts'
 import { isPluginId } from './id-patterns.ts'
@@ -110,11 +111,11 @@ export interface PanelThemeValidation {
 
 export type PanelThemeValidateIpcResult =
   | { ok: true; value: PanelThemeValidation }
-  | { ok: false; error: import('./ipc').IpcErrorCode }
+  | { ok: false; error: IpcErrorCode }
 
 export type UserPanelThemeIpcResult =
   | { ok: true; value: { themes: UserPanelThemeRecord[]; id?: string } }
-  | { ok: false; error: import('./ipc').IpcErrorCode; validation?: PanelThemeValidation; cancelled?: boolean }
+  | { ok: false; error: IpcErrorCode; validation?: PanelThemeValidation; cancelled?: boolean }
 
 export function isUserPanelThemeId(value: unknown): value is string {
   return typeof value === 'string' && USER_PANEL_THEME_ID_PATTERN.test(value)

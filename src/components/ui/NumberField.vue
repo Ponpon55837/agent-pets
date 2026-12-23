@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { t } from '@/i18n'
+import { t } from '#src/i18n.ts'
 
 const props = withDefaults(defineProps<{
   label: string

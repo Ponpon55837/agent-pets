@@ -3,8 +3,8 @@ import {
   comparePluginSemver,
   selectLatestCompatiblePluginVersion,
 } from './plugin-catalog.ts'
-import type { PluginCatalogDocument, PluginCatalogPanelItem } from '../src/types/plugin-catalog.ts'
-import { asRecord } from './value-guards.ts'
+import type { PluginCatalogDocument, PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
 
 export interface InstalledPluginUpdateState {
   id: string

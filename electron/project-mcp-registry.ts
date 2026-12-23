@@ -5,9 +5,9 @@ import type {
   ProjectMcpProjectRecord,
   ProjectMcpRegistrySnapshot,
   ProjectMcpSetupSummary,
-} from '../src/types/project-mcp.ts'
+} from '#shared/types/project-mcp.ts'
 import { inspectProjectMcp, type ProjectMcpInstallOptions } from './project-mcp-setup.ts'
-import { isRecord } from './value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 const MAX_REGISTRY_BYTES = 64 * 1024
 const MAX_PROJECTS = 128

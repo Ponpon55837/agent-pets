@@ -1,7 +1,8 @@
 import { ref } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import { setPanelThemeState } from '@/composables/usePanelTheme'
-import type { PanelThemeIpcResult, PanelThemeMode, PanelThemeRef, PanelThemeUserImageOptions } from '@/types/panel-theme'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { setPanelThemeState } from '#src/composables/usePanelTheme.ts'
+import type { PanelThemeIpcResult, PanelThemeMode, PanelThemeRef, PanelThemeUserImageOptions } from '#shared/types/panel-theme.ts'
 
 const ERROR_KEY: Record<string, TranslationKey> = {
   image_invalid: 'design.panelTheme.error.imageInvalid',

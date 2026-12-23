@@ -1,4 +1,4 @@
-import type { PermissionRisk } from '../src/types/permission'
+import type { PermissionRisk } from '#shared/types/permission.ts'
 
 // Fail-closed: only an explicit read-only allowlist is `low`; any tool the table does not know
 // (renamed, new, MCP-wrapped) is `high`, so it can never be approved with the global hotkey by accident.

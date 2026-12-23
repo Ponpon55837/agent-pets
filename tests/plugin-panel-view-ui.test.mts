@@ -7,7 +7,7 @@ import {
   maximizedPluginPanelWindowSize,
   shouldResetPluginPanelMaximized,
 } from '../src/utils/plugin-panel-view.ts'
-import type { PluginPanelViewClosedEvent } from '../src/types/plugin.ts'
+import type { PluginPanelViewClosedEvent } from '#shared/types/plugin.ts'
 
 test('stale plugin panel close events cannot hide a newer panel frame', () => {
   const oldEvent: PluginPanelViewClosedEvent = {
@@ -45,7 +45,7 @@ test('plugin panel maximize control exposes its state and translations', () => {
   assert.match(maximizeRule, /inset: var\(--organic-space-2/)
   assert.doesNotMatch(maximizeRule, /backdrop-filter/)
 
-  const localeDirectory = new URL('../src/locales/', import.meta.url)
+  const localeDirectory = new URL('../shared/locales/', import.meta.url)
   const localeFiles = readdirSync(localeDirectory).filter(name => /^[a-z]{2}-[A-Z]{2}\.json$/.test(name))
   assert.ok(localeFiles.length > 0)
   for (const filename of localeFiles) {

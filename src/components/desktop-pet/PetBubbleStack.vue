@@ -1,14 +1,15 @@
 <script setup lang="ts">
 // data-pet-hit-target 是點擊穿透命中測試的依據，每個可點擊泡泡都要保留。
 import { computed } from 'vue'
-import { locale, t, type TranslationKey } from '@/i18n'
-import { useAgentStore } from '@/stores/agentStore'
-import type { BubbleKind } from '@/utils/feed-arbiter'
-import { describeTool } from '@/utils/pet-toast'
-import Button from '@/components/ui/Button.vue'
-import Icon from '@/components/ui/Icon.vue'
-import PermissionBubble from '@/components/permission/PermissionBubble.vue'
-import PermissionNoticeBubble from '@/components/permission/PermissionNoticeBubble.vue'
+import { locale, t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import type { BubbleKind } from '#src/utils/feed-arbiter.ts'
+import { describeTool } from '#src/utils/pet-toast.ts'
+import Button from '#src/components/ui/Button.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import PermissionBubble from '#src/components/permission/PermissionBubble.vue'
+import PermissionNoticeBubble from '#src/components/permission/PermissionNoticeBubble.vue'
 
 defineProps<{
   bubbleSelection: BubbleKind | null
@@ -200,4 +201,4 @@ function openPluginPanelFromFeed(pluginId: string): void {
   <span class="sr-only" role="status" aria-live="polite">{{ stateAnnouncement }}</span>
 </template>
 
-<style scoped src="@/components/DesktopPetBubbles.css"></style>
+<style scoped src="#src/components/DesktopPetBubbles.css"></style>

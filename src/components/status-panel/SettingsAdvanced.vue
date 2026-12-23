@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { t } from '@/i18n'
-import { useAgentStore } from '@/stores/agentStore'
-import { useAppUpdateStore } from '@/stores/appUpdateStore'
-import Button from '@/components/ui/Button.vue'
-import Card from '@/components/ui/Card.vue'
-import Chip from '@/components/ui/Chip.vue'
-import RelativeTime from '@/components/ui/RelativeTime.vue'
-import ToggleRow from '@/components/ui/ToggleRow.vue'
+import { t } from '#src/i18n.ts'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import { useAppUpdateStore } from '#src/stores/appUpdateStore.ts'
+import Button from '#src/components/ui/Button.vue'
+import Card from '#src/components/ui/Card.vue'
+import Chip from '#src/components/ui/Chip.vue'
+import RelativeTime from '#src/components/ui/RelativeTime.vue'
+import ToggleRow from '#src/components/ui/ToggleRow.vue'
 
 const store = useAgentStore()
 const updates = useAppUpdateStore()

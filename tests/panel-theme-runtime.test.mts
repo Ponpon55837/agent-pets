@@ -6,7 +6,7 @@ import test from 'node:test'
 import { PanelThemeRuntime, type PanelThemeRuntimeContext } from '../electron/main/panel-theme-runtime.ts'
 import { parsePluginManifest } from '../electron/plugin-manifest.ts'
 import { prepareUserImage, storeUserImage } from '../electron/panel-theme-images.ts'
-import { PET_THEME_COLOR_PROPERTIES, type PanelThemeState, type PetThemeState } from '../src/types/panel-theme.ts'
+import { PET_THEME_COLOR_PROPERTIES, type PanelThemeState, type PetThemeState } from '#shared/types/panel-theme.ts'
 import { DARK_COLORS, LIGHT_COLORS, manifest, png, theme, woff2 } from './support/panel-theme-fixtures.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

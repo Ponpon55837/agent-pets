@@ -12,7 +12,7 @@ import {
 import { createLocalPortTokenSigner } from '../electron/plugin-local-ports-token.ts'
 import { PortInventoryUnavailableError } from '../electron/port-inventory.ts'
 import { createProcessControl, type ProcessControl } from '../electron/port-inventory-process-control.ts'
-import { isProtectedProcessName, localPortProcessInfo, type PortInventoryEntry, type PortInventorySnapshot } from '../src/types/local-ports.ts'
+import { isProtectedProcessName, localPortProcessInfo, type PortInventoryEntry, type PortInventorySnapshot } from '#shared/types/local-ports.ts'
 
 const START = 1_700_000_000_000
 

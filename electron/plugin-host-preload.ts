@@ -1,4 +1,4 @@
-import { IPC_CHANNELS } from './ipc/channels'
+import { IPC_CHANNELS } from './ipc/channels.ts'
 import { ipcRenderer } from 'electron'
 
 ipcRenderer.on(IPC_CHANNELS.pluginHostPort, event => {

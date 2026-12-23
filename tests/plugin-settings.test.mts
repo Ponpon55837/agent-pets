@@ -6,7 +6,7 @@ import test from 'node:test'
 import { PluginSecretsStore } from '../electron/plugin-secrets.ts'
 import { PluginSettingsStore, publishPluginSettingsChanged } from '../electron/plugin-settings.ts'
 import { PluginSecretConsentStore, PLUGIN_SECRET_CONSENT_FILENAME } from '../electron/plugin-secret-consent.ts'
-import type { PluginManifest } from '../src/types/plugin.ts'
+import type { PluginManifest } from '#shared/types/plugin.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

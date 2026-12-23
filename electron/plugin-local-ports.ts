@@ -1,5 +1,5 @@
-import type { LocalPortEntry, LocalPortSnapshot, PortInventoryEntry, PortInventorySnapshot } from '../src/types/local-ports.ts'
-import type { PluginErrorCode } from '../src/types/plugin.ts'
+import type { LocalPortEntry, LocalPortSnapshot, PortInventoryEntry, PortInventorySnapshot } from '#shared/types/local-ports.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { PORT_INVENTORY_CACHE_TTL_MS, type PortInventoryListOptions } from './port-inventory.ts'
 import { createLocalPortTokenSigner, type LocalPortTokenSigner } from './plugin-local-ports-token.ts'
 import type { SlidingWindowLimiter } from './sliding-window-limiter.ts'

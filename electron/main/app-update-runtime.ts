@@ -5,9 +5,9 @@ import {
 import { AppUpdateStore, type AppUpdateStored } from '../app-update-store.ts'
 import { DailyCheckSchedule } from '../daily-check-schedule.ts'
 import { SlidingWindowLimiter } from '../sliding-window-limiter.ts'
-import { isRecord } from '../value-guards.ts'
-import type { AppUpdateCheckResponse, AppUpdateResult, AppUpdateState } from '../../src/types/app-update.ts'
-import type { TranslationKey, TranslationParams } from '../../src/i18n'
+import { isRecord } from '#shared/utils/value-guards.ts'
+import type { AppUpdateCheckResponse, AppUpdateResult, AppUpdateState } from '#shared/types/app-update.ts'
+import type { TranslationKey, TranslationParams } from '#shared/i18n.ts'
 import type { MainState } from './state.ts'
 
 // 只檢查並提示，不下載也不安裝（未簽章建置無法安全自動更新）。

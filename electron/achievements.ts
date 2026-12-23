@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createRequire } from 'node:module'
-import { LOCAL_USAGE_ADAPTER_IDS, LOCAL_USAGE_SOURCES, type AgentStatusEvent } from '../src/types/agent.ts'
-import { DEFAULT_PET_ID, isValidPetId } from '../src/utils/pet-id.ts'
-import type { ProgressionSnapshot } from '../src/types/progression.ts'
+import { LOCAL_USAGE_ADAPTER_IDS, LOCAL_USAGE_SOURCES, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
+import type { ProgressionSnapshot } from '#shared/types/progression.ts'
 import {
   ACHIEVEMENT_DEFINITIONS,
   evaluateAchievements,
@@ -13,13 +13,13 @@ import {
   type AchievementSnapshot,
   type AchievementTokenQuality,
   type AchievementUnlock,
-} from '../src/types/achievement.ts'
-import { localDateKey, localHour as localHourOf } from '../src/utils/local-date.ts'
+} from '#shared/types/achievement.ts'
+import { localDateKey, localHour as localHourOf } from '#shared/utils/local-date.ts'
 import { MAX_TOKEN_COUNT } from './event-normalizer.ts'
 import { applyWalPragmas, type SqlitePragmaState } from './sqlite-pragmas.ts'
 import { optimizeAndVacuum } from './sqlite-maintenance.ts'
 import { StatementCache } from './sqlite-statements.ts'
-import { isProjectId } from '../src/types/id-patterns.ts'
+import { isProjectId } from '#shared/types/id-patterns.ts'
 
 type SqliteRow = Record<string, unknown>
 

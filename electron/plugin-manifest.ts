@@ -1,18 +1,18 @@
 import { isIP } from 'node:net'
 import { parsePetBehaviorManifest } from './pet-behavior-manifest.ts'
 import { normalizePluginEventSourceFamily } from './plugin-event-source.ts'
-import { PanelThemeValidationError, parsePanelThemes } from './plugin-panel-themes.ts'
-import { SUPPORTED_LOCALES } from '../src/types/locale.ts'
-import { PLUGIN_CONTRIBUTION_REGISTRY } from '../src/types/plugin.ts'
-import { isPluginId, isPluginCommandId, isSemverCore } from '../src/types/id-patterns.ts'
+import { PanelThemeValidationError, parsePanelThemes } from '#shared/panel-theme/panel-themes.ts'
+import { SUPPORTED_LOCALES } from '#shared/types/locale.ts'
+import { PLUGIN_CONTRIBUTION_REGISTRY } from '#shared/types/plugin.ts'
+import { isPluginId, isPluginCommandId, isSemverCore } from '#shared/types/id-patterns.ts'
 import type {
   PluginLocalizedText,
   PluginManifest,
   PluginSettingDefinition,
   PluginSettingScalar,
   PluginSettingsSchema,
-} from '../src/types/plugin.ts'
-import { isRecord } from './value-guards.ts'
+} from '#shared/types/plugin.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 const SECRET_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/
 const PROPERTY_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/

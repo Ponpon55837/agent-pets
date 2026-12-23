@@ -17,10 +17,10 @@ import type {
   ProjectMcpRemovalResult,
   ProjectMcpRemovalSummary,
   ProjectMcpSetupSummary,
-} from '../src/types/project-mcp.ts'
-import { PROJECT_MCP_CLIENTS } from '../src/types/project-mcp.ts'
+} from '#shared/types/project-mcp.ts'
+import { PROJECT_MCP_CLIENTS } from '#shared/types/project-mcp.ts'
 import { currentAgentConfigDirs } from './agent-config-dirs.ts'
-import { isRecord } from './value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 const MAX_CONFIG_BYTES = 1024 * 1024
 const SERVER_NAME = 'agent-pets'

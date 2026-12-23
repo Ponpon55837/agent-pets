@@ -1,11 +1,11 @@
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron'
-import type { DesktopPreferences, DesktopPreferencesPatch } from '../src/types/desktop'
-import type { PetWindowMode } from '../src/types/pet-window'
-import { createAttentionBitmap } from './tray-icon'
-import { buildPluginTrayMenu, type PluginTrayCommandItem } from './plugin-tray'
-import { buildTrayMenuTemplate } from './tray-menu'
-import { locale, t } from '../src/i18n'
-import { EMPTY_ATTENTION, type AttentionSummary } from './attention-tracker'
+import type { DesktopPreferences, DesktopPreferencesPatch } from '#shared/types/desktop.ts'
+import type { PetWindowMode } from '#shared/types/pet-window.ts'
+import { createAttentionBitmap } from './tray-icon.ts'
+import { buildPluginTrayMenu, type PluginTrayCommandItem } from './plugin-tray.ts'
+import { buildTrayMenuTemplate } from './tray-menu.ts'
+import { locale, t } from './i18n.ts'
+import { EMPTY_ATTENTION, type AttentionSummary } from './attention-tracker.ts'
 
 interface DesktopTrayActions {
   getPreferences: () => DesktopPreferences

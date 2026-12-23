@@ -1,4 +1,4 @@
-import type { HistoryTokenUsageRecord } from '../../src/types/history'
+import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
 import type { HistoryStore } from '../history.ts'
 import type { LocalUsageReader, LocalUsageReaderOptions } from '../local-usage.ts'
 import { openWithCorruptionRecovery } from './db-recovery.ts'

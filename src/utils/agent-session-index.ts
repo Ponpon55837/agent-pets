@@ -1,4 +1,4 @@
-import type { AgentSession, AgentState } from '@/types/agent'
+import type { AgentSession, AgentState } from '#shared/types/agent.ts'
 
 interface HeapEntry {
   key: string

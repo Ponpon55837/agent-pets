@@ -5,7 +5,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import type { PresentationIntentResult, PresentationStatusSnapshot } from '../src/types/presentation.ts'
+import type { PresentationIntentResult, PresentationStatusSnapshot } from '#shared/types/presentation.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 interface JsonRpcResponse<T = unknown> {

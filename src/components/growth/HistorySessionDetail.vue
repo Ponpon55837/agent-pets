@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { t, type TranslationKey } from '@/i18n'
-import { isAgentState } from '@/types/agent'
+import { t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { isAgentState } from '#shared/types/agent.ts'
 import {
   HISTORY_SESSION_TIMELINE_MAX,
   type HistorySessionDetail,
   type HistorySessionListItem,
   type HistorySessionOutcome,
-} from '@/types/history'
-import { useHistoryFormat } from '@/composables/useHistoryFormat'
-import Dialog from '@/components/ui/Dialog.vue'
-import SegmentedControl, { type SegmentedOption } from '@/components/ui/SegmentedControl.vue'
-import Skeleton from '@/components/ui/Skeleton.vue'
-import { agentDisplayName } from '@/utils/agent-label'
-import { AGENT_STATE_PRESENTATION } from '@/utils/agent-state-presentation'
-import { formatDateTime, formatTimeFull } from '@/utils/intl-format'
-import { buildTimelineRows, type TimelineOrder } from '@/utils/history-timeline'
-import { stateAriaLabel } from '@/utils/state-aria'
+} from '#shared/types/history.ts'
+import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
+import Dialog from '#src/components/ui/Dialog.vue'
+import SegmentedControl, { type SegmentedOption } from '#src/components/ui/SegmentedControl.vue'
+import Skeleton from '#src/components/ui/Skeleton.vue'
+import { agentDisplayName } from '#src/utils/agent-label.ts'
+import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
+import { formatDateTime, formatTimeFull } from '#src/utils/intl-format.ts'
+import { buildTimelineRows, type TimelineOrder } from '#src/utils/history-timeline.ts'
+import { stateAriaLabel } from '#src/utils/state-aria.ts'
 
 const props = defineProps<{ session: HistorySessionListItem | null; projectName: string }>()
 const emit = defineEmits<{ close: [] }>()

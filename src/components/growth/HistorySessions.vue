@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { t, tPlural, type TranslationKey } from '@/i18n'
-import { useHistoryFormat } from '@/composables/useHistoryFormat'
-import { useAgentStore } from '@/stores/agentStore'
-import { AGENT_ADAPTER_REGISTRY } from '@/types/agent-adapter'
+import { t, tPlural } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import { AGENT_ADAPTER_REGISTRY } from '#shared/types/agent-adapter.ts'
 import {
   HISTORY_SESSION_OUTCOMES,
   HISTORY_SESSION_PAGE_DEFAULT,
@@ -12,16 +13,16 @@ import {
   type HistorySessionListItem,
   type HistorySessionOutcome,
   type HistorySessionQuery,
-} from '@/types/history'
-import { agentDisplayName } from '@/utils/agent-label'
-import { formatDateTime } from '@/utils/intl-format'
-import GrowthEmptyState from '@/components/growth/GrowthEmptyState.vue'
-import HistorySessionDetail from '@/components/growth/HistorySessionDetail.vue'
-import Badge from '@/components/ui/Badge.vue'
-import Button from '@/components/ui/Button.vue'
-import Input from '@/components/ui/Input.vue'
-import Select from '@/components/ui/Select.vue'
-import TextField from '@/components/ui/TextField.vue'
+} from '#shared/types/history.ts'
+import { agentDisplayName } from '#src/utils/agent-label.ts'
+import { formatDateTime } from '#src/utils/intl-format.ts'
+import GrowthEmptyState from '#src/components/growth/GrowthEmptyState.vue'
+import HistorySessionDetail from '#src/components/growth/HistorySessionDetail.vue'
+import Badge from '#src/components/ui/Badge.vue'
+import Button from '#src/components/ui/Button.vue'
+import Input from '#src/components/ui/Input.vue'
+import Select from '#src/components/ui/Select.vue'
+import TextField from '#src/components/ui/TextField.vue'
 
 const props = defineProps<{ active: boolean; rangeDays: number; projectId: string }>()
 const store = useAgentStore()

@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import type { AgentStatusEvent } from '../src/types/agent.ts'
-import type { HostAppId } from '../src/types/host-app.ts'
+import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import type { HostAppId } from '#shared/types/host-app.ts'
 import type { WindowsActivationResult } from '../electron/windows-window-activator.ts'
 import {
   activateMacBundle,

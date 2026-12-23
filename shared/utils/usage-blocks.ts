@@ -1,4 +1,4 @@
-import type { HistoryUsageBlock } from '@/types/history'
+import type { HistoryUsageBlock } from '../types/history.ts'
 
 export const USAGE_BLOCK_MS = 5 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000

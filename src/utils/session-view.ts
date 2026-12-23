@@ -1,4 +1,4 @@
-import type { AgentSession, AgentSource, AgentState } from '../types/agent.ts'
+import type { AgentSession, AgentSource, AgentState } from '#shared/types/agent.ts'
 
 export type SessionBucket = 'attention' | 'running' | 'other'
 export type SessionFilter = 'all' | 'attention' | 'running'

@@ -15,7 +15,7 @@ test('i18n keeps <html lang> in sync with the locale', () => {
 test('every agent state has a localized aria label in both locales', () => {
   const states = ['offline', 'idle', 'thinking', 'tool-running', 'waiting-permission', 'waiting-input', 'success', 'error']
   for (const lang of ['zh-TW', 'en-US']) {
-    const d = JSON.parse(readFileSync(join(root, 'locales', 'design', `${lang}.json`), 'utf8'))
+    const d = JSON.parse(readFileSync(join(root, '..', 'shared', 'locales', 'design', `${lang}.json`), 'utf8'))
     for (const s of states) assert.ok(d[`design.state.${s}`], `${lang} missing state ${s}`)
   }
 })

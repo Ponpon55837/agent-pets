@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { t } from '@/i18n'
-import Button from '@/components/ui/Button.vue'
-import Icon from '@/components/ui/Icon.vue'
-import type { LocalServerHealth } from '@/types/reliability'
+import { t } from '#src/i18n.ts'
+import Button from '#src/components/ui/Button.vue'
+import Icon from '#src/components/ui/Icon.vue'
+import type { LocalServerHealth } from '#shared/types/reliability.ts'
 
 const servers = ref<LocalServerHealth[]>([])
 let dispose: (() => void) | null = null

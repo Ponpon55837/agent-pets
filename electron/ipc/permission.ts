@@ -1,8 +1,8 @@
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
-import type { PermissionBroker } from '../permission-broker'
-import type { PermissionAuditEntry } from '../../src/types/permission'
+import type { PermissionBroker } from '../permission-broker.ts'
+import type { PermissionAuditEntry } from '#shared/types/permission.ts'
 import { IPC_CHANNELS } from './channels.ts'
-import { isRecord } from '../value-guards.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
 
 export interface PermissionIpcDependencies {
   ipcMain: Pick<IpcMain, 'handle'>

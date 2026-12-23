@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { AGENT_SOURCE_REGISTRY, AGENT_STATES, FAMILY_SOURCES, isAgentState } from '../src/types/agent.ts'
-import { DEPLOY_FILES } from '../src/types/local-wire.ts'
+import { AGENT_SOURCE_REGISTRY, AGENT_STATES, FAMILY_SOURCES, isAgentState } from '#shared/types/agent.ts'
+import { DEPLOY_FILES } from '#shared/types/local-wire.ts'
 import {
   CLAUDE_PERMISSION_WAIT_MAX_SECONDS,
   CLAUDE_PERMISSION_WAIT_MIN_SECONDS,
-} from '../src/types/permission.ts'
-import { PRESENTATION_REACTIONS } from '../src/types/presentation.ts'
+} from '#shared/types/permission.ts'
+import { PRESENTATION_REACTIONS } from '#shared/types/presentation.ts'
 import {
   PRESENTATION_MAX_MESSAGE_LENGTH,
   PRESENTATION_MAX_TTL_MS,
   PRESENTATION_MIN_TTL_MS,
 } from '../electron/presentation-controller.ts'
-import { isValidPetId } from '../src/utils/pet-id.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { openCodePluginContent } from '../electron/setup.ts'
 
 // integrations/*.mjs 與 OpenCode plugin 模板在 app 之外執行，不能 import TS，字面值靠這些測試同步。

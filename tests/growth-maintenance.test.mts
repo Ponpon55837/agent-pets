@@ -16,7 +16,7 @@ import { createDbMaintenanceService } from '../electron/main/db-maintenance-serv
 import { createGrowthService, type GrowthState } from '../electron/main/growth-service.ts'
 import { ProgressionStore } from '../electron/progression.ts'
 import { SqliteBusyError, optimizeAndVacuum, sqliteFootprintBytes } from '../electron/sqlite-maintenance.ts'
-import { GROWTH_RESET_TOKEN_TTL_MS, type GrowthResetResult } from '../src/types/growth-maintenance.ts'
+import { GROWTH_RESET_TOKEN_TTL_MS, type GrowthResetResult } from '#shared/types/growth-maintenance.ts'
 import { formatBytes } from '../src/utils/bytes-format.ts'
 import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'

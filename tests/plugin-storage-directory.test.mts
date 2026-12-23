@@ -8,7 +8,7 @@ import { PluginBroker } from '../electron/plugin-broker.ts'
 import { PluginFeedController } from '../electron/plugin-feed.ts'
 import { PluginRegistry } from '../electron/plugin-registry.ts'
 import { PLUGIN_STORAGE_DIRECTORY_NAMES, pluginStorageDirectoryName } from '../electron/plugin-storage-directory.ts'
-import type { PluginManifest } from '../src/types/plugin.ts'
+import type { PluginManifest } from '#shared/types/plugin.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const NAME = { 'zh-TW': '測試', 'en-US': 'Test' }

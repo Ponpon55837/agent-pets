@@ -5,7 +5,7 @@ import {
   type DbMaintenanceResult,
   type GrowthResetArmResult,
   type GrowthResetResult,
-} from '../../src/types/growth-maintenance.ts'
+} from '#shared/types/growth-maintenance.ts'
 import { IPC_CHANNELS } from './channels.ts'
 import { handleTrusted } from './trusted.ts'
 

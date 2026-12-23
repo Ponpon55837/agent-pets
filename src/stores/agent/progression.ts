@@ -1,7 +1,7 @@
 import { ref, shallowRef } from 'vue'
-import type { AchievementSnapshot, AchievementUnlock } from '@/types/achievement'
-import { ACHIEVEMENT_DEFINITIONS } from '@/types/achievement'
-import type { ProgressionSnapshot } from '@/types/progression'
+import type { AchievementSnapshot, AchievementUnlock } from '#shared/types/achievement.ts'
+import { ACHIEVEMENT_DEFINITIONS } from '#shared/types/achievement.ts'
+import type { ProgressionSnapshot } from '#shared/types/progression.ts'
 import {
   levelUpFromAward,
   normalizeProgressionAwardEvent,
@@ -9,8 +9,8 @@ import {
   recentAwardsFromEvent,
   type LevelUpEvent,
   type RecentAward,
-} from '@/utils/progression-events'
-import { isValidPetId } from '@/utils/pet-id'
+} from '#src/utils/progression-events.ts'
+import { isValidPetId } from '#shared/utils/pet-id.ts'
 
 const ACHIEVEMENT_DEFINITION_BY_ID = new Map(ACHIEVEMENT_DEFINITIONS.map(entry => [entry.id, entry]))
 const EVOLUTION_STAGES = new Set(['egg', 'baby', 'teen', 'adult', 'master'])

@@ -1,10 +1,11 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
-import { locale, t, type TranslationKey } from '@/i18n'
-import type { PluginInstallPlan, PluginPanelPlugin } from '@/types/plugin'
-import type { PluginCatalogPanelItem } from '@/types/plugin-catalog'
-import { installAcknowledgementReasons, permissionUnitsOfPlan } from '@/utils/plugin-permissions'
-import { toPermissionGroupViews, type PermissionGroupView } from '@/utils/plugin-permission-copy'
-import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '@/composables/plugin/panel-deps'
+import { locale, t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import type { PluginInstallPlan, PluginPanelPlugin } from '#shared/types/plugin.ts'
+import type { PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
+import { installAcknowledgementReasons, permissionUnitsOfPlan } from '#src/utils/plugin-permissions.ts'
+import { toPermissionGroupViews, type PermissionGroupView } from '#src/utils/plugin-permission-copy.ts'
+import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginInstallDeps {
   enabledGlobally: ComputedRef<boolean>

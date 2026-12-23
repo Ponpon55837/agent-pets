@@ -10,7 +10,7 @@ import {
   LOCAL_WIRE_HEADERS,
   LOCAL_WIRE_HOST,
   LOCAL_WIRE_PATHS,
-} from '../src/types/local-wire.ts'
+} from '#shared/types/local-wire.ts'
 import { hookStartupMarkerName } from '../electron/main/hook-startup-marker.ts'
 import { isAgentPetsHook } from '../electron/hook-config.ts'
 import { redactText } from '../electron/diagnostics/redact.ts'

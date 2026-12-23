@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import { validatePluginNetUrl } from './plugin-net.ts'
-import type { PluginCatalogDocument, PluginCatalogPlugin, PluginCatalogVersion } from '../src/types/plugin-catalog.ts'
-import type { PluginLocalizedText } from '../src/types/plugin.ts'
-import type { PluginCatalogError } from '../src/types/ipc.ts'
-import { isPluginId, isKeyFingerprint, isSemverCore } from '../src/types/id-patterns.ts'
-import { isRecord } from './value-guards.ts'
-export type { PluginCatalogError } from '../src/types/ipc.ts'
+import type { PluginCatalogDocument, PluginCatalogPlugin, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
+import type { PluginLocalizedText } from '#shared/types/plugin.ts'
+import type { PluginCatalogError } from '#shared/types/ipc.ts'
+import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-patterns.ts'
+import { isRecord } from '#shared/utils/value-guards.ts'
+export type { PluginCatalogError } from '#shared/types/ipc.ts'
 
 export const PLUGIN_CATALOG_MAX_BYTES = 1024 * 1024
 export const PLUGIN_CATALOG_MAX_PLUGINS = 500

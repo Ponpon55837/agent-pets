@@ -16,7 +16,7 @@ import {
   panelMaxSize,
   parsePanelUserSize,
   serializePanelUserSize,
-} from '../src/utils/panel-layout.ts'
+} from '#shared/utils/panel-layout.ts'
 import { INITIAL_PANEL_ROUTE, panelResizeRequest, reducePanelRoute, type PanelRouteAction, type PanelRouteState } from '../src/utils/panel-route.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 

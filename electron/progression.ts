@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { AgentStatusEvent, AgentState } from '../src/types/agent'
-import { DEFAULT_PET_ID, isValidPetId } from '../src/utils/pet-id.ts'
+import type { AgentStatusEvent, AgentState } from '#shared/types/agent.ts'
+import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
 import {
   ACTIVE_CODING_INTERVAL_MS,
   ACTIVE_CODING_MAX_POINTS_PER_SESSION,
@@ -14,8 +14,8 @@ import {
   type ProgressionInsights,
   type ProgressionLedgerEntry,
   type ProgressionSnapshot,
-} from '../src/types/progression.ts'
-import { localDateKey, previousLocalDate } from '../src/utils/local-date.ts'
+} from '#shared/types/progression.ts'
+import { localDateKey, previousLocalDate } from '#shared/utils/local-date.ts'
 import { applyWalPragmas, type SqlitePragmaState } from './sqlite-pragmas.ts'
 import { optimizeAndVacuum } from './sqlite-maintenance.ts'
 import { StatementCache } from './sqlite-statements.ts'

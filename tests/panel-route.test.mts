@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PANEL_SIZES } from '../src/utils/panel-layout.ts'
+import { PANEL_SIZES } from '#shared/utils/panel-layout.ts'
 import { INITIAL_PANEL_ROUTE, panelSizeFor, reducePanelRoute, type PanelRouteState } from '../src/utils/panel-route.ts'
 
 const settings: PanelRouteState = { view: 'settings', overlay: null }

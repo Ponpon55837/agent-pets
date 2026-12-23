@@ -1,4 +1,4 @@
-import type { PluginErrorCode } from '../src/types/plugin.ts'
+import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { validatePluginNetUrl } from './plugin-net.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 

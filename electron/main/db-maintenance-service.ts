@@ -1,6 +1,6 @@
 import { statfs as fsStatfs } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { DbMaintenanceResult } from '../../src/types/growth-maintenance.ts'
+import type { DbMaintenanceResult } from '#shared/types/growth-maintenance.ts'
 import { SqliteBusyError, sqliteFootprintBytes } from '../sqlite-maintenance.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000

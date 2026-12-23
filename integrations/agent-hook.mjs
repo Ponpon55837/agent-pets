@@ -15,7 +15,7 @@ const RESPOND_OPT_IN_PATH = path.join(DEPLOY_DIR, 'claude-permission-respond')
 const POLL_INTERVAL_MS = 450
 const MIN_WAIT_SECONDS = 15
 const MAX_WAIT_SECONDS = 120
-// 與 src/types/id-patterns.ts 的 OPAQUE_ID_128_PATTERN 相同（hook 由 Node 直接執行，不能匯入 TS）。
+// 與 shared/types/id-patterns.ts 的 OPAQUE_ID_128_PATTERN 相同（hook 由 Node 直接執行，不能匯入 TS）。
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/
 // 請求一旦交給作業系統，app 晚點才讀也收得到，所以長時限只涵蓋送出；機器很忙時這段可能近 1 秒。
 const SEND_DEADLINE_MS = 1500

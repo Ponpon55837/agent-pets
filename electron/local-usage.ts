@@ -4,8 +4,8 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { extname, join, relative } from 'node:path'
 import { safeModelId, type HistoryStore } from './history.ts'
 import { MAX_TOKEN_COUNT } from './event-normalizer.ts'
-import { asRecord } from './value-guards.ts'
-import type { HistoryTokenUsageRecord } from '../src/types/history.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
+import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
 
 export type UsageProvider = 'codex' | 'claude-code'
 

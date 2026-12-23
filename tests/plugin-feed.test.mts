@@ -11,7 +11,7 @@ import {
   type PluginFeedGlobalState,
   type PluginFeedPluginState,
 } from '../electron/plugin-feed.ts'
-import type { PluginFeedItem } from '../src/types/plugin.ts'
+import type { PluginFeedItem } from '#shared/types/plugin.ts'
 
 interface Harness {
   controller: PluginFeedController

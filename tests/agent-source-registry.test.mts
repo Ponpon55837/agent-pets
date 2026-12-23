@@ -22,8 +22,8 @@ import {
   QUOTA_FAMILY_KEYS,
   SOURCE_FAMILIES,
   SOURCE_LABELS,
-} from '../src/types/agent.ts'
-import { AGENT_ADAPTER_REGISTRY } from '../src/types/agent-adapter.ts'
+} from '#shared/types/agent.ts'
+import { AGENT_ADAPTER_REGISTRY } from '#shared/types/agent-adapter.ts'
 import { classifyNotification } from '../electron/notification-policy.ts'
 import { localUsageKeySource } from '../electron/history-sessions.ts'
 import { PLUGIN_EVENT_SOURCE_RESERVED_FAMILIES } from '../electron/plugin-event-source.ts'

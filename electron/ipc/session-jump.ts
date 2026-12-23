@@ -1,10 +1,10 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
-import { isAgentSource } from '../../src/types/agent.ts'
-import { isSessionJumpAction, type SessionJumpAction, type SessionJumpResult } from '../../src/types/session-jump.ts'
+import { isAgentSource } from '#shared/types/agent.ts'
+import { isSessionJumpAction, type SessionJumpAction, type SessionJumpResult } from '#shared/types/session-jump.ts'
 import { sessionJumpKey } from '../session-jump.ts'
 import { IPC_CHANNELS } from './channels.ts'
 import { MAX_SESSION_ID_LENGTH } from '../event-normalizer.ts'
-import { asRecord } from '../value-guards.ts'
+import { asRecord } from '#shared/utils/value-guards.ts'
 
 
 export interface SessionJumpIpcDependencies {

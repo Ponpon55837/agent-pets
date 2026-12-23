@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref, type Ref } from 'vue'
-import { useAgentStore } from '@/stores/agentStore'
-import type { PresentationReaction } from '@/types/presentation'
+import { useAgentStore } from '#src/stores/agentStore.ts'
+import type { PresentationReaction } from '#shared/types/presentation.ts'
 
 interface PetAnimationHandle {
   playReaction: (reaction?: PresentationReaction) => void
