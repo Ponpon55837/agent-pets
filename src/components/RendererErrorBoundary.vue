@@ -8,13 +8,13 @@ import Icon from '#src/components/ui/Icon.vue'
 const failed = ref(false)
 
 onErrorCaptured(() => {
-  // The error itself is reported by app.config.errorHandler.
+  // 不回傳 false：錯誤要繼續傳到 app.config.errorHandler 才會回報給主程序。
   failed.value = true
-  return false
 })
 
 function reload() {
-  if (backend()?.reloadRenderer) backend()!.reloadRenderer()
+  const api = backend()
+  if (api?.reloadRenderer) api.reloadRenderer()
   else window.location.reload()
 }
 </script>
