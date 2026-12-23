@@ -51,13 +51,13 @@ function fixture() {
     accept: () => { consented = true },
   }
   const deps: PluginSettingsIpcDependencies = {
-    isPluginPanelPluginId: value => value === 'sample-plugin',
     getPluginContext: () => context,
-    getSettingsStore: () => fakeService<PluginSettingsStore>(settingsStore),
-    getSecretsStore: () => fakeService<PluginSecretsStore>(secretsStore),
-    getSecretConsentStore: () => fakeService<PluginSecretConsentStore>(consentStore),
+    suite: () => ({
+      settings: fakeService<PluginSettingsStore>(settingsStore),
+      secrets: fakeService<PluginSecretsStore>(secretsStore),
+      secretConsent: fakeService<PluginSecretConsentStore>(consentStore),
+    }),
     notifySettingsChanged: (_pluginId, values) => calls.push(`settings:notify:${Object.keys(values).join(',')}`),
-    pluginPanelError: () => 'plugin_action_failed',
   }
   registerIpc(ipcMain, ipcWindows, { pluginSettings: createPluginSettingsIpc(deps) })
   return { handlers, panelEvent, calls, setConsented(value: boolean) { consented = value }, getSecretConfigured: () => secretConfigured }
@@ -96,7 +96,7 @@ test('settings and secret IPC reject undeclared plugin ids, secret keys, and inv
   const state = fixture()
   const setSettings = state.handlers.get('plugin-settings-set')!
   const setSecret = state.handlers.get('plugin-secret-set')!
-  assert.deepEqual(setSettings(state.panelEvent, 'unknown', {}), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(setSettings(state.panelEvent, 'Not A Plugin', {}), { ok: false, error: 'invalid_request' })
   assert.deepEqual(setSecret(state.panelEvent, 'sample-plugin', 'other', 'x'), { ok: false, error: 'not_permitted' })
   assert.deepEqual(setSecret(state.panelEvent, 'sample-plugin', 'accessToken', 2), { ok: false, error: 'invalid_request' })
 })

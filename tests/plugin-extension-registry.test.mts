@@ -95,7 +95,7 @@ test('remaining production double assertions document narrow external API seams'
       assert.match(explanation, /Node's bundled declarations|structural test seam|structural controller seam|Electron's concrete Session/, file)
     }
   }
-  assert.equal(total, 6)
+  assert.equal(total, 3)
 })
 
 test('Electron preload and renderer use one shared API type contract', () => {

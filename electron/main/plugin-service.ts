@@ -1,8 +1,8 @@
-import { createPendingPluginInstalls, type PendingPluginInstalls } from '../plugin-pending-installs.ts'
 import type { PluginPanelResult } from '#shared/types/plugin.ts'
 import { validatePluginPanelViewBounds, readPluginPanelRect } from '../plugin-panel-window.ts'
 import { isPluginPanelPluginId } from '../plugin-panel-validation.ts'
 import { pluginStorageDirectoryName } from '../plugin-storage-directory.ts'
+import { createPluginOperations, type PluginOperations } from './plugin-operations.ts'
 import { createPluginContexts, type PluginContexts, type PluginContextsDeps } from './plugin-contexts.ts'
 import { disposePluginSuite, type PluginSuite } from './plugin-suite.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
@@ -13,12 +13,17 @@ export interface PluginServiceDeps {
   windows: WindowPair
   versionRoot: PluginContextsDeps['versionRoot']
   dndEnabled(): boolean
-  createSuite(contexts: PluginContexts, live: () => PluginSuite | null, sync: () => Promise<void>): PluginSuite
+  createSuite(
+    contexts: PluginContexts,
+    live: () => PluginSuite | null,
+    sync: () => Promise<void>,
+    disableCrashed: PluginOperations['disableCrashed'],
+  ): PluginSuite
   onSkinsChanged(removedPetIds: string[]): void
   onSynced(): void
 }
 
-export interface PluginService {
+export interface PluginService extends Omit<PluginOperations, 'disableCrashed'> {
   contexts: PluginContexts
   /** 啟動前、啟動失敗與結束後都是 null。 */
   suite(): PluginSuite | null
@@ -26,8 +31,6 @@ export interface PluginService {
   /** 偏好、安裝或授權改變之後，把所有控制器帶到新的狀態。 */
   sync(): Promise<void>
   openPanelView(pluginId: string, openToken: number, frame: unknown, content: unknown): Promise<PluginPanelResult<{ opened: true; openToken: number }>>
-  pendingInstalls: PendingPluginInstalls
-  developerSourceFolders: Map<string, string>
   dispose(): void
 }
 
@@ -45,9 +48,16 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     reportLimit: (pluginId, source) => current?.broker.recordSystemDiagnostic(pluginId, 'too_many_enabled', source),
   })
 
+  const { disableCrashed, ...operations } = createPluginOperations({
+    suite: live,
+    contexts,
+    sync: () => sync(),
+    sourceFolders: developerSourceFolders,
+  })
+
   async function start(): Promise<void> {
     if (current) return
-    current = deps.createSuite(contexts, live, sync)
+    current = deps.createSuite(contexts, live, sync, disableCrashed)
     await contexts.refresh()
     try { current?.themes.sweep() } catch {}
     syncThemes()
@@ -73,14 +83,15 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
         report('invalid_request')
         return
       }
-      const { token, kind, requiresReconsent, pluginId: plannedId } = planned.value
-      const refused = plannedId !== pluginId || kind === 'incompatible' ? 'invalid_request' : requiresReconsent ? 'not_permitted' : null
+      const plan = planned.value
+      const { token } = plan
+      const refused = plan.pluginId !== pluginId || plan.kind === 'incompatible' ? 'invalid_request' : plan.requiresReconsent ? 'not_permitted' : null
       if (refused) {
         suite.registry.discardPlan(token)
         report(refused)
         return
       }
-      if (!suite.registry.install(token, false).ok) {
+      if (!suite.registry.install(token).ok) {
         suite.registry.discardPlan(token)
         report('invalid_request')
         return
@@ -156,8 +167,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     start,
     sync,
     openPanelView,
-    pendingInstalls: createPendingPluginInstalls(),
-    developerSourceFolders,
+    ...operations,
     dispose: () => {
       const suite = current
       // 先清空再釋放：釋放過程觸發的回呼就會看到「已停用」。

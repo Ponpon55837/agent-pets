@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test, { type TestContext } from 'node:test'
 import {
+  createCatalogNetworkGateway,
   createPluginCatalogService,
   decodeCatalogBase64,
 } from '../electron/main/plugin-catalog-service.ts'
@@ -28,6 +29,7 @@ function setup(t: TestContext, options: FakeOptions = {}) {
   try { t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] }) } catch {}
   const calls: string[] = []
   let available = options.available ?? true
+  const settings = { url: CATALOG_URL }
   const plugins = {
     // 沒有給網路時，任何一次連線都算錯。
     network: fakeService<PluginNetworkClient>(options.network ?? { fetch: async () => { throw new Error('unexpected network access') } }),
@@ -36,7 +38,7 @@ function setup(t: TestContext, options: FakeOptions = {}) {
       get: () => ({
         onlineCatalogEnabled: options.enabled ?? false,
         dailyUpdateCheck: true,
-        catalogUrl: CATALOG_URL,
+        catalogUrl: settings.url,
       }),
       getLastCatalogAutoCheckDay: () => { calls.push('due?'); return options.lastDay ?? null },
       setLastCatalogAutoCheckDay: (day: string) => { calls.push(`day:${day}`) },
@@ -50,7 +52,8 @@ function setup(t: TestContext, options: FakeOptions = {}) {
     appVersion: () => '1.13.1',
     translate: (key, params) => `${key}${params ? JSON.stringify(params) : ''}`,
   })
-  return { service, calls, wakes: () => calls.filter(call => call === 'due?').length, setAvailable: (value: boolean) => { available = value } }
+  const gateway = () => createCatalogNetworkGateway(() => (available ? plugins.network : undefined))
+  return { service, gateway, settings, options, calls, wakes: () => calls.filter(call => call === 'due?').length, setAvailable: (value: boolean) => { available = value } }
 }
 
 function withE2e(value: unknown, body: () => Promise<void>): Promise<void> {
@@ -112,14 +115,23 @@ test('dispose before any initialization is a no-op', t => {
   assert.equal(wakes(), 0)
 })
 
-test('the fetched catalog is kept until it is replaced', t => {
-  const { service } = setup(t)
-  assert.equal(service.cached(), null)
-  const cache = { url: CATALOG_URL, document: { schemaVersion: 1 as const, plugins: [] } }
-  service.setCached(cache)
-  assert.equal(service.cached(), cache)
-  service.setCached(null)
-  assert.equal(service.cached(), null)
+test('the fetched catalog counts only while it is still the configured, enabled one', async t => {
+  const listed = {
+    id: 'sample-plugin', name: { 'zh-TW': '範例', 'en-US': 'Sample' }, description: { 'zh-TW': '測試', 'en-US': 'Test' }, author: 'A',
+    versions: [{ version: '1.0.0', apiVersion: '1', url: 'https://github.com/example/c/releases/download/v1/p.zip', sha256: 'a'.repeat(64), size: 3, publishedAt: '2026-01-01T00:00:00Z' }],
+  }
+  const body = JSON.stringify({ schemaVersion: 1, plugins: [listed] })
+  const state = setup(t, { enabled: true, network: { fetch: async () => ({ ok: true, value: { status: 200, body, isBase64Encoded: false } }) } })
+  assert.equal(state.service.isListed('sample-plugin'), false)
+  assert.equal((await state.service.list()).ok, true)
+  assert.equal(state.service.isListed('sample-plugin'), true)
+  state.options.enabled = false
+  assert.equal(state.service.isListed('sample-plugin'), false)
+  assert.deepEqual(await state.service.planInstall('sample-plugin', '1.0.0'), { ok: false, error: 'catalog_disabled' })
+  state.options.enabled = true
+  state.settings.url = 'https://raw.githubusercontent.com/example/other/main/registry.json'
+  assert.equal(state.service.isListed('sample-plugin'), false)
+  assert.deepEqual(await state.service.planInstall('sample-plugin', '1.0.0'), { ok: false, error: 'catalog_unavailable' })
 })
 
 test('checkUpdates refuses when services are missing or auto-check is disabled', async t => {
@@ -130,7 +142,7 @@ test('checkUpdates refuses when services are missing or auto-check is disabled',
 })
 
 test('the e2e fixture replaces the network for registry and archive downloads', async t => {
-  const { service } = setup(t)
+  const { gateway } = setup(t)
   const bytes = Buffer.from('plugin-archive')
   const downloadUrl = 'https://github.com/example/agent-pets-catalog/releases/download/v1/p.zip'
   await withE2e({
@@ -139,9 +151,9 @@ test('the e2e fixture replaces the network for registry and archive downloads', 
       downloads: { [downloadUrl]: bytes.toString('base64') },
     },
   }, async () => {
-    const loaded = await service.gateway().load(CATALOG_URL)
+    const loaded = await gateway().load(CATALOG_URL)
     assert.deepEqual(loaded, { ok: true, value: { schemaVersion: 1, plugins: [] } })
-    const downloaded = await service.gateway().download({
+    const downloaded = await gateway().download({
       version: '1.0.0',
       apiVersion: '1',
       url: downloadUrl,
@@ -156,12 +168,12 @@ test('the e2e fixture replaces the network for registry and archive downloads', 
 
 test('e2e mode without a fixture never falls through to the network', async t => {
   let fetched = false
-  const { service } = setup(t, { network: { fetch: async () => { fetched = true } } })
+  const { gateway } = setup(t, { network: { fetch: async () => { fetched = true } } })
   await withE2e({}, async () => {
-    assert.deepEqual(await service.gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
+    assert.deepEqual(await gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
   })
   await withE2e(undefined, async () => {
-    assert.deepEqual(await service.gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
+    assert.deepEqual(await gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
   })
   assert.equal(fetched, false)
 })
@@ -170,23 +182,23 @@ test('network responses map to the established catalog errors', async t => {
   const respond = (status: number, body = '') => ({
     fetch: async () => ({ ok: true, value: { status, body, isBase64Encoded: false } }),
   })
-  assert.deepEqual(await setup(t, { network: respond(404) }).service.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { network: respond(404) }).gateway().load(CATALOG_URL),
     { ok: false, error: 'catalog_not_found' })
-  assert.deepEqual(await setup(t, { network: respond(500) }).service.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { network: respond(500) }).gateway().load(CATALOG_URL),
     { ok: false, error: 'catalog_unavailable' })
-  assert.deepEqual(await setup(t, { available: false }).service.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { available: false }).gateway().load(CATALOG_URL),
     { ok: false, error: 'catalog_unavailable' })
-  assert.deepEqual(await setup(t, { network: respond(200, JSON.stringify({ schemaVersion: 1, plugins: [] })) }).service.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { network: respond(200, JSON.stringify({ schemaVersion: 1, plugins: [] })) }).gateway().load(CATALOG_URL),
     { ok: true, value: { schemaVersion: 1, plugins: [] } })
   const encoded = Buffer.from(JSON.stringify({ schemaVersion: 1, plugins: [] })).toString('base64')
   const base64Network = { fetch: async () => ({ ok: true, value: { status: 200, body: encoded, isBase64Encoded: true } }) }
-  assert.equal((await setup(t, { network: base64Network }).service.gateway().load(CATALOG_URL)).ok, true)
+  assert.equal((await setup(t, { network: base64Network }).gateway().load(CATALOG_URL)).ok, true)
 })
 
 test('only allow-listed catalog hosts are ever requested', async t => {
   let fetched = false
-  const { service } = setup(t, { network: { fetch: async () => { fetched = true } } })
-  assert.deepEqual(await service.gateway().load('https://example.com/registry.json'), { ok: false, error: 'host_not_allowed' })
+  const { gateway } = setup(t, { network: { fetch: async () => { fetched = true } } })
+  assert.deepEqual(await gateway().load('https://example.com/registry.json'), { ok: false, error: 'host_not_allowed' })
   assert.equal(fetched, false)
 })
 

@@ -1,19 +1,12 @@
+import { validatePluginPanelViewBounds } from '../plugin-panel-window.ts'
 import { e2eFixtures } from '../e2e-fixtures.ts'
 import { createPathPicker } from '../ipc/path-picker.ts'
 import * as fs from 'node:fs'
 import { readUserPanelThemeImportFile, writeUserPanelThemeExportFile } from '../panel-theme-user-store.ts'
 import { readUserImageSource } from '../panel-theme-images.ts'
-import { PLUGIN_ARCHIVE_SKIN_MAX_BYTES } from '../plugin-registry.ts'
 import { DEFAULT_PLUGIN_ISSUE_REPORT_URL } from '../plugin-report.ts'
-import { catalogFingerprintMatches, isPluginCatalogUrl, selectLatestCompatiblePluginVersion } from '../plugin-catalog.ts'
-import { buildPluginCatalogPanelItems } from '../plugin-catalog-updates.ts'
-import { validatePluginPanelViewBounds } from '../plugin-panel-window.ts'
-import { isPluginPanelInstallConfirmation, isPluginPanelPluginId, isPluginPanelPreferencePatch } from '../plugin-panel-validation.ts'
-import { isPluginSkinPetId } from '#shared/utils/pet-id.ts'
-import { app, shell } from 'electron'
+import { shell } from 'electron'
 import { locale, t } from '../i18n.ts'
-import { pluginPanelErrorCode as pluginPanelError } from '../plugin-panel-validation.ts'
-import { forgetPlugin } from './plugin-forget.ts'
 import type { MainServices } from './services.ts'
 import { createPluginFeedIpc } from '../ipc/plugin-feed.ts'
 import { createPluginPanelUiIpc } from '../ipc/plugin-panel-ui.ts'
@@ -33,13 +26,8 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
   const paths = createPathPicker(dialogs, windows.panel)
   return {
     pluginFeed: createPluginFeedIpc({
-      getPluginFeedController: () => plugins.suite()?.feed ?? null,
-      getPluginBadgeController: () => plugins.suite()?.badges ?? null,
-      getPluginEventSourceController: () => plugins.suite()?.eventSource ?? null,
-      isPluginPanelPluginId,
-      isPluginSkinPetId,
-      getPendingSkinFallbacks: () => contexts.pendingSkinFallbacks,
-      getEnabledPluginSkinIds: contexts.skinPetIds,
+      suite: plugins.suite,
+      contexts,
       fallbackCopy: info => ({
         title: t('pluginSkinFallbackTitle'),
         body: t('pluginSkinFallbackBody', {
@@ -47,17 +35,10 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
           skin: info.skinName[locale.value],
         }),
       }),
-      addSystemNotification: (pluginId, pluginName, title, body) => (
-        plugins.suite()?.feed.addSystemNotification(pluginId, pluginName, title, body) ?? false
-      ),
-      broadcastUnreadCount: () => services.broadcasts.plugins.unreadCount(plugins.suite()?.feed.unreadCount() ?? 0),
-      hasPluginContext: pluginId => contexts.get(pluginId) !== null,
-      isPluginLinkHostAllowed: contexts.isLinkHostAllowed,
       openExternal: url => shell.openExternal(url),
     }),
 
     pluginPanelView: createPluginPanelUiIpc({
-      isPluginPanelPluginId,
       getPluginPanelSnapshot: contexts.panelSnapshot,
       invokePluginCommand: (pluginId, commandId) => plugins.suite()?.commands.invoke(pluginId, commandId),
       openPluginPanelView: plugins.openPanelView,
@@ -70,70 +51,29 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
     }),
 
     pluginSettings: createPluginSettingsIpc({
-      isPluginPanelPluginId,
       getPluginContext: contexts.get,
-      getSettingsStore: () => plugins.suite()?.settings ?? null,
-      getSecretsStore: () => plugins.suite()?.secrets ?? null,
-      getSecretConsentStore: () => plugins.suite()?.secretConsent ?? null,
+      suite: plugins.suite,
       notifySettingsChanged: (pluginId, values) => plugins.suite()?.host.notifySettingsChanged(pluginId, values),
-      pluginPanelError,
     }),
 
     pluginPreferences: createPluginPreferencesIpc({
-      isPluginPanelPluginId,
-      isPluginPanelPreferencePatch,
-      getPreferencesStore: () => plugins.suite()?.preferences ?? null,
-      getRegistry: () => plugins.suite()?.registry ?? null,
-      enabledPluginContext: pluginId => contexts.get(pluginId)?.enabled === true,
-      enabledPluginCount: () => [...contexts.all().values()].filter(context => context.enabled).length,
-      maxEnabledPlugins: () => contexts.preferences()?.resources.maxEnabledPlugins ?? 0,
-      markEnabled: contexts.markEnabled,
-      markDisabled: contexts.markDisabled,
-      onCatalogPreferencesChanged: (previous, next) => {
-        if (!next.onlineCatalogEnabled || next.catalogUrl !== previous.catalogUrl) catalog.setCached(null)
-      },
+      plugins,
       checkCatalogIfDue: catalog.checkIfDue,
-      syncPluginHost: plugins.sync,
-      pluginPanelError,
     }),
 
     pluginCatalog: createPluginCatalogIpc({
-      getRegistry: () => plugins.suite()?.registry ?? null,
-      getPreferencesStore: () => plugins.suite()?.preferences ?? null,
-      getCatalogCache: catalog.cached,
-      setCatalogCache: catalog.setCached,
-      createCatalogGateway: catalog.gateway,
-      buildCatalogItems: (document, installed) => buildPluginCatalogPanelItems(document, installed, app.getVersion()),
-      isPluginCatalogUrl,
-      selectLatestVersion: (plugin, apiVersion) => selectLatestCompatiblePluginVersion(plugin, apiVersion, app.getVersion()),
-      catalogFingerprintMatches,
-      pendingInstalls: plugins.pendingInstalls,
+      catalog,
+      suite: plugins.suite,
       issueReportBaseUrl: () => e2eFixtures<{ pluginIssueReportBaseUrl: string }>()?.pluginIssueReportBaseUrl ?? DEFAULT_PLUGIN_ISSUE_REPORT_URL,
       openExternal: url => shell.openExternal(url),
     }),
 
     pluginInstall: createPluginInstallIpc({
-      getRegistry: () => plugins.suite()?.registry ?? null,
-      getPreferencesStore: () => plugins.suite()?.preferences ?? null,
+      suite: plugins.suite,
+      plugins,
       paths,
       translate: key => t(key),
       fs: fs.promises,
-      maxArchiveBytes: PLUGIN_ARCHIVE_SKIN_MAX_BYTES,
-      pendingInstalls: plugins.pendingInstalls,
-      developerSourceFolders: plugins.developerSourceFolders,
-      getDeveloperModeWatcher: () => plugins.suite()?.developerWatcher ?? null,
-      getSecretsStore: () => plugins.suite()?.secrets ?? null,
-      getPluginBroker: () => plugins.suite()?.broker ?? null,
-      getPluginFeedController: () => plugins.suite()?.feed ?? null,
-      isInstallConfirmation: isPluginPanelInstallConfirmation,
-      isPluginPanelPluginId,
-      pluginPanelError,
-      syncPluginHost: plugins.sync,
-      pluginPanelSnapshot: contexts.panelSnapshot,
-      forgetPlugin: (pluginId) => {
-        const suite = plugins.suite()
-        if (suite) forgetPlugin(suite, pluginId)
-      },
     }),
 
     panelTheme: createPanelThemeIpc({

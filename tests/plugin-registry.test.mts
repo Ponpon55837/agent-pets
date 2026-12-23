@@ -6,7 +6,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import test from 'node:test'
 import { strToU8, zipSync } from 'fflate'
-import { PluginRegistry } from '../electron/plugin-registry.ts'
+import { PLUGIN_ARCHIVE_MAX_BYTES, PLUGIN_PENDING_PLANS_MAX_BYTES, PluginRegistry } from '../electron/plugin-registry.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 
@@ -316,5 +316,24 @@ test('a redirected plugin directory is reported as filesystem_unsafe', { skip: S
     fs.symlinkSync(path.join(root, 'moved'), userData, 'dir')
     assert.deepEqual(registry.install(update.token), { ok: false, error: 'filesystem_unsafe' })
     assert.deepEqual(registry.remove('sample-plugin', false), { ok: false, error: 'filesystem_unsafe' })
+  })
+})
+
+test('pending plans are bounded by total bytes, oldest first, and incompatible plans keep no files', () => {
+  withUserData((userData) => {
+    let sequence = 0
+    const registry = new PluginRegistry(userData, { createToken: () => `token-${++sequence}` })
+    const padding = () => 'x'.repeat(PLUGIN_ARCHIVE_MAX_BYTES - 1024)
+    const large = makeArchive({ extraFiles: { 'dist/padding.js': padding() } })
+    const fits = Math.floor(PLUGIN_PENDING_PLANS_MAX_BYTES / (PLUGIN_ARCHIVE_MAX_BYTES - 512))
+    const first = plan(registry, large)
+    const incompatible = plan(registry, makeArchive({ apiVersion: '99', extraFiles: { 'dist/padding.js': padding() } }))
+    for (let count = 1; count < fits; count += 1) plan(registry, large)
+    assert.equal(registry.plan(first.token)?.token, first.token)
+    plan(registry, large)
+    plan(registry, large)
+    assert.equal(registry.plan(first.token), null)
+    assert.equal(registry.plan(incompatible.token)?.kind, 'incompatible')
+    assert.deepEqual(registry.install(first.token), { ok: false, error: 'plan_not_found' })
   })
 })

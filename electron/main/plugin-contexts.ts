@@ -64,7 +64,8 @@ export interface PluginContexts {
   trayCommands(): PluginTrayCommandItem[]
   reportTrayOverflow(pluginIds: readonly string[]): void
   skinPetIds(): Set<string>
-  pendingSkinFallbacks: Map<string, PluginSkinFallbackInfo>
+  /** 取走這些寵物待通知的外觀消失紀錄；每筆只回傳一次。 */
+  takeSkinFallbacks(petIds: readonly string[]): PluginSkinFallbackInfo[]
   /** 啟用順序決定名額不足時誰先執行；重新啟用會排到最後。 */
   markEnabled(pluginId: string): void
   markDisabled(pluginId: string): void
@@ -104,6 +105,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   let preferences: PluginPreferences | null = null
   let refreshTail: Promise<unknown> = Promise.resolve()
   let enableOrder: readonly string[] = []
+  let selectedHosts: PluginHostDescriptor[] = []
   const pendingSkinFallbacks = new Map<string, PluginSkinFallbackInfo>()
   const reportTooManyEnabled = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.limit'))
   const reportTrayOverflow = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.tray'))
@@ -198,6 +200,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     }
     preferences = latest
     contexts = next
+    selectHosts()
     return trackSkinChanges(previousSkins)
   }
 
@@ -224,8 +227,10 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     return entry ? `${entry.currentVersion}:${entry.installedAt}` : undefined
   }
 
-  function hostDescriptors(): PluginHostDescriptor[] {
-    if (!preferences?.pluginsEnabled) return []
+  // 只在重新整理時計算，查詢不會改動啟用順序，也不會回報。
+  function selectHosts(): void {
+    selectedHosts = []
+    if (!preferences?.pluginsEnabled) return
     const { resources } = preferences
     const candidates: PluginHostDescriptor[] = []
     for (const [id, { enabled, manifest }] of contexts) {
@@ -248,8 +253,10 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     candidates.sort((left, right) => enableOrder.indexOf(left.id) - enableOrder.indexOf(right.id))
     const { selected, skipped } = selectEnabledPluginDescriptors(candidates, resources.maxEnabledPlugins)
     reportTooManyEnabled(skipped.map(plugin => plugin.id))
-    return selected
+    selectedHosts = selected
   }
+
+  const hostDescriptors = () => selectedHosts
 
   function trayCommands(): PluginTrayCommandItem[] {
     const commands: PluginTrayCommandItem[] = []
@@ -269,6 +276,17 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
       const normalized = allowed.toLowerCase()
       return normalized.startsWith('*.') ? host.endsWith(normalized.slice(1)) : host === normalized
     }) ?? false
+  }
+
+  function takeSkinFallbacks(petIds: readonly string[]): PluginSkinFallbackInfo[] {
+    const taken: PluginSkinFallbackInfo[] = []
+    for (const petId of new Set(petIds)) {
+      const info = pendingSkinFallbacks.get(petId)
+      if (!info) continue
+      pendingSkinFallbacks.delete(petId)
+      taken.push(info)
+    }
+    return taken
   }
 
   async function panelSnapshot(): Promise<PluginPanelResult<PluginPanelSnapshot>> {
@@ -306,7 +324,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     trayCommands,
     reportTrayOverflow,
     skinPetIds: () => new Set(skinRecords().keys()),
-    pendingSkinFallbacks,
+    takeSkinFallbacks,
     markEnabled,
     markDisabled,
     isLinkHostAllowed,
@@ -314,6 +332,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     clear: () => {
       contexts = new Map()
       preferences = null
+      selectedHosts = []
     },
   }
 }

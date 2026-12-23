@@ -40,19 +40,20 @@ export interface PluginPanelNativeView {
   setVisible: (visible: boolean) => void
 }
 
-export interface PluginPanelViewParent {
+/** `View` 是實際建立的原生 view；父視窗只收得到同一種。 */
+export interface PluginPanelViewParent<View = PluginPanelNativeView> {
   isDestroyed: () => boolean
   isVisible: () => boolean
-  addChildView: (view: PluginPanelNativeView) => void
-  removeChildView: (view: PluginPanelNativeView) => void
+  addChildView: (view: View) => void
+  removeChildView: (view: View) => void
 }
 
-export interface PluginPanelViewControllerOptions {
+export interface PluginPanelViewControllerOptions<View extends PluginPanelNativeView = PluginPanelNativeView> {
   preloadPath: string
   tokensCss: string
-  getParentWindow: () => PluginPanelViewParent | null
+  getParentWindow: () => PluginPanelViewParent<View> | null
   createSession: (partition: string) => PluginPanelViewSession
-  createView: (options: { webPreferences: PluginPanelViewWebPreferences }) => PluginPanelNativeView
+  createView: (options: { webPreferences: PluginPanelViewWebPreferences }) => View
   createToken: (pluginId: string) => string
   revokeToken: (pluginId: string, token: string) => void
   pluginRootForToken: (token: string) => string | null

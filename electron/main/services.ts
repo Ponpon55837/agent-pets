@@ -318,7 +318,7 @@ export function createMainServices(options: MainServicesOptions) {
     windows,
     versionRoot: (pluginId, version) => paths().pluginVersionRoot(pluginId, version),
     dndEnabled: () => preferences.current().dndEnabled,
-    createSuite: (contexts, live, sync) => createPluginSuite({
+    createSuite: (contexts, live, sync, disableCrashed) => createPluginSuite({
       userDataDirectory: paths().root,
       versionRoot: (pluginId, version) => paths().pluginVersionRoot(pluginId, version),
       uiPreloadPath: join(__dirname, 'plugin-ui-preload.js'),
@@ -343,6 +343,7 @@ export function createMainServices(options: MainServicesOptions) {
       rendererOrigin: page.origin,
       submitReaction: presentation.submitPluginReaction,
       sync,
+      disableCrashed,
       send: broadcasts.plugins,
     }),
     onSkinsChanged: removedPetIds => {
