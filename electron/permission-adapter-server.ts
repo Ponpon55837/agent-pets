@@ -66,6 +66,8 @@ interface PendingDelivery {
 }
 
 interface ExternalRequestRecord {
+  source: string
+  instanceId: string
   brokerRequestId: string
   relayKey: string
   nonce?: string
@@ -268,6 +270,8 @@ export function createPermissionAdapterServer(options: PermissionAdapterServerOp
         }
       }
       records.set(externalKey, {
+        source: payload.source,
+        instanceId: payload.instanceId,
         brokerRequestId,
         relayKey,
         ...(payload.nonce ? { nonce: payload.nonce } : {}),
@@ -428,9 +432,8 @@ function resolveScope(
   instanceId: string,
   scope: string | undefined,
 ): void {
-  const prefix = `${source}:${instanceId}:`
-  for (const [key, record] of records) {
-    if (!key.startsWith(prefix) || (scope !== undefined && record.scope !== scope)) continue
+  for (const record of records.values()) {
+    if (record.source !== source || record.instanceId !== instanceId || (scope !== undefined && record.scope !== scope)) continue
     broker.resolveExternally(record.brokerRequestId, 'agent_resolved')
   }
 }
@@ -521,7 +524,8 @@ function safeRealpath(value: string): string | null {
 }
 
 function toExternalKey(source: string, instanceId: string, permissionId: string): string {
-  return `${source}:${instanceId}:${permissionId}`
+  // 識別碼可以含冒號，所以不能用分隔字元串接。
+  return JSON.stringify([source, instanceId, permissionId])
 }
 
 function isLoopback(address: string | undefined): boolean {

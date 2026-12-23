@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { isPathInside } from './path-inside.ts'
 import { writeFileAtomicSync } from './storage/atomic-file-write.ts'
 import { renameSyncWithRetry } from './storage/fs-rename.ts'
 import { zipSync } from 'fflate'
@@ -414,10 +415,9 @@ export class PluginRegistry {
           handle = await fs.promises.open(absolutePath, fs.constants.O_RDONLY | noFollow)
           const opened = await handle.stat()
           const realPath = await fs.promises.realpath(absolutePath)
-          const relativeRealPath = path.relative(rootReal, realPath)
           if (!opened.isFile() || opened.isSymbolicLink() || opened.size !== stat.size
             || opened.dev !== stat.dev || opened.ino !== stat.ino
-            || relativeRealPath === '..' || relativeRealPath.startsWith(`..${path.sep}`) || path.isAbsolute(relativeRealPath)) return false
+            || !isPathInside(rootReal, realPath)) return false
           files[relativePath] = await handle.readFile()
         } catch {
           return false
@@ -476,8 +476,7 @@ export class PluginRegistry {
       ensureDirectory(stagingDirectory)
       for (const [relativePath, bytes] of prepared.files) {
         const output = path.resolve(stagingDirectory, relativePath)
-        const relative = path.relative(stagingDirectory, output)
-        if (relative.startsWith('..') || path.isAbsolute(relative)) throw new TypeError('unsafe plugin file path')
+        if (!isPathInside(stagingDirectory, output)) throw new TypeError('unsafe plugin file path')
         ensureDirectory(path.dirname(output))
         fs.writeFileSync(output, bytes, { flag: 'wx', mode: 0o600 })
       }

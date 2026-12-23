@@ -340,6 +340,17 @@ test('resolved-session takes down only that Claude session, and a late decision 
   })
 })
 
+test('identifiers may contain colons without mixing up instances', async () => {
+  await withServer(async ({ broker, post }) => {
+    const request = (instanceId: string, permissionId: string) => permission({ instanceId, permissionId, sessionId: `${instanceId}-${permissionId}` })
+    await post('/v1/permission/request', request('a', 'b:c'))
+    await post('/v1/permission/request', request('a:b', 'c'))
+    assert.equal(broker.listRequests().length, 2)
+    assert.equal((await post('/v1/permission/resolved-session', { source: 'opencode-cli', instanceId: 'a' })).status, 204)
+    assert.deepEqual(broker.listRequests().map(({ sessionId }) => sessionId), ['a:b-c'])
+  })
+})
+
 test('a Claude request in flight when the broker shuts down is never auto-allowed', async () => {
   await withServer(async ({ broker, post }) => {
     const { requestId } = await (await post('/v1/permission/request', claudePermission())).json() as { requestId: string }

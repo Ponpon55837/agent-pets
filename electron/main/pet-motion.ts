@@ -1,4 +1,4 @@
-import type { Point } from 'electron'
+import type { BrowserWindow, Point } from 'electron'
 import { clamp } from '#shared/utils/number.ts'
 import { clampDraggedBounds, spriteRect } from '../pet-drag.ts'
 import { clampWindowBounds, type WindowBounds } from '../pet-window-mode.ts'
@@ -39,6 +39,16 @@ function easeOutCubic(progress: number): number {
   return 1 - Math.pow(1 - progress, 3)
 }
 
+/** 視窗底部中央：寵物的腳。 */
+function feetOf(bounds: WindowBounds): Point {
+  return { x: bounds.x + Math.round(bounds.width / 2), y: bounds.y + bounds.height }
+}
+
+/** 腳在 `feet`、尺寸為 `size` 的視窗。 */
+function standingAt<Size extends { width: number; height: number }>(feet: Point, size: Size): WindowBounds {
+  return { x: feet.x - Math.round(size.width / 2), y: feet.y - size.height, width: size.width, height: size.height }
+}
+
 function createTimerSlot() {
   let handle: ReturnType<typeof setInterval> | null = null
   const stop = (): void => {
@@ -61,6 +71,8 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
   const drag = createTimerSlot()
   const walking = createTimerSlot()
   const resizing = createTimerSlot()
+  /** 拖曳的起點，只在 drag 進行中有意義。尺寸固定：混合 DPI 下 setPosition 會讓視窗變大，用原始尺寸 setBounds 不會。 */
+  let grab = { bounds: { x: 0, y: 0, width: 0, height: 0 }, cursor: { x: 0, y: 0 } }
 
   /** 每一格依進度 0→1 設定 bounds；視窗消失或已離開一般模式就停，否則會把迷你視窗又撐大。 */
   function tween(timer: ReturnType<typeof createTimerSlot>, durationMs: number, frame: (progress: number) => WindowBounds, onFrame?: () => void, onDone?: () => void): void {
@@ -80,6 +92,14 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
     })
   }
 
+  /** 補間到一半時直接到最後的尺寸，腳底位置以目前畫面為準。 */
+  function settleResize(window: BrowserWindow): WindowBounds {
+    const bounds = window.getBounds()
+    const goal = resizing.active() ? placement.normalBounds() : null
+    resizing.stop()
+    return goal ? standingAt(feetOf(bounds), goal) : bounds
+  }
+
   function startDrag(): void {
     const window = liveWindow(windows.pet())
     if (!window) return
@@ -87,10 +107,8 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
     placement.clearEdgeDwell()
     placement.cancelPersist()
     if (placement.mode() !== 'normal') placement.applyMode({ mode: 'normal' })
-    const startCursor = deps.cursorPoint()
-    // 拖曳期間尺寸固定：混合 DPI 下 setPosition 會讓視窗變大，用原始尺寸 setBounds 不會。
-    const start = window.getBounds()
-    let applied = { x: start.x, y: start.y }
+    grab = { bounds: settleResize(window), cursor: deps.cursorPoint() }
+    let applied: WindowBounds = window.getBounds()
     let lastPanelFollowAt = 0
     drag.start(() => {
       const current = liveWindow(windows.pet())
@@ -99,10 +117,11 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
         return
       }
       const cursor = deps.cursorPoint()
-      const desired = { ...start, x: start.x + (cursor.x - startCursor.x), y: start.y + (cursor.y - startCursor.y) }
+      const { bounds, cursor: from } = grab
+      const desired = { ...bounds, x: bounds.x + (cursor.x - from.x), y: bounds.y + (cursor.y - from.y) }
       const target = clampDraggedBounds(desired, placement.displayForBounds(spriteRect(desired)).workArea)
-      if (target.x === applied.x && target.y === applied.y) return
-      applied = { x: target.x, y: target.y }
+      if (target.x === applied.x && target.y === applied.y && target.width === applied.width && target.height === applied.height) return
+      applied = target
       current.setBounds(target)
       if (now() - lastPanelFollowAt < PANEL_FOLLOW_MS) return
       lastPanelFollowAt = now()
@@ -153,15 +172,19 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
     const from = window.getBounds()
     // 補間或走路途中視窗還沒到位，要以目的地為準；拖曳途中只有視窗本身的位置是對的。
     const settled = drag.active() ? from : placement.normalBounds() ?? from
-    const anchor = { x: settled.x + Math.round(settled.width / 2), y: settled.y + settled.height }
+    const { x, y } = standingAt(feetOf(settled), size)
     walking.stop()
     const { workArea } = placement.displayForBounds(from)
     const target = {
-      x: clamp(anchor.x - Math.round(size.width / 2), workArea.x, Math.max(workArea.x, workArea.x + workArea.width - size.width)),
-      y: clamp(anchor.y - size.height, workArea.y, Math.max(workArea.y, workArea.y + workArea.height - size.height)),
+      x: clamp(x, workArea.x, Math.max(workArea.x, workArea.x + workArea.width - size.width)),
+      y: clamp(y, workArea.y, Math.max(workArea.y, workArea.y + workArea.height - size.height)),
       ...size,
     }
-    if (window.isVisible()) {
+    if (drag.active()) {
+      // 拖曳獨占視窗：新尺寸成為拖曳的新起點，不另外補間。
+      window.setBounds(target)
+      grab = { bounds: target, cursor: deps.cursorPoint() }
+    } else if (window.isVisible()) {
       // 面板內容以 200ms 淡入，視窗尺寸跟著補間才不會搶在淡入前跳到新尺寸。
       tween(resizing, RESIZE_TWEEN_MS, progress => {
         const eased = easeOutCubic(progress)

@@ -9,8 +9,7 @@ import {
   type ProjectMcpClient,
   type ProjectMcpInstallOptions,
 } from './client.ts'
-
-// TOML has no parser dependency here, so our one section is read and patched line by line.
+import { tomlTableRange } from '../toml-table.ts'
 
 const SECTION = `mcp_servers.${SERVER_NAME}`
 const COMMENT = '# Agent Pets Presentation MCP'
@@ -25,16 +24,7 @@ function manualSnippet({ nodeExecutable, bridgePath }: ProjectMcpInstallOptions)
   ].join('\n')
 }
 
-const isTableHeader = (line: string) => /^\s*\[[^\]]+\]\s*$/.test(line)
-
-/** 我們那一段在 lines 中的範圍 [header, end)；沒有則為 null。 */
-function sectionRange(lines: readonly string[]): [start: number, end: number] | null {
-  const start = lines.findIndex(line => line.trim() === `[${SECTION}]`)
-  if (start < 0) return null
-  let end = start + 1
-  while (end < lines.length && !isTableHeader(lines[end]!)) end += 1
-  return [start, end]
-}
+const sectionRange = (lines: readonly string[]) => tomlTableRange(lines, 'mcp_servers', SERVER_NAME)
 
 function readSection(content: string): string | null {
   const lines = content.split(/\r?\n/)

@@ -1,11 +1,7 @@
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, realpath } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-
-function isWithin(root: string, candidate: string): boolean {
-  const relativePath = relative(root, candidate)
-  return relativePath === '' || (!relativePath.startsWith(`..${sep}`) && relativePath !== '..' && !isAbsolute(relativePath))
-}
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { isPathInside } from '../path-inside.ts'
 
 async function regularDirectory(path: string): Promise<void> {
   const info = await lstat(path)
@@ -16,7 +12,7 @@ async function regularDirectory(path: string): Promise<void> {
 export async function ensureDirectoryWithin(rootPath: string, directoryPath: string): Promise<void> {
   const root = resolve(rootPath)
   const directory = resolve(directoryPath)
-  if (!isWithin(root, directory)) throw new Error('Directory escapes its root')
+  if (!isPathInside(root, directory)) throw new Error('Directory escapes its root')
 
   await mkdir(root, { recursive: true })
   await regularDirectory(root)
@@ -30,7 +26,7 @@ export async function ensureDirectoryWithin(rootPath: string, directoryPath: str
     }
     await regularDirectory(current)
     const realCurrent = await realpath(current)
-    if (!isWithin(realRoot, realCurrent)) throw new Error('Directory resolves outside its root')
+    if (!isPathInside(realRoot, realCurrent)) throw new Error('Directory resolves outside its root')
   }
 }
 
@@ -38,7 +34,7 @@ export async function ensureDirectoryWithin(rootPath: string, directoryPath: str
 export async function writeFileWithin(rootPath: string, filePath: string, contents: string | Uint8Array): Promise<void> {
   const root = resolve(rootPath)
   const target = resolve(filePath)
-  if (!isWithin(root, target) || target === root) throw new Error('File escapes its root')
+  if (!isPathInside(root, target) || target === root) throw new Error('File escapes its root')
   const parent = dirname(target)
   await ensureDirectoryWithin(root, parent)
   try {

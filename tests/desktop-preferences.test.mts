@@ -207,6 +207,14 @@ test('dndUntil is validated, bounded, and cleared when DND is off', async () => 
   assert.throws(() => parseDesktopPreferencesPatch({ dndUntil: -5 }))
 })
 
+test('an end time that has already passed turns DND off instead of on forever', t => {
+  const loginItem = { supported: false, getStatus: () => 'unsupported' as const, setLaunchAtStartup: () => 'unsupported' as const }
+  const store = new DesktopPreferencesStore(tempPreferencesFile(t), loginItem)
+  const { dndEnabled, dndUntil } = store.update({ dndEnabled: true, dndUntil: 1 })
+  assert.deepEqual({ dndEnabled, dndUntil }, { dndEnabled: false, dndUntil: null })
+  assert.equal(store.update({ dndEnabled: true, dndUntil: null }).dndEnabled, true)
+})
+
 test('soundVolume must be a number from 0 to 100', async () => {
   const { parseDesktopPreferencesPatch } = await import('../electron/desktop-preferences.ts')
   assert.deepEqual(parseDesktopPreferencesPatch({ soundVolume: 35 }), { soundVolume: 35 })

@@ -12,6 +12,7 @@ import {
   mergeAgentPetsHooksFile,
   removeAgentPetsHooksFile,
   removeJsonKeyFile,
+  rootRunsHook,
   setJsonKeyFile,
 } from '../electron/hook-config.ts'
 import type { HookMatcherEntry } from '../electron/hook-config.ts'
@@ -475,4 +476,16 @@ test('nodeExecutableFromHookWrapper reads back the Node path written into agent-
     assert.equal(nodeExecutableFromHookWrapper(content), nodePath)
   }
   assert.equal(nodeExecutableFromHookWrapper(template.replace('"__NODE_EXECUTABLE__" ', '')), null)
+})
+
+test('an installed hook is recognised by whole tokens, whatever the home directory is called', () => {
+  const root = (command: string, args?: string[]) => ({ hooks: { Stop: [{ hooks: [{ type: 'command', command, ...(args ? { args } : {}) }] }] } })
+  for (const home of ["/Users/o'neil", '/Users/a b', '/home/u']) {
+    const script = `${home}/.desktop-pet/agent-hook.mjs`
+    const command = codexHookCommand({ isWindows: false, nodeBin: '/usr/bin/node', hookScript: script, wrapper: '' })
+    assert.equal(rootRunsHook(root(command), [script], 'codex'), true, command)
+    assert.equal(rootRunsHook(root(command), [script], 'claude'), false)
+    assert.equal(rootRunsHook(root('/usr/bin/node', [script, 'claude']), [script], 'claude'), true)
+    assert.equal(rootRunsHook(root(`echo "${script} codex"`), [script], 'codex'), false)
+  }
 })

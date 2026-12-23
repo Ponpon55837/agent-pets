@@ -1,8 +1,7 @@
 import { ConfigRefusedError } from '../safe-config-write.ts'
+import { tomlTableRange } from './toml-table.ts'
 
 // 全是字串進字串出的 Codex 格式規則；讀寫檔在 codex.ts。
-
-// TOML has no parser dependency here, so the single key is patched line by line.
 
 export function enableCodexHooksFeatureText(existing: string): { content: string, added: boolean } {
   const eol = existing.includes('\r\n') ? '\r\n' : '\n'
@@ -11,24 +10,18 @@ export function enableCodexHooksFeatureText(existing: string): { content: string
     .filter(line => !/^\s*codex_hooks\s*=/.test(line))
   while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
 
-  const featuresIndex = lines.findIndex(line => /^\s*\[features\]\s*$/.test(line))
+  const features = tomlTableRange(lines, 'features')
   let added = false
 
-  if (featuresIndex === -1) {
-    if (lines.length > 0 && lines[lines.length - 1].trim() !== '') lines.push('')
-    lines.push('[features]')
-    lines.push('hooks = true')
+  if (!features) {
+    if (lines.length > 0) lines.push('')
+    lines.push('[features]', 'hooks = true')
     added = true
   } else {
-    let insertIndex = featuresIndex + 1
-    let hooksIndex = -1
-    for (let i = featuresIndex + 1; i < lines.length; i++) {
-      if (/^\s*\[/.test(lines[i])) break
-      insertIndex = i + 1
-      if (/^\s*hooks\s*=/.test(lines[i])) hooksIndex = i
-    }
+    const [header, end] = features
+    const hooksIndex = lines.findLastIndex((line, index) => index > header && index < end && /^\s*hooks\s*=/.test(line))
     if (hooksIndex === -1) {
-      lines.splice(insertIndex, 0, 'hooks = true')
+      lines.splice(end, 0, 'hooks = true')
       added = true
     } else {
       lines[hooksIndex] = 'hooks = true'
@@ -41,10 +34,9 @@ export function enableCodexHooksFeatureText(existing: string): { content: string
 export function disableCodexHooksFeatureText(existing: string): string {
   const eol = existing.includes('\r\n') ? '\r\n' : '\n'
   const lines = existing.split(/\r?\n/)
-  const featuresIndex = lines.findIndex(line => /^\s*\[features\]\s*$/.test(line))
-  if (featuresIndex === -1) return existing
-  let end = featuresIndex + 1
-  while (end < lines.length && !/^\s*\[/.test(lines[end])) end += 1
+  const features = tomlTableRange(lines, 'features')
+  if (!features) return existing
+  const [featuresIndex, end] = features
   const body = lines.slice(featuresIndex + 1, end)
   const kept = body.filter(line => !/^\s*hooks\s*=\s*true\s*(#.*)?$/.test(line))
   if (kept.length === body.length) return existing
@@ -59,14 +51,12 @@ export function disableCodexHooksFeatureText(existing: string): string {
 export function isCodexHooksFeatureEnabled(config: string | null): boolean {
   if (!config) return false
   const lines = config.split(/\r?\n/)
-  const start = lines.findIndex(line => /^\s*\[features\]\s*$/.test(line))
-  if (start < 0) return false
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^\s*\[/.test(lines[i]!)) break
-    const match = /^\s*hooks\s*=\s*(true|false)\s*(#.*)?$/.exec(lines[i]!)
-    if (match) return match[1] === 'true'
-  }
-  return false
+  const features = tomlTableRange(lines, 'features')
+  if (!features) return false
+  const setting = lines.slice(features[0] + 1, features[1])
+    .map(line => /^\s*hooks\s*=\s*(true|false)\s*(#.*)?$/.exec(line)?.[1])
+    .find(Boolean)
+  return setting === 'true'
 }
 
 // 不需任何引號、在 cmd.exe 與 PowerShell 都會被解析成同一個路徑的字元集。

@@ -81,11 +81,38 @@ function shellTokens(command: string): string[] {
   return tokens
 }
 
-export function isAgentPetsHook(hook: unknown): boolean {
-  if (!isJsonObject(hook) || hook.type !== 'command') return false
+/** `command` 與 `args` 展開成的 token；不是 command hook 則為空。 */
+function hookTokens(hook: unknown): string[] {
+  if (!isJsonObject(hook) || hook.type !== 'command') return []
   const command = typeof hook.command === 'string' ? hook.command : ''
   const args = Array.isArray(hook.args) ? hook.args.filter((arg): arg is string => typeof arg === 'string') : []
-  return [...shellTokens(command), ...args].some(token => AGENT_PETS_HOOK_PATH.test(token))
+  return [...shellTokens(command), ...args]
+}
+
+export function isAgentPetsHook(hook: unknown): boolean {
+  return hookTokens(hook).some(token => AGENT_PETS_HOOK_PATH.test(token))
+}
+
+/** 單一事件底下屬於 Agent Pets 的 handler；看不懂的 group 略過。 */
+function* ownHooksInEvent(groups: unknown): Generator<HookEntry> {
+  if (!Array.isArray(groups)) return
+  for (const group of groups) {
+    if (isJsonObject(group) && Array.isArray(group.hooks)) yield* group.hooks.filter(isAgentPetsHook) as HookEntry[]
+  }
+}
+
+/** 整份設定裡屬於 Agent Pets 的 handler，依檔案順序。 */
+function* ownHooks(root: JsonObject): Generator<HookEntry> {
+  if (!isJsonObject(root.hooks)) return
+  for (const groups of Object.values(root.hooks)) yield* ownHooksInEvent(groups)
+}
+
+/** 有任一 handler 執行 `scriptPaths` 之一，且帶著 `agent` 這個參數。 */
+export function rootRunsHook(root: JsonObject, scriptPaths: readonly string[], agent: string): boolean {
+  return [...ownHooks(root)].some(hook => {
+    const tokens = hookTokens(hook)
+    return tokens.includes(agent) && scriptPaths.some(scriptPath => tokens.includes(scriptPath))
+  })
 }
 
 // Only the known-bad state from older Windows builds (runtime is Electron's own exe, which recursively launches the app); a different Node.js install is not legacy.
@@ -208,15 +235,7 @@ export function rewriteAgentPetsHookCommandsText(
   const parsed = parsedHooks(filePath, raw)
   if (!parsed) return null
   let changed = false
-  for (const groups of Object.values(parsed.hooks)) {
-    if (!Array.isArray(groups)) continue
-    for (const group of groups) {
-      if (!isJsonObject(group) || !Array.isArray(group.hooks)) continue
-      for (const hook of group.hooks) {
-        if (isAgentPetsHook(hook) && rewrite(hook as HookEntry)) changed = true
-      }
-    }
-  }
+  for (const hook of ownHooks(parsed.root)) if (rewrite(hook)) changed = true
   return changed ? serializeJson(parsed.root) : null
 }
 
@@ -237,16 +256,7 @@ export function ensureAgentPetsHookEntriesText(
   const parsed = parsedHooks(filePath, raw)
   if (!parsed) return null
   const { hooks } = parsed
-  let template: HookEntry | null = null
-  for (const groups of Object.values(hooks)) {
-    if (!Array.isArray(groups)) continue
-    for (const group of groups) {
-      if (!isJsonObject(group) || !Array.isArray(group.hooks)) continue
-      const own = group.hooks.find(isAgentPetsHook)
-      if (own) { template = own as HookEntry; break }
-    }
-    if (template) break
-  }
+  const template = ownHooks(parsed.root).next().value
   if (!template) return null
 
   let changed = false
@@ -254,9 +264,7 @@ export function ensureAgentPetsHookEntriesText(
     const current = hooks[entry.event]
     if (current !== undefined && !Array.isArray(current)) continue
     const groups = (current ?? []) as unknown[]
-    const owned = groups
-      .filter((group): group is JsonObject => isJsonObject(group) && Array.isArray(group.hooks))
-      .flatMap(group => (group.hooks as unknown[]).filter(isAgentPetsHook) as HookEntry[])
+    const owned = [...ownHooksInEvent(groups)]
     if (owned.length === 0) {
       const handler: HookEntry = { type: 'command', command: template.command }
       if (Array.isArray(template.args)) handler.args = [...template.args]
@@ -349,19 +357,10 @@ export async function removeAgentPetsHooksFile(
 
 export async function fileHasAgentPetsHooksAsync(filePath: string): Promise<boolean> {
   try {
-    return rootHasAgentPetsHooks((await readJsonObjectConfigAsync(filePath)).root)
+    return !ownHooks((await readJsonObjectConfigAsync(filePath)).root).next().done
   } catch {
     return false
   }
-}
-
-function rootHasAgentPetsHooks(root: JsonObject): boolean {
-  if (!isJsonObject(root.hooks)) return false
-  return Object.values(root.hooks).some(groups => (
-    Array.isArray(groups) && groups.some(group => (
-      isJsonObject(group) && Array.isArray(group.hooks) && group.hooks.some(isAgentPetsHook)
-    ))
-  ))
 }
 
 export async function rewriteAgentPetsHookCommands(
@@ -409,18 +408,8 @@ export function leadingExecutable(command: string): string {
 }
 
 export function configuredHookExecutableFromRoot(root: JsonObject): string | null {
-  if (!isJsonObject(root.hooks)) return null
-  for (const groups of Object.values(root.hooks)) {
-    if (!Array.isArray(groups)) continue
-    for (const group of groups) {
-      if (!isJsonObject(group) || !Array.isArray(group.hooks)) continue
-      for (const hook of group.hooks) {
-        if (!isAgentPetsHook(hook)) continue
-        const command = (hook as HookEntry).command
-        if (typeof command !== 'string') continue
-        return Array.isArray((hook as HookEntry).args) ? command : leadingExecutable(command)
-      }
-    }
+  for (const { command, args } of ownHooks(root)) {
+    if (typeof command === 'string') return Array.isArray(args) ? command : leadingExecutable(command)
   }
   return null
 }

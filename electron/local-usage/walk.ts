@@ -1,6 +1,7 @@
 import { constants as fsConstants, type Dirent } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
-import { extname, join, relative } from 'node:path'
+import { extname, join } from 'node:path'
+import { isPathInside } from '../path-inside.ts'
 
 const YIELD_EVERY = 25
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -71,11 +72,6 @@ export async function filesUnder(
     return files
   }
 
-  const isWithinRoot = (candidate: string): boolean => {
-    const relativePath = relative(realRoot, candidate)
-    return relativePath === '' || (!relativePath.startsWith('..') && !relativePath.includes(':'))
-  }
-
   let visited = 0
   const visit = async (directory: string, directoryStat: { mtimeMs: number, ino: number }, depth: number, parts: string[]): Promise<void> => {
     if (files.length >= maxFiles || depth > MAX_WALK_DEPTH) return
@@ -126,7 +122,7 @@ export async function filesUnder(
       if (stat.isDirectory()) {
         let realCandidate: string
         try { realCandidate = await realpath(candidate) } catch { continue }
-        if (!isWithinRoot(realCandidate)) continue
+        if (!isPathInside(realRoot, realCandidate)) continue
         await visit(candidate, stat, depth + 1, [...parts, entry.name])
       } else if (stat.isFile() && extname(entry.name).toLowerCase() === '.jsonl') {
         // Containment is verified once per (path, dev, ino); an unchanged identity is trusted afterwards.
@@ -136,7 +132,7 @@ export async function filesUnder(
           realCandidate = known.realPath
         } else {
           try { realCandidate = await realpath(candidate) } catch { continue }
-          if (!isWithinRoot(realCandidate)) continue
+          if (!isPathInside(realRoot, realCandidate)) continue
           cache.verifiedFiles.delete(candidate)
           cache.verifiedFiles.set(candidate, { dev: stat.dev, ino: stat.ino, realPath: realCandidate })
           while (cache.verifiedFiles.size > MAX_VERIFIED_FILES) {

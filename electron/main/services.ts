@@ -401,7 +401,7 @@ export function createMainServices(options: MainServicesOptions) {
       const { claude, codex } = currentAgentConfigDirs()
       return { claude: claude.path, codex: codex.path }
     },
-    isOnBatteryPower: () => powerMonitor.isOnBatteryPower(),
+    isOnBatteryPower,
     onRecovered: () => showSystemNotice(t('reliability.history.recoveredTitle'), t('reliability.history.recoveredBody')),
     onHistoryUpdated: historyBroadcast.updated,
     onLocalRecordsImported: growth.syncLocalTokenUsage,

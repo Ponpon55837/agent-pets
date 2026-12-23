@@ -1,9 +1,7 @@
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { DesktopVisibilityCapabilities } from '#shared/types/desktop-visibility.ts'
 import type { AppLocale } from '#shared/types/locale.ts'
-import { CLAUDE_PERMISSION_WAIT_DEFAULT_SECONDS } from '#shared/types/permission.ts'
-import { SOUND_DEFAULTS } from '#shared/types/sound.ts'
-import type { DesktopPreferencesStore } from '../desktop-preferences.ts'
+import { DESKTOP_PREFERENCE_DEFAULTS, type DesktopPreferencesStore } from '../desktop-preferences.ts'
 
 const MAX_TIMER_MS = 2_147_483_647
 const DND_EXPIRY_SLACK_MS = 50
@@ -32,30 +30,7 @@ export interface PreferencesService {
 }
 
 function defaultPreferences(visibilityCapabilities: DesktopVisibilityCapabilities): DesktopPreferences {
-  return {
-    dndEnabled: false,
-    dndUntil: null,
-    notificationsEnabled: true,
-    permissionBubbleEnabled: true,
-    claudePermissionRespondEnabled: false,
-    claudePermissionWaitSeconds: CLAUDE_PERMISSION_WAIT_DEFAULT_SECONDS,
-    presentationMcpEnabled: true,
-    achievementsEnabled: true,
-    edgeModeEnabled: false,
-    shimejiEnabled: false,
-    captureExclusionEnabled: false,
-    fullscreenAutoHideEnabled: false,
-    rightClickHideEnabled: false,
-    completionMarkersEnabled: true,
-    sessionJumpEnabled: true,
-    sessionJumpSwitchAppEnabled: true,
-    ...SOUND_DEFAULTS,
-    launchAtStartup: false,
-    launchAtStartupSupported: false,
-    launchAtStartupStatus: 'unsupported',
-    locale: 'zh-TW',
-    visibilityCapabilities,
-  }
+  return { ...DESKTOP_PREFERENCE_DEFAULTS, launchAtStartupSupported: false, launchAtStartupStatus: 'unsupported', visibilityCapabilities }
 }
 
 function sameCapabilities(left: DesktopVisibilityCapabilities, right: DesktopVisibilityCapabilities): boolean {

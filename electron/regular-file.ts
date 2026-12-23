@@ -1,12 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { isPathInside } from './path-inside.ts'
 
 export function safeJoin(base: string, ...parts: string[]): string | null {
   const root = path.resolve(base)
   const resolvedPath = path.resolve(root, ...parts)
-  const relative = path.relative(root, resolvedPath)
-  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null
-  return resolvedPath
+  return isPathInside(root, resolvedPath) ? resolvedPath : null
 }
 
 export async function readRegularFileWithin(root: string, relativePath: string, maxBytes: number): Promise<Buffer | null> {
@@ -18,8 +17,7 @@ export async function readRegularFileWithin(root: string, relativePath: string, 
     const candidateStat = await fs.promises.lstat(candidate)
     if (!candidateStat.isFile() || candidateStat.isSymbolicLink() || candidateStat.size > maxBytes) return null
     const candidateReal = await fs.promises.realpath(candidate)
-    const relative = path.relative(rootReal, candidateReal)
-    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null
+    if (!isPathInside(rootReal, candidateReal)) return null
     const noFollow = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0
     handle = await fs.promises.open(candidateReal, fs.constants.O_RDONLY | noFollow)
     const opened = await handle.stat()

@@ -206,3 +206,26 @@ test('a closed window ends every movement', t => {
   h.motion.endDrag(true)
   assert.equal(h.count('persist'), 0)
 })
+
+test('a drag and a resize never move the window at once, and the last requested size wins', t => {
+  for (const resizeFirst of [true, false]) {
+    for (const elapsed of [16, 64, 144, 256]) {
+      const h = setup(t)
+      const size = { width: 400, height: 500 }
+      if (resizeFirst) h.motion.resize(size)
+      else h.motion.startDrag()
+      t.mock.timers.tick(elapsed)
+      const feet = bottomCentre(h.bounds())
+      if (resizeFirst) h.motion.startDrag()
+      else h.motion.resize(size)
+      h.moveCursor(60, 40)
+      t.mock.timers.tick(400)
+      const { width, height } = h.bounds()
+      assert.deepEqual({ width, height }, size)
+      assert.deepEqual(bottomCentre(h.bounds()), { x: feet.x + 50, y: feet.y + 30 })
+      h.motion.endDrag(true)
+      assert.deepEqual(h.placement.normalBounds(), h.bounds())
+      t.mock.timers.reset()
+    }
+  }
+})
