@@ -1,4 +1,5 @@
 import { ref, type ComputedRef, type Ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t, tPlural } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import type {
@@ -61,7 +62,7 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
         : 0
       setBusy('global', true)
       try {
-        const result = await window.electronAPI?.setPluginGlobalPreferences(patch)
+        const result = await backend()?.setPluginGlobalPreferences(patch)
         if (!result?.ok) {
           if (result && !result.ok) setError(result.error)
           return
@@ -120,7 +121,7 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
     try {
       await enqueueSerial(scope, async () => {
         try {
-          const result = await window.electronAPI?.setPluginInstancePreferences(pluginId, patch)
+          const result = await backend()?.setPluginInstancePreferences(pluginId, patch)
           if (!result?.ok) {
             if (snapshot.value) rollbackPreferencePatch(snapshot.value, pluginId, previous)
             setError(result && !result.ok ? result.error : 'plugin_service_unavailable')

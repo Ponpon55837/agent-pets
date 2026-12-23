@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { isAgentFamilyKey } from '#shared/types/agent.ts'
 import type { PetBehaviorManifest, PluginSkinPetSource } from '#shared/types/pet.ts'
+import { backend } from '#src/backend.ts'
 import { readStored, writeStored } from '#src/utils/local-storage.ts'
 import { isPluginSkinPetId } from '#shared/utils/pet-id.ts'
 import { DEFAULT_PET_ID, STORAGE_KEYS } from '#src/utils/storage-keys.ts'
@@ -87,13 +88,13 @@ export function usePets(deps: PetsDeps) {
     for (const [familyKey] of removedFamilyEntries) setFamilyPet(familyKey, DEFAULT_PET_ID)
 
     if (activeRemovedIds.size > 0) {
-      void window.electronAPI?.notifyPluginSkinFallback([...activeRemovedIds])
+      void backend()?.notifyPluginSkinFallback([...activeRemovedIds])
     }
   }
 
   async function loadPets() {
     try {
-      const list = await window.electronAPI?.loadPets()
+      const list = await backend()?.loadPets()
       if (list) {
         pets.value = list
       }
@@ -103,7 +104,7 @@ export function usePets(deps: PetsDeps) {
   }
 
   async function renamePet(petId: string, newName: string) {
-    const ok = await window.electronAPI?.renameCustomPet(petId, newName)
+    const ok = await backend()?.renameCustomPet(petId, newName)
     if (ok) {
       const pet = petsById.value.get(petId)
       if (pet) pet.displayName = newName
@@ -120,7 +121,7 @@ export function usePets(deps: PetsDeps) {
         writeStored(STORAGE_KEYS.hiddenBuiltinPets, hiddenBuiltinIds.value)
       }
     } else {
-      await window.electronAPI?.removeCustomPet(petId)
+      await backend()?.removeCustomPet(petId)
       pets.value = pets.value.filter(p => p.id !== petId)
     }
 

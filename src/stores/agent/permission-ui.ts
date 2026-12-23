@@ -7,6 +7,7 @@ import type {
   PermissionOutcomeKind,
   PermissionRequestView,
 } from '#shared/types/permission.ts'
+import { backend } from '#src/backend.ts'
 import { classifyDecideResponse, inferVanishedOutcome, outcomeVisibleMs } from '#src/utils/permission-view.ts'
 
 type OutcomeSubject = Pick<PermissionRequestView, 'requestId' | 'agentId' | 'action' | 'projectId'>
@@ -77,7 +78,7 @@ export function usePermissionUi(settleWaitingPermission: (agentId: string, sessi
 
   async function initializePermissionRequests(): Promise<void> {
     try {
-      setPermissionRequests(await window.electronAPI?.initializePermissionRequests())
+      setPermissionRequests(await backend()?.initializePermissionRequests())
     } catch {
       permissionRequests.value = []
     }
@@ -92,7 +93,7 @@ export function usePermissionUi(settleWaitingPermission: (agentId: string, sessi
     decidingRequestIds.add(requestId)
     let result: PermissionDecideResult
     try {
-      result = classifyDecideResponse(await window.electronAPI?.decidePermission(requestId, decision))
+      result = classifyDecideResponse(await backend()?.decidePermission(requestId, decision))
     } catch (error) {
       console.warn('[permission] decision IPC failed', error instanceof Error ? error.name : 'unknown')
       result = { ok: false, kind: 'error' }

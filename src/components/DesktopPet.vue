@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { t, tPlural } from '#src/i18n.ts'
 import type { AchievementUnlock } from '#shared/types/achievement.ts'
@@ -144,9 +145,9 @@ let contentObserver: ResizeObserver | null = null
 
 onMounted(() => {
   store.loadPets()
-  if (!clickAreaRef.value || !window.electronAPI?.reportContentHeight) return
+  if (!clickAreaRef.value || !backend()?.reportContentHeight) return
   contentObserver = new ResizeObserver(([entry]) => {
-    window.electronAPI?.reportContentHeight(Math.ceil(entry.contentRect.height))
+    backend()?.reportContentHeight(Math.ceil(entry.contentRect.height))
   })
   contentObserver.observe(clickAreaRef.value)
 })

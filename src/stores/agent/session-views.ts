@@ -1,4 +1,5 @@
 import { computed, shallowRef, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import type { AgentFamilyKey, AgentSession, AgentSource, AgentState } from '#shared/types/agent.ts'
 import {
@@ -153,7 +154,7 @@ export function useSessionViews(deps: SessionViewsDeps) {
     dismissedPermissionNotices.value = next
   }
   function resizePetWindow() {
-    window.electronAPI?.resizeWindow(scaledW.value, scaledH.value)
+    backend()?.resizeWindow(scaledW.value, scaledH.value)
   }
 
   // Either window's store fires this; main re-applies the same bounds harmlessly.

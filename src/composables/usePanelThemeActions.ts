@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { setPanelThemeState } from '#src/composables/usePanelTheme.ts'
@@ -47,7 +48,7 @@ export function usePanelThemeActions() {
     return run(async () => {
       let last: PanelThemeIpcResult | undefined
       for (const mode of modes) {
-        last = await window.electronAPI?.setPanelThemeSlot(mode, ref)
+        last = await backend()?.setPanelThemeSlot(mode, ref)
         if (!last?.ok) return last
       }
       return last
@@ -56,22 +57,22 @@ export function usePanelThemeActions() {
 
   function restoreBuiltIn(): Promise<boolean> {
     return run(async () => {
-      const light = await window.electronAPI?.setPanelThemeSlot('light', null)
+      const light = await backend()?.setPanelThemeSlot('light', null)
       if (!light?.ok) return light
-      return window.electronAPI?.setPanelThemeSlot('dark', null)
+      return backend()?.setPanelThemeSlot('dark', null)
     }, t('design.panelTheme.restored'))
   }
 
   const importImage = (ref: PanelThemeRef, mode: PanelThemeMode) => run(
-    () => window.electronAPI?.importPanelThemeUserImage(ref, mode) ?? Promise.resolve(undefined),
+    () => backend()?.importPanelThemeUserImage(ref, mode) ?? Promise.resolve(undefined),
     t('design.panelTheme.image.imported'),
   )
   const clearImage = (ref: PanelThemeRef, mode: PanelThemeMode) => run(
-    () => window.electronAPI?.clearPanelThemeUserImage(ref, mode) ?? Promise.resolve(undefined),
+    () => backend()?.clearPanelThemeUserImage(ref, mode) ?? Promise.resolve(undefined),
     t('design.panelTheme.image.removed'),
   )
   const setImageOptions = (ref: PanelThemeRef, mode: PanelThemeMode, options: PanelThemeUserImageOptions) => run(
-    () => window.electronAPI?.setPanelThemeUserImageOptions(ref, mode, options) ?? Promise.resolve(undefined),
+    () => backend()?.setPanelThemeUserImageOptions(ref, mode, options) ?? Promise.resolve(undefined),
   )
 
   return { busy, status, error, applyTheme, restoreBuiltIn, importImage, clearImage, setImageOptions }

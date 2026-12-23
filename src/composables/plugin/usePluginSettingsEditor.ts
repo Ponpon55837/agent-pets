@@ -1,5 +1,6 @@
 // Secret 值只存在 secretDrafts，儲存成功後立即清空，不進 log、toast 或其他 state。
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import type { PluginLocalizedText, PluginPanelPlugin, PluginPanelSettingsSnapshot, PluginSettingScalar } from '#shared/types/plugin.ts'
 import {
@@ -71,7 +72,7 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     settingsErrors.value = {}
     if (!pluginById(pluginId)?.manifest?.contributes.settings) return
     try {
-      const result = await window.electronAPI?.getPluginSettings(pluginId)
+      const result = await backend()?.getPluginSettings(pluginId)
       if (!settingsLoad.isCurrent(request)) return
       if (!result?.ok) {
         if (result && !result.ok) setError(result.error)
@@ -113,7 +114,7 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     setBusy(scope, true)
     try {
       // reactive Proxy 無法 structured clone，需淺拷貝成純物件。
-      const result = await window.electronAPI?.setPluginSettings(pluginId, { ...settingsDraft.value })
+      const result = await backend()?.setPluginSettings(pluginId, { ...settingsDraft.value })
       if (!result?.ok) {
         if (result && !result.ok) setError(result.error)
         return
@@ -143,7 +144,7 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     if (!pluginId || isBusy(scope)) return
     if ((secretDrafts.value[key] ?? '').length > 0) {
       try {
-        const consent = await window.electronAPI?.getPluginSecretConsent()
+        const consent = await backend()?.getPluginSecretConsent()
         if (!consent?.ok) {
           setError(consent && !consent.ok ? consent.error : 'plugin_service_unavailable')
           return
@@ -160,7 +161,7 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     const loaded = settingsLoad.current()
     setBusy(scope, true)
     try {
-      const result = await window.electronAPI?.setPluginSecret(pluginId, key, secretDrafts.value[key] ?? '')
+      const result = await backend()?.setPluginSecret(pluginId, key, secretDrafts.value[key] ?? '')
       if (!result?.ok) {
         if (result && !result.ok) setError(result.error)
         return
@@ -182,7 +183,7 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     const loaded = settingsLoad.current()
     setBusy(scope, true)
     try {
-      const result = await window.electronAPI?.setPluginSecret(pluginId, key, '')
+      const result = await backend()?.setPluginSecret(pluginId, key, '')
       if (!result?.ok) {
         setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
         return
@@ -202,7 +203,7 @@ export function usePluginSettingsEditor(deps: PluginSettingsEditorDeps) {
     if (!key || isBusy(scope)) return
     setBusy(scope, true)
     try {
-      const result = await window.electronAPI?.acceptPluginSecretConsent()
+      const result = await backend()?.acceptPluginSecretConsent()
       if (!result?.ok) {
         setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
         return

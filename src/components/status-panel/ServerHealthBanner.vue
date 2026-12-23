@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import Button from '#src/components/ui/Button.vue'
 import Icon from '#src/components/ui/Icon.vue'
@@ -22,12 +23,12 @@ const allRetrying = computed(() => offline.value.every(server => server.state ==
 const summary = computed(() => t(allRetrying.value ? 'reliability.server.summaryBusy' : 'reliability.server.summaryMixed', { count: offline.value.length }))
 
 function retry() {
-  void window.electronAPI?.retryServerHealth?.().then(snapshot => { servers.value = snapshot.servers }).catch(() => {})
+  void backend()?.retryServerHealth?.().then(snapshot => { servers.value = snapshot.servers }).catch(() => {})
 }
 
 onMounted(() => {
-  void window.electronAPI?.getServerHealth?.().then(snapshot => { servers.value = snapshot.servers }).catch(() => {})
-  dispose = window.electronAPI?.onServerHealthChanged?.(snapshot => { servers.value = snapshot.servers }) ?? null
+  void backend()?.getServerHealth?.().then(snapshot => { servers.value = snapshot.servers }).catch(() => {})
+  dispose = backend()?.onServerHealthChanged?.(snapshot => { servers.value = snapshot.servers }) ?? null
 })
 onUnmounted(() => dispose?.())
 </script>

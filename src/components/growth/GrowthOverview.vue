@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import { useProgressionLabels } from '#src/composables/useProgressionLabels.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -43,7 +44,7 @@ const evolutionEta = computed(() => {
 
 async function loadInsights(): Promise<void> {
   try {
-    insights.value = (await window.electronAPI?.getProgressionInsights()) ?? null
+    insights.value = (await backend()?.getProgressionInsights()) ?? null
   } catch {
     insights.value = null
   }

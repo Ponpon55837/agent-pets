@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import {
   canRunAutonomousBehavior,
@@ -104,7 +105,7 @@ export function useShimejiBehavior() {
     if (tick.walkDeltaX !== undefined && tick.behavior === 'walk') {
       const deltaX = walkDeltaAwayFromWall(tick.walkDeltaX)
       facing.value = deltaX < 0 ? -1 : 1
-      window.electronAPI?.shimejiWalkStep(deltaX)
+      backend()?.shimejiWalkStep(deltaX)
     }
     schedule(tick.delayMs)
   }
@@ -148,12 +149,12 @@ export function useShimejiBehavior() {
   async function initializeEnvironment(): Promise<void> {
     document.addEventListener('visibilitychange', restart)
 
-    if (window.electronAPI?.getPowerSaveState) {
+    if (backend()?.getPowerSaveState) {
       try {
-        powerSave.value = await window.electronAPI.getPowerSaveState()
+        powerSave.value = await backend()!.getPowerSaveState()
       } catch {}
     }
-    cleanupPowerSave = window.electronAPI?.onPowerSaveStateUpdated?.((next) => {
+    cleanupPowerSave = backend()?.onPowerSaveStateUpdated?.((next) => {
       powerSave.value = next
     }) ?? null
 

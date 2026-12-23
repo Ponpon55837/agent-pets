@@ -1,4 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import type { PluginInstallPlan, PluginPanelPlugin } from '#shared/types/plugin.ts'
@@ -88,16 +89,16 @@ export function usePluginInstall(deps: PluginInstallDeps) {
   }
 
   async function selectArchive(): Promise<void> {
-    await planFrom(async () => window.electronAPI?.selectPluginArchive(), { clearPlan: true })
+    await planFrom(async () => backend()?.selectPluginArchive(), { clearPlan: true })
   }
 
   async function selectDeveloperFolder(): Promise<void> {
-    await planFrom(async () => window.electronAPI?.selectPluginFolder(), { clearPlan: true, withDiagnostic: true })
+    await planFrom(async () => backend()?.selectPluginFolder(), { clearPlan: true, withDiagnostic: true })
   }
 
   async function installCatalogPlugin(item: PluginCatalogPanelItem): Promise<void> {
     await planFrom(
-      async () => window.electronAPI?.installPluginFromCatalog(item.plugin.id, item.latestVersion.version),
+      async () => backend()?.installPluginFromCatalog(item.plugin.id, item.latestVersion.version),
       { clearPlan: false },
     )
   }
@@ -126,7 +127,7 @@ export function usePluginInstall(deps: PluginInstallDeps) {
     if (!plan || plan.kind === 'incompatible' || isBusy(scope)) return
     setBusy(scope, true)
     try {
-      const result = await window.electronAPI?.installPluginPlan(
+      const result = await backend()?.installPluginPlan(
         plan.token,
         plan.requiresReconsent,
         plan.requiresSignatureConfirmation === true,
@@ -163,7 +164,7 @@ export function usePluginInstall(deps: PluginInstallDeps) {
     if (!plugin || isBusy(scope)) return
     setBusy(scope, true)
     try {
-      const result = await window.electronAPI?.removeInstalledPlugin(plugin.id, keepData.value)
+      const result = await backend()?.removeInstalledPlugin(plugin.id, keepData.value)
       if (!result?.ok) {
         if (result && !result.ok) setError(result.error)
         return

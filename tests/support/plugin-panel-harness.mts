@@ -91,6 +91,7 @@ globals.HTMLElement = FakeHTMLElement
 globals.ResizeObserver = FakeResizeObserver
 
 const { usePluginPanelController } = await import('../../src/composables/usePluginPanelController.ts')
+const { installWindowBackend } = await import('../../src/backend.ts')
 
 export type PluginPanelController = ReturnType<typeof usePluginPanelController>
 
@@ -255,6 +256,8 @@ export async function mountPluginPanel(options: {
     },
   })
 
+  installWindowBackend()
+
   const props = reactive<{ requestedPluginId?: string; requestNonce?: number }>({ ...options.props })
   let controller!: PluginPanelController
   const Root = defineComponent({
@@ -272,6 +275,7 @@ export async function mountPluginPanel(options: {
     app.unmount()
     mock.timers.reset()
     fakeWindow.electronAPI = undefined
+    installWindowBackend()
     mounted = null
   }
   mounted = { unmount }

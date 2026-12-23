@@ -1,4 +1,5 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import type {
   PluginBadgeView,
@@ -159,7 +160,7 @@ function openPluginDetailFromPanel(): void {
 const refreshPanel = createQueuedRefresh<{ silent?: boolean }>(async (options = {}) => {
   if (!options.silent) loading.value = true
   try {
-    const result = await window.electronAPI?.getPluginPanelSnapshot()
+    const result = await backend()?.getPluginPanelSnapshot()
     if (!result?.ok) {
       if (result && !result.ok) setError(result.error, () => void refreshPanel())
       else setError('plugin_service_unavailable', () => void refreshPanel())
@@ -180,7 +181,7 @@ const refreshPanel = createQueuedRefresh<{ silent?: boolean }>(async (options = 
 
 async function loadPetOptions(): Promise<void> {
   try {
-    const pets = await window.electronAPI?.loadPets()
+    const pets = await backend()?.loadPets()
     petOptions.value = (pets ?? []).filter(pet => isValidPetId(pet.id, 64))
       .map(pet => ({
         id: pet.id,
@@ -206,7 +207,7 @@ async function invokePluginCommand(commandId: string): Promise<void> {
   if (!plugin || invokingCommandId.value) return
   invokingCommandId.value = commandId
   try {
-    const result = await window.electronAPI?.invokePluginCommand(plugin.id, commandId)
+    const result = await backend()?.invokePluginCommand(plugin.id, commandId)
     if (!result?.ok) {
       setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
       return
@@ -234,7 +235,7 @@ async function reportPluginIssue(pluginId: string): Promise<void> {
   if (isBusy(scope)) return
   setBusy(scope, true)
   try {
-    const result = await window.electronAPI?.reportInstalledPluginIssue(pluginId)
+    const result = await backend()?.reportInstalledPluginIssue(pluginId)
     if (!result?.ok) {
       if (result && !result.ok) setError(result.error)
       return
@@ -282,10 +283,10 @@ onMounted(() => {
     if (detailRequest) openPluginDetail(detailRequest.pluginId, detailRequest.section)
   })
   void loadPetOptions()
-  void window.electronAPI?.getPluginBadges?.().then(badges => { liveBadges.value = badges }).catch(() => {})
-  removeBadgesListener = window.electronAPI?.onPluginBadgesChanged?.(badges => { liveBadges.value = badges }) ?? null
-  void window.electronAPI?.getPluginEventSourceStatuses?.().then(statuses => { eventSourceStatuses.value = statuses }).catch(() => {})
-  removeEventSourceListener = window.electronAPI?.onPluginEventSourceChanged?.(statuses => { eventSourceStatuses.value = statuses }) ?? null
+  void backend()?.getPluginBadges?.().then(badges => { liveBadges.value = badges }).catch(() => {})
+  removeBadgesListener = backend()?.onPluginBadgesChanged?.(badges => { liveBadges.value = badges }) ?? null
+  void backend()?.getPluginEventSourceStatuses?.().then(statuses => { eventSourceStatuses.value = statuses }).catch(() => {})
+  removeEventSourceListener = backend()?.onPluginEventSourceChanged?.(statuses => { eventSourceStatuses.value = statuses }) ?? null
 })
 
 onUnmounted(() => {

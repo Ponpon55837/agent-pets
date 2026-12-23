@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { isAgentState } from '#shared/types/agent.ts'
 import {
   HISTORY_SESSION_TIMELINE_MAX,
-  type HistorySessionDetail,
   type HistorySessionListItem,
   type HistorySessionOutcome,
 } from '#shared/types/history.ts'
+import { useHistorySessionDetail } from '#src/composables/useHistorySessionDetail.ts'
 import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
 import Dialog from '#src/components/ui/Dialog.vue'
 import SegmentedControl, { type SegmentedOption } from '#src/components/ui/SegmentedControl.vue'
@@ -31,70 +31,7 @@ const OUTCOME_LABEL_KEYS: Record<HistorySessionOutcome, TranslationKey> = {
   incomplete: 'growth.outcomeIncomplete',
 }
 
-const detail = shallowRef<HistorySessionDetail | null>(null)
-const loading = ref(false)
-const failed = ref(false)
-let requestSeq = 0
-let refreshTimer: ReturnType<typeof setTimeout> | null = null
-const REFRESH_DEBOUNCE_MS = 500
-
-async function load(id: string, silent = false): Promise<void> {
-  const seq = ++requestSeq
-  if (!silent) {
-    detail.value = null
-    failed.value = false
-    loading.value = true
-  }
-  try {
-    const result = await window.electronAPI?.getHistorySessionDetail(id)
-    if (seq !== requestSeq) return
-    if (result) {
-      detail.value = result
-      failed.value = false
-    } else if (!silent) {
-      failed.value = true
-    }
-  } catch {
-    if (seq === requestSeq && !silent) failed.value = true
-  } finally {
-    if (seq === requestSeq) loading.value = false
-  }
-}
-
-function cancelRefresh(): void {
-  if (refreshTimer) clearTimeout(refreshTimer)
-  refreshTimer = null
-}
-
-watch(() => props.session?.id, id => {
-  cancelRefresh()
-  if (id) {
-    void load(id)
-    return
-  }
-  requestSeq += 1
-  detail.value = null
-  failed.value = false
-  loading.value = false
-}, { immediate: true })
-
-let cleanupHistoryUpdated: (() => void) | null = null
-onMounted(() => {
-  cleanupHistoryUpdated = window.electronAPI?.onHistoryUpdated(() => {
-    if (!props.session?.id) return
-    cancelRefresh()
-    refreshTimer = setTimeout(() => {
-      refreshTimer = null
-      const id = props.session?.id
-      if (id) void load(id, true)
-    }, REFRESH_DEBOUNCE_MS)
-  }) ?? null
-})
-onUnmounted(() => {
-  cleanupHistoryUpdated?.()
-  cancelRefresh()
-  requestSeq += 1
-})
+const { detail, loading, failed } = useHistorySessionDetail(() => props.session?.id)
 
 const current = computed(() => detail.value?.session ?? props.session)
 

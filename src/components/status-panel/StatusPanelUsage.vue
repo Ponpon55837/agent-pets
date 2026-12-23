@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { t, translateBackendError } from '#src/i18n.ts'
+import { useUsagePolling } from '#src/composables/useUsagePolling.ts'
 import { useQuotaFormat } from '#src/composables/useQuotaFormat.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { AGENT_FAMILY_REGISTRY, isQuotaFamilyKey } from '#shared/types/agent.ts'
-import type { HistoryUsageBlock } from '#shared/types/history.ts'
 import { quotaWindowLabel } from '#src/utils/format.ts'
 import { quotaFreshness } from '#src/utils/quota-math.ts'
 import { usageBlockView } from '#shared/utils/usage-blocks.ts'
@@ -24,7 +24,6 @@ const TONE_FOR_QUOTA = { healthy: 'success', warn: 'warn', critical: 'error' } a
 const copiedProvider = ref('')
 const liveStatus = ref('')
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
-let pollTimer: ReturnType<typeof setInterval> | null = null
 
 type UsageProvider = NonNullable<typeof store.quotaUsage>['providers'][number]
 
@@ -33,24 +32,7 @@ const providers = computed(() => store.quotaUsage?.providers ?? [])
 function providerAdapter(providerId: string): string | undefined {
   return isQuotaFamilyKey(providerId) ? AGENT_FAMILY_REGISTRY[providerId].adapterId : undefined
 }
-const usageBlocks = ref<HistoryUsageBlock[]>([])
-const BLOCK_REFRESH_DEBOUNCE_MS = 1_000
-let blockRefreshTimer: ReturnType<typeof setTimeout> | null = null
-let cleanupHistoryUpdated: (() => void) | null = null
-
-let blocksInFlight = false
-
-// Read-only IPC (no log scan), so the historyUpdated broadcast cannot loop back into a scan.
-async function refreshBlocks(): Promise<void> {
-  if (blocksInFlight) return
-  blocksInFlight = true
-  try {
-    const blocks = await window.electronAPI?.getUsageBlocks()
-    if (Array.isArray(blocks)) usageBlocks.value = blocks
-  } catch { /* blocks are supplementary; keep the last reading */ } finally {
-    blocksInFlight = false
-  }
-}
+const { usageBlocks } = useUsagePolling(() => props.active)
 
 function blockFor(provider: UsageProvider) {
   const adapterId = providerAdapter(provider.id)
@@ -129,30 +111,8 @@ async function copyError(provider: UsageProvider): Promise<void> {
   }
 }
 
-function syncPolling(): void {
-  if (pollTimer) clearInterval(pollTimer)
-  pollTimer = null
-  if (!props.active) return
-  void store.refreshQuota()
-  void refreshBlocks()
-  pollTimer = setInterval(() => {
-    if (!document.hidden) void store.refreshQuota()
-  }, store.quotaRefreshMs)
-}
-
-watch(() => props.active, syncPolling, { immediate: true })
-onMounted(() => {
-  cleanupHistoryUpdated = window.electronAPI?.onHistoryUpdated(() => {
-    if (!props.active) return
-    if (blockRefreshTimer) clearTimeout(blockRefreshTimer)
-    blockRefreshTimer = setTimeout(() => { blockRefreshTimer = null; void refreshBlocks() }, BLOCK_REFRESH_DEBOUNCE_MS)
-  }) ?? null
-})
 onBeforeUnmount(() => {
-  if (pollTimer) clearInterval(pollTimer)
   if (copiedTimer) clearTimeout(copiedTimer)
-  if (blockRefreshTimer) clearTimeout(blockRefreshTimer)
-  cleanupHistoryUpdated?.()
 })
 </script>
 

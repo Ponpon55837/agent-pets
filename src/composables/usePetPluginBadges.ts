@@ -1,5 +1,6 @@
 // revision 計數避免「初次 get 的回應」蓋掉較新的推送。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { locale, t } from '#src/i18n.ts'
 import type { PluginBadgeView } from '#shared/types/plugin.ts'
@@ -34,11 +35,11 @@ export function usePetPluginBadges(feedTargetPetId: () => string) {
   onMounted(() => {
     documentVisible.value = document.visibilityState === 'visible'
     document.addEventListener('visibilitychange', onVisibilityChange)
-    cleanupListener = window.electronAPI?.onPluginBadgesChanged?.((next) => {
+    cleanupListener = backend()?.onPluginBadgesChanged?.((next) => {
       revision += 1
       badges.value = next
     }) ?? null
-    const getPluginBadges = window.electronAPI?.getPluginBadges
+    const getPluginBadges = backend()?.getPluginBadges
     if (getPluginBadges) {
       const startedAt = revision
       void getPluginBadges().then((next) => {

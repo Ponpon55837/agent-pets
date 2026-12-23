@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { resolvedPetTheme } from '#src/composables/useTheme.ts'
 import type { PetThemeState } from '#shared/types/panel-theme.ts'
 import { diffPanelThemeProperties, petThemeTargetProperties } from '#src/utils/panel-theme-css.ts'
@@ -42,8 +43,8 @@ export function usePetTheme() {
     readMedia()
     queries?.forced.addEventListener('change', readMedia)
     queries?.contrast.addEventListener('change', readMedia)
-    unsubscribe = window.electronAPI?.onPetStatusThemeChanged?.(next => { state.value = next }) ?? null
-    void window.electronAPI?.getPetStatusTheme?.().then(next => { state.value = next }).catch(() => {})
+    unsubscribe = backend()?.onPetStatusThemeChanged?.(next => { state.value = next }) ?? null
+    void backend()?.getPetStatusTheme?.().then(next => { state.value = next }).catch(() => {})
   })
 
   onBeforeUnmount(() => {

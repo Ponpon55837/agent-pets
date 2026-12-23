@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import DesktopPet from '#src/components/DesktopPet.vue'
 import GrowthCelebration from '#src/components/growth/GrowthCelebration.vue'
@@ -31,7 +32,7 @@ function closeWizard() {
 }
 
 async function maybeStartOnboarding(): Promise<boolean> {
-  const api = window.electronAPI
+  const api = backend()
   if (!api?.getOnboardingState) return false
   try {
     const state = await api.getOnboardingState()
@@ -168,7 +169,7 @@ function sendPassthrough(ignore: boolean): void {
   if (!decision.send) return
   petMousePassthrough = decision.next
   passthroughSentAt = performance.now()
-  window.electronAPI?.setMousePassthrough(ignore)
+  backend()?.setMousePassthrough(ignore)
 }
 
 function evaluatePointer(clientX: number, clientY: number): void {
@@ -201,7 +202,7 @@ function handleEdgeHoverEnter(): void {
   if (store.petWindowMode.mode !== 'edge' || edgeHoverTimer) return
   edgeHoverTimer = setTimeout(() => {
     edgeHoverTimer = null
-    if (store.petWindowMode.mode === 'edge') window.electronAPI?.notifyPetHover()
+    if (store.petWindowMode.mode === 'edge') backend()?.notifyPetHover()
   }, EDGE_HOVER_EXPAND_MS)
 }
 
@@ -301,7 +302,7 @@ onMounted(() => {
   document.documentElement.style.setProperty('--pet-w', store.scaledW + 'px')
   document.documentElement.style.setProperty('--pet-cell-w', `${PET_CELL_WIDTH}px`)
 
-  const electronAPI = window.electronAPI
+  const electronAPI = backend()
   if (electronAPI?.onAgentStatusEvent) {
     cleanupListener = electronAPI.onAgentStatusEvent((event) => {
       const cue = store.handleEvent(event)
@@ -343,7 +344,7 @@ onMounted(() => {
         onboardingFirstRun.value = true
         store.openSetupWizard()
       } else {
-        window.setTimeout(() => window.electronAPI?.togglePanel(), 1500)
+        window.setTimeout(() => backend()?.togglePanel(), 1500)
       }
     })
   }
@@ -431,7 +432,7 @@ if (!isPanelWindow) {
     ({ snapshot, key }) => {
       if (key === lastPresentationKey) return
       lastPresentationKey = key
-      window.electronAPI?.publishPresentationStatus(snapshot)
+      backend()?.publishPresentationStatus(snapshot)
     },
     { immediate: true },
   )

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // data-pet-hit-target 是點擊穿透命中測試的依據，每個可點擊泡泡都要保留。
 import { computed } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -58,7 +59,7 @@ function openPluginFeedLink(itemId: string): void {
 }
 
 function openPluginPanelFromFeed(pluginId: string): void {
-  void window.electronAPI?.openPluginPanelFromPet(pluginId)
+  void backend()?.openPluginPanelFromPet(pluginId)
 }
 </script>
 

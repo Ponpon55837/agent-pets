@@ -3,8 +3,8 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provi
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
+import { usePanelHostRequests } from '#src/composables/usePanelHostRequests.ts'
 import { useProgressionLabels } from '#src/composables/useProgressionLabels.ts'
-import type { PluginEventSourceStatusView } from '#shared/types/plugin.ts'
 import Button from '#src/components/ui/Button.vue'
 import Icon from '#src/components/ui/Icon.vue'
 import { DIALOG_HOST_KEY } from '#src/components/ui/dialog-host.ts'
@@ -74,17 +74,12 @@ function onHeaderMenu(id: HeaderMenuId): void {
 type DashboardTab = string
 
 const settingsGroup = ref<SettingsGroupId>(readStored(STORAGE_KEYS.settingsGroup))
+const { requestedPluginViewId, pluginViewRequestNonce, pluginEventSourceStatuses } = usePanelHostRequests(() => { settingsGroup.value = 'plugins' })
 const dashboardTab = ref<DashboardTab>('sessions')
 const pluginTabs = usePluginTabs()
 const visitedTabs = ref(new Set<DashboardTab>(['sessions']))
-const requestedPluginViewId = ref('')
-const pluginViewRequestNonce = ref(0)
-const pluginEventSourceStatuses = ref<PluginEventSourceStatusView[]>([])
 const nowTick = ref(Date.now())
 let tickTimer: ReturnType<typeof setInterval> | null = null
-let removePluginViewRequestListener: (() => void) | null = null
-let removePanelSettingsListener: (() => void) | null = null
-let cleanupPluginEventSourceChanged: (() => void) | null = null
 
 const SettingsPage = defineAsyncComponent(() => import('#src/components/status-panel/SettingsPage.vue'))
 const PanelThemeEditor = defineAsyncComponent(() => import('#src/components/panel-theme/PanelThemeEditor.vue'))
@@ -230,26 +225,9 @@ onMounted(() => {
   document.addEventListener('visibilitychange', syncTickTimer)
   window.addEventListener('keydown', onGlobalKeydown)
   syncTickTimer()
-  removePanelSettingsListener = window.electronAPI?.onPanelOpenSettings(() => {
-    requestedPluginViewId.value = ''
-    pluginViewRequestNonce.value += 1
-  }) ?? null
-  removePluginViewRequestListener = window.electronAPI?.onPanelOpenPluginView(pluginId => {
-    settingsGroup.value = 'plugins'
-    requestedPluginViewId.value = pluginId
-    pluginViewRequestNonce.value += 1
-  }) ?? null
   store.loadPets()
   void store.refreshProjectPets()
   void store.refreshQuota()
-  if (window.electronAPI?.onPluginEventSourceChanged) {
-    cleanupPluginEventSourceChanged = window.electronAPI.onPluginEventSourceChanged(statuses => {
-      pluginEventSourceStatuses.value = statuses
-    })
-  }
-  void window.electronAPI?.getPluginEventSourceStatuses().then(statuses => {
-    pluginEventSourceStatuses.value = statuses
-  }).catch(() => {})
 })
 
 onUnmounted(() => {
@@ -257,9 +235,6 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   if (progressionTimeout) clearTimeout(progressionTimeout)
   if (tickTimer) clearInterval(tickTimer)
-  removePluginViewRequestListener?.()
-  removePanelSettingsListener?.()
-  cleanupPluginEventSourceChanged?.()
 })
 </script>
 

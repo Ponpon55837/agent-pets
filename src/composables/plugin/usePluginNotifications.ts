@@ -1,4 +1,5 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t, tPlural } from '#src/i18n.ts'
 import type { PluginNotificationRecord, PluginPanelPlugin } from '#shared/types/plugin.ts'
 import { formatDateTime } from '#src/utils/intl-format.ts'
@@ -24,7 +25,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
 
   const refreshNotifications = createCoalescedRefresh(async () => {
     try {
-      const result = await window.electronAPI?.listPluginNotifications()
+      const result = await backend()?.listPluginNotifications()
       if (result?.ok) notifications.value = result.value
       else if (result && !result.ok) setError(result.error)
     } catch {
@@ -34,7 +35,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
 
   async function markNotificationRead(itemId: string): Promise<void> {
     try {
-      const result = await window.electronAPI?.markPluginNotificationRead(itemId)
+      const result = await backend()?.markPluginNotificationRead(itemId)
       if (!result?.ok) {
         if (result && !result.ok) setError(result.error)
         return
@@ -47,7 +48,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
 
   async function openNotificationLink(itemId: string): Promise<void> {
     try {
-      const opened = await window.electronAPI?.openPluginFeedLink(itemId)
+      const opened = await backend()?.openPluginFeedLink(itemId)
       if (!opened) setError('plugin_action_failed')
     } catch {
       setError('plugin_action_failed')
@@ -60,7 +61,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
     pendingClear = null
     clearTimeout(pending.timer)
     try {
-      const result = await window.electronAPI?.clearPluginNotifications(pending.pluginId)
+      const result = await backend()?.clearPluginNotifications(pending.pluginId)
       if (result && !result.ok) setError(result.error)
     } catch {
       setError('plugin_action_failed')
@@ -94,7 +95,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
   async function markAllNotificationsRead(pluginId?: string): Promise<void> {
     const hasUnread = visibleNotifications.value.some(record => !record.read && (!pluginId || record.item.pluginId === pluginId))
     if (!hasUnread) return
-    await window.electronAPI?.markAllPluginNotificationsRead(pluginId)
+    await backend()?.markAllPluginNotificationsRead(pluginId)
     await refreshNotifications()
   }
 
@@ -107,7 +108,7 @@ export function usePluginNotifications(deps: PluginNotificationsDeps) {
   }
 
   onMounted(() => {
-    removeNotificationsListener = window.electronAPI?.onPluginNotificationsChanged(() => {
+    removeNotificationsListener = backend()?.onPluginNotificationsChanged(() => {
       void refreshNotifications()
     }) ?? null
   })

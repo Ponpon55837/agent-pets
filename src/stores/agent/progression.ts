@@ -11,6 +11,7 @@ import {
   type RecentAward,
 } from '#src/utils/progression-events.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
+import { backend } from '#src/backend.ts'
 
 const ACHIEVEMENT_DEFINITION_BY_ID = new Map(ACHIEVEMENT_DEFINITIONS.map(entry => [entry.id, entry]))
 const EVOLUTION_STAGES = new Set(['egg', 'baby', 'teen', 'adult', 'master'])
@@ -174,7 +175,7 @@ export function useProgression(selectedPet: { readonly value: string }) {
 
   async function initializeAchievements(): Promise<void> {
     try {
-      const snapshot = await window.electronAPI?.initializeAchievements(selectedPet.value)
+      const snapshot = await backend()?.initializeAchievements(selectedPet.value)
       if (snapshot) setAchievementsSnapshot(snapshot)
     } catch {
       achievements.value = null
@@ -183,7 +184,7 @@ export function useProgression(selectedPet: { readonly value: string }) {
 
   async function initializeProgression(): Promise<void> {
     try {
-      const snapshot = await window.electronAPI?.initializeProgression(selectedPet.value)
+      const snapshot = await backend()?.initializeProgression(selectedPet.value)
       if (snapshot) setProgressionSnapshot(snapshot)
     } catch {
       progression.value = null
@@ -193,7 +194,7 @@ export function useProgression(selectedPet: { readonly value: string }) {
   async function setProgressionPet(petId: string): Promise<void> {
     if (!isValidPetId(petId, 128)) return
     try {
-      const snapshot = await window.electronAPI?.setProgressionPet(petId)
+      const snapshot = await backend()?.setProgressionPet(petId)
       if (snapshot) setProgressionSnapshot(snapshot)
       await initializeAchievements()
     } catch {

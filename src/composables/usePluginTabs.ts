@@ -1,4 +1,5 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale } from '#src/i18n.ts'
 import { resolvePluginIconUrl } from '#src/utils/plugin-icon.ts'
 import {
@@ -39,7 +40,7 @@ export function usePluginTabs() {
   const cleanups: Array<() => void> = []
 
   async function refresh(): Promise<void> {
-    const api = window.electronAPI
+    const api = backend()
     if (!api?.getPluginPanelSnapshot) { loading.value = false; return }
     if (inFlight) { queued = true; return }
     inFlight = true
@@ -62,7 +63,7 @@ export function usePluginTabs() {
   let feedInFlight = false
   let feedQueued = false
   async function refreshNotifications(): Promise<void> {
-    const api = window.electronAPI
+    const api = backend()
     if (!api?.listPluginNotifications) return
     if (feedInFlight) { feedQueued = true; return }
     feedInFlight = true
@@ -111,7 +112,7 @@ export function usePluginTabs() {
 
   onMounted(() => {
     void refresh()
-    const api = window.electronAPI
+    const api = backend()
     const off1 = api?.onPluginNotificationsChanged?.(() => { void refreshNotifications() })
     const off2 = api?.onPluginBadgesChanged?.(badges => { liveBadges.value = badges })
     if (off1) cleanups.push(off1)
