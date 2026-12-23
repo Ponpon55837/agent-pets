@@ -4,7 +4,7 @@ import { isHostAppId, type AgentHost } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
 import type { SoundCue } from '#shared/types/sound.ts'
 import { backend } from '#src/backend.ts'
-import { AgentSessionIndex } from '#src/utils/agent-session-index.ts'
+import { agentSessionKey, AgentSessionIndex } from '#src/utils/agent-session-index.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
 import { SESSION_REMOVE_MS, sessionLifecycleAction } from '#shared/utils/session-lifecycle.ts'
 import { shouldPlaySuccessSound } from '#src/utils/sound-policy.ts'
@@ -40,13 +40,9 @@ export function useSessions(deps: SessionsDeps) {
   const sessionIndex = new AgentSessionIndex(sessionsByKey)
   const quietSettledFrom = new Map<string, AgentState>()
 
-  function getSessionKey(source: AgentSource, sessionId: string): string {
-    return `${source}:${sessionId}`
-  }
-
   // 兩個視窗都跑同一份 store，音效只能由其中一個發出，否則會播兩次；所以只回傳 cue，由 App.vue 決定播不播。
   function handleEvent(event: AgentStatusEvent): SoundCue | null {
-    const key = getSessionKey(event.source, event.sessionId)
+    const key = agentSessionKey(event.source, event.sessionId)
     const existing = sessionIndex.get(key)
     const prevState = existing?.state
     const host = sanitizeHost(event.host)
@@ -161,7 +157,7 @@ export function useSessions(deps: SessionsDeps) {
       if (!isAgentState(entry.state)) continue
       if (typeof entry.lastSeenAt !== 'number' || !Number.isFinite(entry.lastSeenAt)) continue
       if (now - entry.lastSeenAt > SESSION_REMOVE_MS) continue
-      const key = getSessionKey(entry.source as AgentSource, entry.sessionId)
+      const key = agentSessionKey(entry.source, entry.sessionId)
       if (sessionIndex.get(key)) continue
       const restoredHost = sanitizeHost(entry.host)
       sessionIndex.upsert({
@@ -199,9 +195,8 @@ export function useSessions(deps: SessionsDeps) {
       }
     }
   }
-  // The broker's agentId is the literal AgentSource string, so a request and the session it blocks share getSessionKey().
   function settleWaitingPermission(agentId: string, sessionId: string): void {
-    const key = getSessionKey(agentId as AgentSource, sessionId)
+    const key = agentSessionKey(agentId, sessionId)
     const session = sessionIndex.get(key)
     if (!session || session.state !== 'waiting-permission') return
     // Codex/Claude may never send a follow-up hook event after the request resolves; without this
@@ -229,7 +224,6 @@ export function useSessions(deps: SessionsDeps) {
 
   return {
     sessionIndex,
-    getSessionKey,
     handleEvent,
     cleanupStale: sweepQuietSessions,
     restoreSessionSnapshot,
