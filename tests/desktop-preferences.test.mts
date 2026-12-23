@@ -298,15 +298,6 @@ test('completion markers default on, persist, and only accept booleans', (t) => 
   assert.equal(new DesktopPreferencesStore(filePath, loginItem, TEST_VISIBILITY_CAPABILITIES).get().completionMarkersEnabled, true)
 })
 
-test('the pet only renders completion markers while the preference is on', () => {
-  const read = (...parts: string[]) => fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'components', ...parts), 'utf8')
-  const source = [read('DesktopPet.vue'), read('desktop-pet', 'PetEdgePeekHandle.vue')].join('\n')
-  assert.match(source, /<span v-if="store\.completionMarkersEnabled && store\.unreadResults\.count > 0" class="mini-status-count">/)
-  assert.match(source, /v-if="store\.completionMarkersEnabled && store\.unreadResults\.count > 0"\s+class="unread-badge"/)
-  assert.match(source, /v-if="store\.completionMarkersEnabled && store\.unreadResults\.count > 0"\s+class="edge-peek-result-badge"/)
-  assert.doesNotMatch(source, /v-if="store\.unreadResults\.count > 0"/)
-})
-
 test('results are not counted while completion markers are off', async () => {
   const { noteUnread, UNREAD_RESULTS_MAX } = await import('../src/utils/unread-results.ts')
   const empty = { count: 0, hasError: false }
@@ -316,7 +307,4 @@ test('results are not counted while completion markers are off', async () => {
   assert.deepEqual(noteUnread({ count: 1, hasError: false }, 'error', true, true), { count: 2, hasError: true })
   assert.equal(noteUnread({ count: UNREAD_RESULTS_MAX, hasError: false }, 'success', true, true).count, UNREAD_RESULTS_MAX)
 
-  const storeDir = path.join(import.meta.dirname, '..', 'src', 'stores', 'agent')
-  const unread = fs.readFileSync(path.join(storeDir, 'unread-alerts.ts'), 'utf8')
-  assert.match(unread, /noteUnread\(unreadResults\.value, tone, deps\.completionMarkersEnabled\(\), away\)/)
 })

@@ -184,10 +184,7 @@ test('an update that drops userImage prunes the stored entry and file', (t) => {
   assert.equal(fs.existsSync(path.join(context.userData, 'panel-theme-images', 'theme-pack', prepared.file)), false)
 })
 
-test('plugin partitions never get the panel-theme host', () => {
-  const protocol = fs.readFileSync('electron/plugin-protocol.ts', 'utf8')
-  assert.doesNotMatch(protocol, /panel-theme/)
-  assert.match(fs.readFileSync('electron/main/app-protocol.ts', 'utf8'), /\['panel-theme', .*deps\.themeRequest\(/)
+test('the panel CSP lets the renderer load fonts from the panel-theme host only', () => {
   assert.match(fs.readFileSync('index.html', 'utf8'), /font-src 'self' data: agent-pets:\/\/panel-theme;/)
 })
 

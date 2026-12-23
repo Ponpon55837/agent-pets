@@ -203,3 +203,20 @@ test('plugin file serving keeps its own type table and refuses a symlinked plugi
   assert.equal((await serve(path.join(root, 'linked'), 'a.png')).status, 404)
   assert.equal((await serve('relative', 'a.png')).status, 404)
 })
+
+test('no plugin partition handler answers for the panel-theme host', async (t) => {
+  const root = tempDirectory(t, 'agent-pets-plugin-protocol-')
+  fs.writeFileSync(path.join(root, 'a.png'), 'x')
+  const token = '123e4567-e89b-42d3-a456-426614174000'
+  const hostAssets = { 'index.html': '', 'host.js': '' }
+  const handlers = {
+    plugin: (url: string) => handlePluginProtocolRequest(url, { pluginRootForId: () => root, hostAssets }),
+    host: (url: string) => createPluginHostProtocolHandler({ pluginRootForToken: () => root, hostAssets })({ url }),
+    panel: (url: string) => createPluginPanelProtocolHandler({ pluginRootForToken: () => root, tokensCss: ':root{}' })({ url }),
+  }
+  for (const [name, serve] of Object.entries(handlers)) {
+    const own = name === 'plugin' ? 'sample' : token
+    assert.equal((await serve(`agent-pets://plugin/${own}/a.png`)).status, 200, `${name} serves its own host`)
+    assert.equal((await serve(`agent-pets://panel-theme/${own}/a.png`)).status, 404, `${name} refuses panel-theme`)
+  }
+})

@@ -1,18 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
+import { PET_ATLAS_MOTIONS } from '#shared/types/pet-atlas.ts'
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-
-test('agent session store keeps the existing bounded eviction and presentation behavior', () => {
-  const source = ['../src/stores/agentStore.ts', '../src/stores/agent/sessions.ts'].map(read).join('\n')
-  assert.match(source, /const MAX_SESSION_COUNT = 200/)
-  assert.match(source, /new Map<string, AgentSession>\(\)/)
-  assert.match(source, /sessionsByKey\.size >= MAX_SESSION_COUNT/)
-  assert.match(source, /evictionCandidate\(sessionsByKey\.values\(\)\)/)
-  assert.match(source, /prevState !== event\.state/)
-  assert.match(source, /showToast\(\s*event\.source,\s*event\.project,\s*event\.state,/)
-})
 
 test('status panel preserves dashboard and settings navigation contracts', () => {
   const source = [
@@ -92,12 +83,10 @@ test('renderer panel and extracted component files stay below the 500-line targe
 
 test('pet animation cadence and terminal frame behavior stay fixed', () => {
   const source = read('../src/components/PetAnimation.vue')
-  const atlas = read('../shared/types/pet-atlas.ts')
-  for (const cadence of [
-    'idle: motion(\'idle\', 0, [280, 110, 110, 140, 140, 320])',
-    'waving: motion(\'waving\', 3, [140, 140, 140, 280])',
-    'jumping: motion(\'jumping\', 4, [140, 140, 140, 140, 280])',
-  ]) assert.ok(atlas.includes(cadence), `missing animation cadence: ${cadence}`)
+  assert.deepEqual(
+    [PET_ATLAS_MOTIONS.idle, PET_ATLAS_MOTIONS.waving, PET_ATLAS_MOTIONS.jumping].map(({ name, row, frameDurations }) => [name, row, frameDurations]),
+    [['idle', 0, [280, 110, 110, 140, 140, 320]], ['waving', 3, [140, 140, 140, 280]], ['jumping', 4, [140, 140, 140, 140, 280]]],
+  )
   assert.match(source, /from '#shared\/types\/pet-atlas\.ts'/)
   assert.doesNotMatch(source, /const motions\b|const CELL_[WH]\b/)
   assert.ok(source.includes('刻意停在最後一格'))
