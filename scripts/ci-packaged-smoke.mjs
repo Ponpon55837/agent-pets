@@ -66,7 +66,8 @@ const SOURCES = {
     cleanups.push({
       description: 'silent uninstall',
       run() {
-        tool(`"${uninstaller}"`, ['/S', `_?=${target}`], { windowsVerbatimArguments: true })
+        // verbatim 模式下帶空白的程式路徑要自己在 argv0 加引號，否則 NSIS 解析不出後面的參數。
+        tool(uninstaller, ['/S', `_?=${target}`], { windowsVerbatimArguments: true, argv0: `"${uninstaller}"` })
         if (existsSync(executable)) fail(`uninstall left ${executable} behind`)
         ok('silent uninstall removed the application')
       },
