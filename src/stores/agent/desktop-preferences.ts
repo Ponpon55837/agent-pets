@@ -63,16 +63,11 @@ export function useDesktopPreferences(deps: DesktopPreferencesDeps) {
   ) as unknown as PreferenceMirrors
   const {
     soundEnabled,
-    soundVolume,
     dndEnabled,
     permissionBubbleEnabled,
-    presentationMcpEnabled,
-    captureExclusionEnabled,
-    fullscreenAutoHideEnabled,
     completionMarkersEnabled,
     sessionJumpEnabled,
     sessionJumpSwitchAppEnabled,
-    launchAtStartup,
     launchAtStartupSupported,
   } = mirrors
   // 主程序的偏好送達前先用 localStorage 快取。

@@ -5,7 +5,6 @@ import { isAgentState } from '#shared/types/agent.ts'
 import {
   HISTORY_SESSION_TIMELINE_MAX,
   type HistorySessionListItem,
-  type HistorySessionOutcome,
 } from '#shared/types/history.ts'
 import { useHistorySessionDetail } from '#src/composables/useHistorySessionDetail.ts'
 import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
