@@ -118,9 +118,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     desktop: createDesktopIpc({
-      initializeLegacySound: preferences.initializeLegacySound,
-      rebuildTray: desktopShell.rebuildTray,
-      broadcastDesktopPreferences: services.broadcasts.preferences,
+      adoptLegacySound: preferences.adoptLegacySound,
       updateDesktopPreferences: preferences.update,
       currentPowerSaveState: services.isOnBatteryPower,
       petModeState: placement.modeState,

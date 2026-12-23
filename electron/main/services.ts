@@ -266,7 +266,11 @@ export function createMainServices(options: MainServicesOptions) {
     }),
     createTray: () => new DesktopTrayController(join(__dirname, '..', 'build', 'icon.png'), {
       getPreferences: preferences.current,
-      updatePreferences: preferences.update,
+      // 原生勾選框點下就自己變了；值沒變時（例如系統拒絕開機啟動）沒有偏好副作用，要靠重建還原。
+      updatePreferences: patch => {
+        preferences.update(patch)
+        desktopShell.rebuildTray()
+      },
       isPetVisible: () => Boolean(windows.pet()?.isVisible()),
       showPet: presence.showPet,
       hidePet: presence.hidePet,
