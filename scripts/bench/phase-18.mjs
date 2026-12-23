@@ -58,8 +58,7 @@ async function measure(name, operation, repeats = REPEATS) {
 
 function emptyHistoryStub() {
   return {
-    getLocalUsageCutoff: () => 0,
-    getRetentionDays: () => 90,
+    localUsageSince: () => 0,
     batch: callback => callback(),
     recordTokenUsage: () => false,
   }
@@ -333,7 +332,7 @@ async function measurePanelSettingsFirstOpen(debugPort) {
         return new Promise((resolve, reject) => {
           const deadline = performance.now() + 8_000
           const check = () => {
-            if (document.querySelector('.settings-layout .scale-options')) {
+            if (document.querySelector('.settings-layout .settings-toolbar')) {
               observer.disconnect()
               resolve(performance.now() - start)
             } else if (performance.now() > deadline) {
