@@ -36,6 +36,11 @@ export interface QuotaService {
   latest(): { result: QuotaUsageResult, at: number } | null
 }
 
+/** 時鐘倒退就當作已經過期，否則舊值會留到時鐘追上為止。 */
+function isWithin(since: number, now: number, ms: number): boolean {
+  return now >= since && now - since < ms
+}
+
 export function createQuotaService({ sources, now }: QuotaServiceOptions): QuotaService {
   // Only ever holds already-sanitized display data.
   const lastGoodProviders = new Map<QuotaProvider['id'], QuotaProvider>()
@@ -75,8 +80,8 @@ export function createQuotaService({ sources, now }: QuotaServiceOptions): Quota
     latest: () => cached,
     async getUsage(force = false) {
       const startedAt = now()
-      if (!force && cached && startedAt - cached.at < cached.ttlMs) return cached.result
-      if (force && cached && startedAt - lastFetchStartedAt < FORCE_REFRESH_COOLDOWN_MS) {
+      if (!force && cached && isWithin(cached.at, startedAt, cached.ttlMs)) return cached.result
+      if (force && cached && isWithin(lastFetchStartedAt, startedAt, FORCE_REFRESH_COOLDOWN_MS)) {
         return {
           ...cached.result,
           throttled: { retryInSec: Math.max(1, Math.ceil((FORCE_REFRESH_COOLDOWN_MS - (startedAt - lastFetchStartedAt)) / 1000)) },

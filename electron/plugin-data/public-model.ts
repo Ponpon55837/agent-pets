@@ -1,10 +1,15 @@
 // 型號名稱可能含客戶、組織或部署名稱，只有整個由公開詞彙組成的才原樣交給插件。
 import { calendarDayNumber } from '#shared/utils/local-date.ts'
 
+const MODEL_FAMILIES: ReadonlySet<string> = new Set([
+  'claude', 'opus', 'sonnet', 'haiku', 'fable', 'mythos',
+  'gpt', 'chatgpt', 'codex', 'o1', 'o3', 'o4',
+  'gemini',
+])
+// 單獨出現時什麼型號都不是，一定要跟著系列名稱。
 const MODEL_WORDS: ReadonlySet<string> = new Set([
-  'claude', 'opus', 'sonnet', 'haiku', 'fable', 'mythos', 'instant',
-  'gpt', 'codex', 'o1', 'o3', 'o4', '4o',
-  'gemini', 'flash',
+  ...MODEL_FAMILIES,
+  'instant', '4o', 'flash',
   'max', 'mini', 'nano', 'pro', 'lite', 'turbo',
   'preview', 'latest', 'chat', 'thinking', 'instruct', 'spark', 'deep', 'research', 'oss', '20b', '120b',
 ])
@@ -22,7 +27,7 @@ export function publicModel(name: string): string {
   const date = DATE.exec(name)
   if (date && calendarDayNumber(`${date[1]}-${date[3]}-${date[4]}`) === null) return 'other'
   const segments = (date ? name.replace(DATE, '') : name).split('-')
-  if (!segments.some(segment => MODEL_WORDS.has(segment))) return 'other'
+  if (!segments.some(segment => MODEL_FAMILIES.has(segment))) return 'other'
   let digits = 0
   for (const segment of segments) {
     if (MODEL_WORDS.has(segment)) continue

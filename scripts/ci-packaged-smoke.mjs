@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { evaluateIn, listTargets } from './lib/cdp.mjs'
-import { findBusyPort, freePort, guard, isPortFree, ROOT_PREFIX, sleep, startProcess } from './lib/isolated-app.mjs'
+import { findBusyPort, freePort, guard, isPortFree, requireDisposableMachine, ROOT_PREFIX, sleep, startProcess } from './lib/isolated-app.mjs'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const { DEFAULT_LOCAL_PORTS, DEPLOY_DIR_NAME, DEPLOY_FILES, LOCAL_WIRE_HEADERS, LOCAL_WIRE_HOST, LOCAL_WIRE_PATHS } =
@@ -56,6 +56,7 @@ const SOURCES = {
   },
   '--nsis': installer => {
     if (!isWindows) fail('--nsis needs Windows')
+    requireDisposableMachine('this runs the real installer and uninstaller')
     const target = join(root, 'installed')
     // NSIS 規定 /D= 與 _?= 必須是最後一個參數且不加引號。
     tool(installer, ['/S', `/D=${target}`], { windowsVerbatimArguments: true })

@@ -177,3 +177,11 @@ test('OpenCode child sessions are marked as subagents', async () => {
   })
   assert.deepEqual(sent.map(({ body }) => [body.sessionId, body.subagent]), [['main', undefined], ['child', true], ['resumed', true]])
 })
+
+test('an OpenCode prompt is reported at once, and the busy status right after it is not sent again', async () => {
+  const requests = await runPlugin(async hooks => {
+    await hooks['chat.message']!({ sessionID: 's1' })
+    await hooks.event({ event: { type: 'session.status', properties: { sessionID: 's1', status: { type: 'busy' } } } })
+  })
+  assert.deepEqual(requests.map(({ body }) => [body.sessionId, body.state, body.originalEvent]), [['s1', 'thinking', 'chat.message']])
+})

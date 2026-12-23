@@ -57,7 +57,7 @@ const result = await api.ui.postMessage({ type: 'save', value: 'draft' })
 if (!result.delivered) document.querySelector('#status').textContent = 'Worker 無法使用'
 ```
 
-Worker 可用對應的 `api.ui.onMessage` 與 `api.ui.postMessage` 方法。面板關閉時 Worker 送出的訊息會直接丟棄、不排隊，呼叫會成功回傳 `{ delivered: false }`。Worker 無法使用時，面板傳送訊息會以 `disabled` 失敗。若資料必須在面板關閉或 App 重啟後保留，請用 `storage`。JSON 格式不合法會以 `invalid_request` 失敗；超過大小上限會以 `too_large` 失敗；超過速率上限會以 `rate_limited` 失敗。
+Worker 可用對應的 `api.ui.onMessage` 與 `api.ui.postMessage` 方法。面板關閉時 Worker 送出的訊息會直接丟棄、不排隊，呼叫會成功回傳 `{ delivered: false }`。Worker 無法使用時，面板傳送訊息會以 `disabled` 失敗。若資料必須在面板關閉或 App 重啟後保留，請用 `storage`；頁面上瀏覽器自己的儲存在每次安裝的版本之間互不相通，App 結束後也會消失。JSON 格式不合法會以 `invalid_request` 失敗；超過大小上限會以 `too_large` 失敗；超過速率上限會以 `rate_limited` 失敗。
 
 ## 瀏覽器限制
 

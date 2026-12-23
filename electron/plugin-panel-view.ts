@@ -11,7 +11,7 @@ import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { PluginPanelOpenSequence } from './plugin-panel/open-sequence.ts'
 import {
-  checkPanelApiCall, errorResult, isPanelEntry, isPluginPanelResourceAllowed, isPluginStorageDirectory, isValidBounds, pluginPanelPartition,
+  checkPanelApiCall, errorResult, isPanelEntry, isPluginPanelResourceAllowed, isValidBounds, pluginPanelPartition,
 } from './plugin-panel/policy.ts'
 import type { PluginPanelNativeView, PluginPanelViewControllerOptions, PluginPanelViewDescriptor, PluginPanelViewParent } from './plugin-panel/types.ts'
 
@@ -44,8 +44,8 @@ export class PluginPanelViewController<View extends PluginPanelNativeView = Plug
 
   async open(descriptor: PluginPanelViewDescriptor): Promise<PluginPanelResult<{ opened: true; openToken: number }>> {
     if (!isRecord(descriptor) || !isPluginId(descriptor.pluginId)
-      || !isPanelEntry(descriptor.entry) || !isPluginStorageDirectory(descriptor.storageDirectory)
-      || typeof descriptor.revision !== 'string' || !Number.isSafeInteger(descriptor.openToken)
+      || !isPanelEntry(descriptor.entry)
+      || typeof descriptor.revision !== 'string' || !descriptor.revision || !Number.isSafeInteger(descriptor.openToken)
       || !this.sequence.canAccept(descriptor.openToken as number) || !isValidBounds(descriptor.bounds)) return errorResult('invalid_request')
     const parent = this.options.getParentWindow()
     if (!parent || parent.isDestroyed()) return errorResult('disabled')
@@ -56,7 +56,7 @@ export class PluginPanelViewController<View extends PluginPanelNativeView = Plug
     const isStillWanted = this.sequence.snapshot()
 
     const pluginId = descriptor.pluginId
-    const partition = pluginPanelPartition(pluginId, descriptor.storageDirectory)
+    const partition = pluginPanelPartition(pluginId, descriptor.revision)
     try {
       await this.isolateSession(partition, pluginId)
     } catch {

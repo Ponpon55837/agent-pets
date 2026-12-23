@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { INTEGRATION_TEST_EVENT, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { INTEGRATION_TEST_EVENT, TURN_END_EVENT, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { PLUGIN_TURN_LIMIT, type PluginTurn, type PluginTurnResult } from '#shared/types/plugin-data.ts'
 import { createTurnLedger, TURN_GRACE_MS, TURN_SESSION_LIMIT, type TurnLedger } from '../electron/plugin-data/turns.ts'
-import { TURN_END_EVENT } from '../electron/main/turn-end-watcher.ts'
 import { seededRandom } from './support/seeded.mts'
 
 const T0 = 1_700_000_000_000
@@ -310,6 +309,7 @@ for (const seed of [1, 2, 3, 4, 5, 6]) {
     let ledger = open()
     let history: PluginTurn[] = []
     let lastEnd = new Map<string, number>()
+    let owed = new Map<string, number>()
     const cursors: Array<{ epoch: string, after: number }> = []
 
     for (let step = 0; step < 4_000; step += 1) {
@@ -317,6 +317,7 @@ for (const seed of [1, 2, 3, 4, 5, 6]) {
         ledger = open()
         history = []
         lastEnd = new Map()
+        owed = new Map()
       }
       const roll = random.int(100)
       now += roll < 70 ? random.int(4_000) : roll < 95 ? random.int(MINUTE) : roll < 98 ? random.int(20 * MINUTE) : -random.int(10 * MINUTE)
@@ -329,6 +330,8 @@ for (const seed of [1, 2, 3, 4, 5, 6]) {
         const [state, originalEvent] = random.pick(EVENTS)
         const event = { ...agent, sessionId, state, originalEvent, timestamp: now }
         ledger.record(event)
+        const prompts = `${agent.source}:${sessionId}`
+        if (originalEvent === 'UserPromptSubmit') owed.set(prompts, 1 + (owed.get(prompts) ?? 1))
         if (state === 'success' || state === 'error') {
           const { latestSeq } = all(ledger)
           ledger.record(event)
@@ -341,6 +344,12 @@ for (const seed of [1, 2, 3, 4, 5, 6]) {
       const added = rows.filter(row => row.seq > before)
       assert.equal(added.length, latestSeq - before, at)
       const key = `${agent.source}:${sessionId}`
+      const prompted = owed.get(key)
+      if (prompted !== undefined) {
+        // 第一個提示之前就在跑的回合另外算一列。
+        assert.ok(prompted >= added.length, `${at}: more turns than prompts`)
+        owed.set(key, prompted - added.length)
+      }
       for (const row of added) {
         const previous = lastEnd.get(key) ?? Number.NEGATIVE_INFINITY
         assert.ok(row.endedAt >= previous && (row.startedAt ?? previous) >= previous, `${at}: turns of one session overlap`)
@@ -411,4 +420,59 @@ test('OpenCode: a stopped turn is interrupted, and the idle that follows adds no
   h.send(9, 'idle', 'session.idle')
   h.send(30, 'idle', 'session.aborted')
   assert.deepEqual(h.turns().map(([outcome, , end]) => [outcome, end]), [['interrupted', 8]])
+})
+
+test('one prompt is one turn, however often the agent stops, resumes or asks for attention', () => {
+  const h = harness()
+  h.send(0, 'thinking', 'UserPromptSubmit')
+  h.send(10, 'success', 'Stop')
+  // stop hook 擋下結束，每次停下都會再送一次 Stop。
+  h.send(20, 'tool-running', 'PreToolUse')
+  h.send(30, 'success', 'Stop')
+  h.send(60, 'success', 'Stop')
+  h.send(90, 'waiting-permission', 'Notification')
+  h.send(100, 'thinking', 'Notification')
+  h.send(110, 'error', 'StopFailure')
+  assert.deepEqual(h.turns(), [['success', 0, 10]])
+  h.send(200, 'thinking', 'UserPromptSubmit')
+  h.send(210, 'success', 'Stop')
+  assert.deepEqual(h.turns(), [['success', 0, 10], ['success', 200, 210]])
+})
+
+test('a killed turn ends when it was last seen working, not when the session was resumed', () => {
+  const h = harness()
+  h.send(0, 'thinking', 'UserPromptSubmit')
+  h.send(5, 'tool-running', 'PreToolUse')
+  h.send(65, 'waiting-input', 'Notification')
+  h.send(28_800, 'idle', 'SessionStart')
+  h.send(28_810, 'thinking', 'UserPromptSubmit')
+  h.send(28_820, 'success', 'Stop')
+  assert.deepEqual(h.turns(), [['interrupted', 0, 5], ['success', 28_810, 28_820]])
+})
+
+test('the idle sent for a transcript end does not end a prompt that arrived in between', () => {
+  const h = harness()
+  h.send(0, 'thinking', 'UserPromptSubmit')
+  h.end(12, 'interrupted', 4)
+  h.send(12.001, 'thinking', 'UserPromptSubmit')
+  h.send(12.002, 'idle', TURN_END_EVENT)
+  h.send(20, 'success', 'Stop')
+  assert.deepEqual(h.turns(), [['interrupted', 0, 4], ['success', 12.001, 20]])
+})
+
+// 順序取自真的 OpenCode 1.19.6（`opencode serve` 加本機模型）。
+test('OpenCode: a prompt sent at once is its own turn, a queued one joins the running turn, and stopping interrupts', () => {
+  const h = harness(OPENCODE)
+  h.send(0, 'thinking', 'chat.message')
+  h.send(1.7, 'idle', 'session.status')
+  h.send(4, 'thinking', 'chat.message')
+  h.send(4.1, 'idle', 'session.status')
+  h.send(6.5, 'thinking', 'chat.message')
+  h.send(8.4, 'idle', 'session.aborted')
+  h.send(10, 'thinking', 'chat.message')
+  h.send(11.5, 'thinking', 'chat.message')
+  h.send(16, 'idle', 'session.status')
+  h.send(60, 'thinking', 'session.status')
+  h.send(61, 'idle', 'session.status')
+  assert.deepEqual(h.turns(), [['success', 0, 1.7], ['success', 4, 4.1], ['interrupted', 6.5, 8.4], ['success', 10, 16]], 'compacting by hand is not a prompt')
 })

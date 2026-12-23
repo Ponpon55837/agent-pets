@@ -1,7 +1,6 @@
 import type { PluginPanelResult } from '#shared/types/plugin.ts'
 import { validatePluginPanelViewBounds, readPluginPanelRect } from '../plugin-panel-window.ts'
 import { isPluginPanelPluginId } from '../plugin-panel-validation.ts'
-import { pluginStorageDirectoryName } from '../plugin-storage-directory.ts'
 import { isReadableEntry } from '../plugin-registry.ts'
 import { createPluginOperations, type PluginOperations } from './plugin-operations.ts'
 import { createPluginContexts, type PluginContexts, type PluginContextsDeps } from './plugin-contexts.ts'
@@ -164,7 +163,6 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     return controller.open({
       pluginId,
       entry: panelView.entry,
-      storageDirectory: pluginStorageDirectoryName(context.manifest),
       revision: contexts.revision(pluginId) ?? '',
       openToken,
       bounds,

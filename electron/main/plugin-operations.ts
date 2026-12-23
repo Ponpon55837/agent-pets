@@ -90,13 +90,16 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
   const remove: PluginOperations['remove'] = (pluginId, keepData) => withSuite(async suite => {
     if (!isInstalled(suite, pluginId)) return { ok: false, error: 'plugin_not_found' }
     const { enabled, grantedHosts } = suite.preferences.getPlugin(pluginId)
-    if (!keepData) {
+    // 看不懂紀錄的插件無法和之後裝的比對，保留的只有資料。
+    const entry = suite.registry.read()?.find(item => item.id === pluginId)
+    const revoke = !keepData || !entry || !isReadableEntry(entry)
+    if (revoke) {
       // 先撤銷再移除：之後就算偏好刪不掉，重裝的插件也不會自動啟用或繼承網域。
       try { suite.preferences.updatePlugin(pluginId, { enabled: false, grantedHosts: [] }) } catch (error) { return failure(error) }
     }
     const removed = suite.registry.remove(pluginId, keepData)
     if (!removed.ok) {
-      if (!keepData) {
+      if (revoke) {
         try { suite.preferences.updatePlugin(pluginId, { enabled, grantedHosts }) } catch {}
       }
       return { ok: false, error: removed.error }

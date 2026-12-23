@@ -83,7 +83,7 @@ async function readNew() {
 Agents do not report everything, so treat turns as a good record rather than an exact one:
 
 - When an agent stops without saying so, the turn ends as `interrupted` once the next prompt arrives, at the time it was last seen working.
-- An OpenCode turn that starts within 5 seconds of the previous one ending may be missed.
+- When an agent goes on by itself after it stopped, for example because of a stop hook, the turn keeps its first ending.
 
 ## Limits and consent
 

@@ -386,7 +386,7 @@ export interface PluginTurnResult {
   rows: PluginTurn[]
 }
 
-/** The same four groups are available in the Worker and on the panel page, and share one budget of 30 reads per minute each. */
+/** The same four groups are available in the Worker and on the panel page, `usage.list`, `quota.get` and `turns.list` each accept 30 calls per minute, counted across both. */
 export interface PluginHostDataApi {
   usage: {
     /**

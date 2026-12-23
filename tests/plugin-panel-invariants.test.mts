@@ -63,7 +63,7 @@ test('seeded random open/close races keep one live view, one token and one proto
         case 0: {
           newest = ++openToken
           pending.push(controller.open({
-            pluginId: random.pick(['alpha', 'beta']), entry: 'index.html', storageDirectory: 'data', revision: '1', openToken: newest, bounds,
+            pluginId: random.pick(['alpha', 'beta']), entry: 'index.html', revision: '1', openToken: newest, bounds,
           }))
           break
         }

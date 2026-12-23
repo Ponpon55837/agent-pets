@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { guard, ROOT_PREFIX } from './lib/isolated-app.mjs'
+import { guard, requireDisposableMachine, ROOT_PREFIX } from './lib/isolated-app.mjs'
 
 const RUN_TIMEOUT_MS = 90_000
 const APP_NAME = 'agent-pets-keychain-check'
@@ -24,7 +24,7 @@ function fail(message) {
 const ok = message => console.log(`KEYCHAIN OK: ${message}`)
 
 function security(...args) {
-  const result = spawnSync('/usr/bin/security', args, { encoding: 'utf8', timeout: 30_000 })
+  const result = spawnSync('/usr/bin/security', args, { encoding: 'utf8', timeout: 30_000, killSignal: 'SIGKILL' })
   if (result.status !== 0) fail(`security ${args[0]} failed: ${result.stderr || result.error?.message}`)
   return result.stdout
 }
@@ -32,7 +32,7 @@ function security(...args) {
 const quotedPaths = output => [...output.matchAll(/"([^"]+)"/g)].map(match => match[1])
 
 function useTemporaryKeychain() {
-  if (!process.env.CI) fail('this replaces the default keychain; run it only on a disposable CI machine')
+  requireDisposableMachine('this replaces the default keychain')
   const keychain = join(root, 'ci.keychain-db')
   const password = randomBytes(16).toString('hex')
   const previousDefault = quotedPaths(security('default-keychain', '-d', 'user'))[0]
@@ -56,7 +56,7 @@ function useTemporaryKeychain() {
 
 function launch(phase) {
   const main = join(import.meta.dirname, 'ci-keychain-check.main.mjs')
-  const result = spawnSync(electronBinary, [main, phase, userData, SECRET], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+  const result = spawnSync(electronBinary, [main, phase, userData, SECRET], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, killSignal: 'SIGKILL' })
   const line = result.stdout?.split(/\r?\n/).find(text => text.startsWith('KEYCHAIN_RESULT '))
   if (result.status !== 0 || !line) fail(`${phase} run failed (${result.status ?? result.error?.message ?? result.signal}):\n${result.stdout}\n${result.stderr}`)
   const parsed = JSON.parse(line.slice('KEYCHAIN_RESULT '.length))
@@ -133,7 +133,8 @@ const close = () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
   }
 }
-const disarm = guard(close, { watchdogMs: 4 * 60_000, onWatchdog: () => console.error('KEYCHAIN FAIL: watchdog fired (a keychain prompt would hang here)') })
+// 每個步驟都是同步的子程序，各有自己的逾時；計時器在這裡不會觸發。
+const disarm = guard(close)
 
 try {
   console.log(`KEYCHAIN: ${process.platform}/${process.arch}`)

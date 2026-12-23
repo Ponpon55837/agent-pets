@@ -145,7 +145,7 @@ export class PluginStorageStore {
     try {
       this.assertStorageDirectories(pluginId, false, directory)
       const read = readRegularJson(filePath, PLUGIN_RESOURCE_BOUNDS.storageBytesPerPlugin.max)
-      if (read.status === 'ok' && isRecord(read.value) && isJsonValue(read.value)) {
+      if (read.status === 'ok' && isRecord(read.value)) {
         values = Object.assign(Object.create(null) as Record<string, unknown>, read.value)
       } else if (read.status !== 'missing') available = false
     } catch (error) {

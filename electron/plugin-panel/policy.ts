@@ -3,7 +3,6 @@ import { pluginPanelMethod } from '../plugin-panel-view-bridge.ts'
 import { type IpcErrorCode, isIpcErrorCode, PLUGIN_PANEL_IPC_ERROR_CODES } from '#shared/types/ipc.ts'
 import { isUuidV4 } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
-import { PLUGIN_STORAGE_DIRECTORY_NAMES } from '../plugin-storage-directory.ts'
 import { PLUGIN_UI_MESSAGE_MAX_BYTES } from '../plugin-ui-messages.ts'
 import { parsePluginUrl } from '../plugin-url.ts'
 import { isJsonValue } from '../plugin-json-value.ts'
@@ -33,12 +32,9 @@ export function errorResult(error: string): { ok: false; error: IpcErrorCode } {
   return { ok: false, error: isIpcErrorCode(error) && PANEL_ERROR_CODES.has(error) ? error : 'invalid_request' }
 }
 
-export function pluginPanelPartition(pluginId: string, storageDirectory: string): string {
-  return `${PLUGIN_PANEL_PARTITION_PREFIX}${pluginId}/${storageDirectory}`
-}
-
-export function isPluginStorageDirectory(value: unknown): value is string {
-  return typeof value === 'string' && PLUGIN_STORAGE_DIRECTORY_NAMES.includes(value)
+/** 每次安裝各用一個分割區：頁面寫進瀏覽器儲存的資料，不會留給權限不同的下一個版本。 */
+export function pluginPanelPartition(pluginId: string, revision: string): string {
+  return `${PLUGIN_PANEL_PARTITION_PREFIX}${pluginId}/${revision}`
 }
 
 export function isPluginPanelResourceAllowed(url: string, token: string | null, method = 'GET'): boolean {
@@ -57,7 +53,8 @@ export function checkPanelApiCall(method: unknown, args: unknown):
   | { ok: true; method: string; args: unknown[] }
   | { ok: false; error: IpcErrorCode } {
   const row = pluginPanelMethod(method)
-  if (typeof method !== 'string' || !row || !Array.isArray(args) || args.length > 32 || !isJsonValue(args)) return errorResult('not_permitted')
+  if (typeof method !== 'string' || !row || !Array.isArray(args)) return errorResult('not_permitted')
+  if (args.length > 32 || !isJsonValue(args)) return errorResult('invalid_request')
   if (row.args !== undefined && args.length !== row.args) return errorResult('invalid_request')
   let serialized: string
   try { serialized = JSON.stringify(method === 'ui.postMessage' ? args[0] : args) } catch { return errorResult('invalid_request') }

@@ -57,7 +57,7 @@ const result = await api.ui.postMessage({ type: 'save', value: 'draft' })
 if (!result.delivered) document.querySelector('#status').textContent = 'Worker unavailable'
 ```
 
-The Worker uses the corresponding `api.ui.onMessage` and `api.ui.postMessage` methods. A Worker message sent while the panel is closed is dropped and is not queued; its call resolves to `{ delivered: false }`. A panel message fails with `disabled` if its Worker is unavailable. Use `storage` for data that must survive a closed panel or app restart. Invalid JSON data rejects with `invalid_request`; oversized messages reject with `too_large`; excess messages reject with `rate_limited`.
+The Worker uses the corresponding `api.ui.onMessage` and `api.ui.postMessage` methods. A Worker message sent while the panel is closed is dropped and is not queued; its call resolves to `{ delivered: false }`. A panel message fails with `disabled` if its Worker is unavailable. Use `storage` for data that must survive a closed panel or app restart; the browser's own storage on the page is separate for every installed version and is gone when the app quits. Invalid JSON data rejects with `invalid_request`; oversized messages reject with `too_large`; excess messages reject with `rate_limited`.
 
 ## Browser restrictions
 

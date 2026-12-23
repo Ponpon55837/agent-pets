@@ -325,3 +325,14 @@ function makeUnreadable(root: string): void {
   stored.plugins[ID]!.status = 'future'
   fs.writeFileSync(file, JSON.stringify(stored))
 }
+
+test('removing an unreadable plugin with its data kept still revokes its switch and hosts', async t => {
+  const app = await running(t)
+  assert.equal((await app.requestHost()).ok, true)
+  makeUnreadable(app.root)
+  await app.service.sync()
+  assert.equal((await app.service.remove(ID, true)).ok, true)
+  await app.install(archive())
+  const { enabled, grantedHosts } = app.suite().preferences.getPlugin(ID)
+  assert.deepEqual([enabled, grantedHosts, hosts(app)], [false, [], []])
+})

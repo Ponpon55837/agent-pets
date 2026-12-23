@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
-import type { AgentFamilyKey, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
+import { TURN_END_EVENT, type AgentFamilyKey, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { HistoryStore } from '../electron/history.ts'
 import { SessionSnapshotStore, type SessionSnapshotEntry } from '../electron/main/session-snapshot.ts'
 import { SESSION_REMOVE_MS } from '#shared/utils/session-lifecycle.ts'
 import type { TranscriptFingerprint, TranscriptProbe, TranscriptTurnEnd } from '../electron/transcript-turn-end.ts'
 import {
   TURN_END_CLOCK_SKEW_MS,
-  TURN_END_EVENT,
   TURN_END_QUIET_MS,
   createTurnEndWatcher,
 } from '../electron/main/turn-end-watcher.ts'

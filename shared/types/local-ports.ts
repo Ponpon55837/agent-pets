@@ -72,6 +72,13 @@ export const LOCAL_PORT_PROCESS_REGISTRY: Readonly<Record<string, LocalPortProce
   slirp4netns: { via: 'container', protected: true },
   pasta: { via: 'container', protected: true },
   'pasta.avx2': { via: 'container', protected: true },
+  gvproxy: { via: 'container', protected: true },
+  vpnkit: { via: 'container', protected: true },
+  conmon: { via: 'container', protected: true },
+  containerd: { via: 'container', protected: true },
+  'orbstack helper': { via: 'container', protected: true },
+  // 使用者層級的 systemd 會替還沒啟動的服務先開好連接埠。
+  systemd: { protected: true },
   controlcenter: { knownService: 'airplay-receiver', ports: [5000, 7000], protected: true },
   rapportd: { protected: true },
   sharingd: { protected: true },

@@ -185,3 +185,21 @@ test('the project MCP list reads back at its project limit, and never answers "n
   await withFsFailure('openSync', name => name === target, () => assert.throws(() => next.has(project(0)), /EBUSY/))
   assert.equal(next.has(project(127)), true)
 })
+
+test('a plugin preference changed right after a failed read never writes the defaults over the file', async t => {
+  const changes: Array<(store: PluginPreferencesStore) => unknown> = [
+    store => store.updateGlobal({ developerMode: true }),
+    store => store.updatePlugin('other', { enabled: true }),
+    store => store.removePlugin('other'),
+    store => store.setLastCatalogAutoCheckDay('2026-12-23'),
+  ]
+  for (const change of changes) {
+    const target = file(t, PLUGIN_PREFERENCES_FILENAME)
+    new PluginPreferencesStore(path.dirname(target)).updatePlugin('mine', { enabled: true })
+    const store = new PluginPreferencesStore(path.dirname(target))
+    let failures = 1
+    await withFsFailure('openSync', name => name === target && failures-- > 0, () => assert.throws(() => change(store)))
+    change(store)
+    assert.equal(new PluginPreferencesStore(path.dirname(target)).getPlugin('mine').enabled, true)
+  }
+})

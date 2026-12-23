@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from 'node:module'
 
 /** 模擬檔案被占用或沒有權限：`matches` 符合的路徑在 `run` 期間呼叫 `name` 會失敗。 */
 export async function withFsFailure<T>(
-  name: 'lstatSync' | 'openSync' | 'readdirSync' | 'renameSync',
+  name: 'lstatSync' | 'openSync' | 'readdirSync' | 'renameSync' | 'rmSync',
   matches: (target: string) => boolean,
   run: () => T | Promise<T>,
   code = 'EBUSY',

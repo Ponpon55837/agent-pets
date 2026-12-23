@@ -273,7 +273,6 @@ export class PanelThemeStore {
   }
 
   private persist(value: PanelThemeStoreData): void {
-    if (Buffer.byteLength(JSON.stringify(value), 'utf8') > PANEL_THEME_STORE_MAX_BYTES) throw new RangeError('panel theme store is too large')
     this.file.write(cloneData(value))
   }
 }

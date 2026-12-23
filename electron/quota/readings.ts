@@ -19,14 +19,15 @@ export function createQuotaReadings(deps: QuotaReadingsDeps): QuotaReadings {
   return {
     async read(force = false) {
       const usage = await deps.fetch(force)
-      // 失敗退避期間會一直回同一份快取，不用每次都重記、重播。
-      if (usage.updatedAt === lastUpdatedAt) return usage
-      lastUpdatedAt = usage.updatedAt
+      // 歷史可能剛被清除或剛開啟；內容沒變時它自己不會重寫。
       try {
         deps.record(usage)
       } catch (error) {
         deps.logError('History quota snapshot failed', error)
       }
+      // 失敗退避期間會一直回同一份快取，不用重播。
+      if (usage.updatedAt === lastUpdatedAt) return usage
+      lastUpdatedAt = usage.updatedAt
       deps.broadcast(usage)
       deps.onFresh()
       return usage

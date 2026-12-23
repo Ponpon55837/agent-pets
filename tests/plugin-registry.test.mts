@@ -525,3 +525,30 @@ test('a plan made before the record became unreadable cannot take over without c
   assert.deepEqual(registry.install(early.token, true, true), { ok: false, error: 'plan_not_found' })
   assert.equal(registry.install(plan(registry, makeArchive()).token, false, true).ok, true)
 })
+
+test('the old code of an uncommitted reinstall is never the copy that gets deleted', async (t) => {
+  const { userData, plugins, stored } = installed(t)
+  const { installedAt } = stored().plugins[ID] as { installedAt: number }
+  const home = path.join(plugins, ID)
+  const version = path.join(home, '1.0.0')
+  fs.renameSync(version, path.join(home, `.backup-${installedAt}.crashed`))
+  fs.mkdirSync(version)
+  fs.writeFileSync(path.join(version, 'new.js'), 'new')
+  await withFsFailure('rmSync', target => target === version, () => {
+    const registry = new PluginRegistry(userData)
+    assert.deepEqual(registry.install(plan(registry, makeArchive()).token), { ok: false, error: 'install_failed' })
+  }, 'EBUSY')
+  new PluginRegistry(userData)
+  assert.ok(fs.existsSync(path.join(version, 'plugin.json')))
+  assert.deepEqual(fs.readdirSync(home).sort(), ['1.0.0', 'data'])
+})
+
+test('a registry too large to be read back is refused and nothing changes', (t) => {
+  const { registry, file, stored } = installed(t)
+  const raw = stored()
+  fs.writeFileSync(file, JSON.stringify({ ...raw, note: 'x'.repeat(1024 * 1024 - JSON.stringify(raw).length - 20) }))
+  const before = fs.readFileSync(file, 'utf8')
+  assert.equal(registry.install(plan(registry, makeArchive({ version: '1.1.0' })).token).ok, false)
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+  assert.equal(registry.list()[0]?.currentVersion, '1.0.0')
+})

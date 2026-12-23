@@ -27,7 +27,7 @@ import {
 import { EventQueue, type HistoryQueuedEvent, type QueueCommit } from './history/queue.ts'
 import { recordQuotaSnapshot } from './history/quota.ts'
 import { HistoryRecorder } from './history/recorder.ts'
-import { clearHistory, hasExpiredUsage, pruneEvents, pruneExpired, pruneInBatches } from './history/retention.ts'
+import { clearHistory, pruneEvents, pruneExpired, pruneInBatches, type PruneStep } from './history/retention.ts'
 import { historySchemaSteps } from './history/schema.ts'
 import { SessionSearchIndex } from './history/search-index.ts'
 import { isHistorySessionId } from './history/session-query.ts'
@@ -201,11 +201,9 @@ export class HistoryStore {
   }
 
   prune(): number {
-    const cutoff = this.cutoff()
-    const usage = hasExpiredUsage(this.database, cutoff)
-    const removed = pruneEvents(this.database, cutoff)
+    const { events, usage } = pruneEvents(this.database, this.cutoff())
     this.noteUsageChange(usage)
-    return removed
+    return events
   }
 
   compact(): void {
@@ -228,12 +226,10 @@ export class HistoryStore {
     this.database.close()
   }
 
-  pruneBatch(limit = PRUNE_BATCH_ROWS): { events: number, sessions: number, more: boolean } {
+  pruneBatch(limit = PRUNE_BATCH_ROWS): PruneStep {
     this.flushQueued()
-    const cutoff = this.cutoff()
-    const usage = hasExpiredUsage(this.database, cutoff)
-    const step = pruneExpired(this.database, this.searchIndex, cutoff, Math.max(1, Math.floor(limit)))
-    this.noteUsageChange(usage && step.events > 0)
+    const step = pruneExpired(this.database, this.searchIndex, this.cutoff(), Math.max(1, Math.floor(limit)))
+    this.noteUsageChange(step.usage)
     return step
   }
 

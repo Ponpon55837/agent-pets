@@ -4,6 +4,7 @@ import {
   AGENT_STATES,
   familyOfSource,
   isIntegrationTestEvent,
+  TURN_END_EVENT,
   type AgentState,
   type AgentStatusEvent,
 } from '#shared/types/agent.ts'
@@ -52,11 +53,15 @@ const RULE_BY_STATE: ReadonlyMap<AgentState, TurnRule> = new Map<AgentState, Tur
 // 自動壓縮會在回合中觸發 SessionStart；閒置時也可能壓縮。兩者都不開始也不結束回合。
 const RULE_BY_EVENT: ReadonlyMap<string, TurnRule> = new Map<string, TurnRule>([
   ['UserPromptSubmit/thinking', { close: 'interrupted', open: 'always' }],
+  // OpenCode 的提示；回合進行中再送的提示會排進同一回合。
+  ['chat.message/thinking', { open: 'always' }],
   ['SessionStart/idle', {}],
   ['PreCompact/thinking', {}],
   ['PostCompact/thinking', {}],
   ['PostCompact/idle', {}],
   ['session.aborted/idle', RULE_BY_OUTCOME.cancelled],
+  // 監看器已經用 end() 結算；這個補送的事件可能排在新提示之後。
+  [`${TURN_END_EVENT}/idle`, {}],
 ])
 // 子代理做事不是使用者的回合，只代表進行中的回合還在動。
 const SUBAGENT_RULE: TurnRule = {}
@@ -64,7 +69,9 @@ const SUBAGENT_RULE: TurnRule = {}
 interface SessionTurns {
   agent: PluginTurn['agent']
   /** 進行中的回合；startSeen 為 false 時 openedAt 只是第一次看到它的時間。 */
-  turn: { openedAt: number, startSeen: boolean } | null
+  turn: { openedAt: number, startSeen: boolean, workedAt: number } | null
+  /** 看得到這個 session 的提示：一個提示一回合，其他事件都不能多開或多記一列。 */
+  prompted: boolean
   lastAt: number
   graceFrom: number
   /** 確知它目前沒在跑，所以下一個進行中事件就是開始。 */
@@ -82,6 +89,9 @@ export interface TurnLedgerDeps {
   onChanged?(): void
 }
 
+/** 等人輸入或恢復 session 都不算在工作。 */
+const isWorking = (state: AgentState): boolean => state !== 'waiting-input' && AGENT_STATE_POLICY[state].historyOutcome === 'open'
+
 const keyOf = (session: TurnSession): string => `${session.adapterId ?? ''}:${agentSessionKey(session)}`
 
 export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger {
@@ -96,6 +106,7 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
     const session = sessions.get(key) ?? {
       agent: event.adapterId === 'generic-http' ? 'other' : familyOfSource(event.source) ?? 'other',
       turn: null,
+      prompted: false,
       lastAt: event.timestamp,
       graceFrom: Number.NEGATIVE_INFINITY,
       // 靜默超過任何狀態的期限，等於沒有回合在跑。
@@ -131,15 +142,17 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
     // 取絕對值：時鐘被往回調時，GRACE 不會跟著變長。
     const inGrace = Math.abs(receivedAt - session.graceFrom) <= TURN_GRACE_MS
     if (rule.close) {
-      const counted = session.turn !== null || (rule.closeUnseen && !inGrace)
-      // 新提示代表上一回合早就停了，只知道最後一次看到它動是什麼時候。
-      if (counted) finish(session, rule.close, rule.open ? session.lastAt : at)
+      const counted = session.turn !== null || (rule.closeUnseen && !session.prompted && !inGrace)
+      // 新提示代表上一回合早就停了，只知道最後一次看到它工作是什麼時候。
+      if (counted) finish(session, rule.close, rule.open ? session.turn?.workedAt ?? at : at)
       if (counted || rule.restartGrace) session.graceFrom = receivedAt
       session.atRest = true
     }
-    if (!rule.open || session.turn) return
-    if (rule.open === 'always') session.turn = { openedAt: at, startSeen: true }
-    else if (!inGrace) session.turn = { openedAt: at, startSeen: session.atRest }
+    if (!rule.open) return
+    if (rule.open === 'always') session.prompted = true
+    if (session.turn) return
+    if (rule.open === 'always') session.turn = { openedAt: at, startSeen: true, workedAt: at }
+    else if (!inGrace && !session.prompted) session.turn = { openedAt: at, startSeen: session.atRest, workedAt: at }
     session.atRest = false
   }
 
@@ -158,6 +171,7 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
       const at = Math.max(session.lastAt, event.timestamp)
       apply(session, rule, at, event.timestamp)
       session.lastAt = at
+      if (session.turn && isWorking(event.state)) session.turn.workedAt = at
       evict()
       notifyIfAdded(previousSeq)
     },

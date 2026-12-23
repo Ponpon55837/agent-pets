@@ -7,7 +7,7 @@ import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { freePort, guard, sleep } from './lib/isolated-app.mjs'
+import { freePort, guard, requireDisposableMachine, sleep } from './lib/isolated-app.mjs'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const load = file => import(pathToFileURL(join(repoRoot, file)).href)
@@ -148,6 +148,7 @@ async function systemdScenario(user) {
 }
 
 async function enableUserSystemd() {
+  requireDisposableMachine('this enables lingering for the current user')
   const { uid, username } = userInfo()
   await command('sudo', ['-n', 'loginctl', 'enable-linger', username])
   process.env.XDG_RUNTIME_DIR = `/run/user/${uid}`
@@ -299,4 +300,5 @@ const table = [`### ${process.platform}/${process.arch}`, '| 情境 | 預期 | �
   ...rows.map(r => `| ${cell(r.scenario)} | ${cell(r.expected)} | ${cell(r.actual)} | ${r.status} |`)].join('\n')
 console.log(table)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`)
+for (const row of rows) if (row.status === 'SKIP' && process.env.CI) console.log(`::warning::${row.scenario} was not verified: ${row.actual}`)
 if (rows.length === 0 || rows.some(r => r.status === 'FAIL')) process.exitCode = 1

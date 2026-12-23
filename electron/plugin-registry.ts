@@ -124,7 +124,9 @@ function atomicWriteJson(filePath: string, value: unknown): void {
   const directory = path.dirname(filePath)
   ensureDirectory(directory)
   const temporaryPath = path.join(directory, `.${path.basename(filePath)}.${process.pid}.${randomUUID()}.tmp`)
-  writeFileAtomicSync(filePath, JSON.stringify(value, null, 2), { temporaryPath, mode: 0o600 })
+  const text = JSON.stringify(value, null, 2)
+  if (Buffer.byteLength(text) > REGISTRY_MAX_BYTES) throw new RangeError('plugin registry would be too large to read back')
+  writeFileAtomicSync(filePath, text, { temporaryPath, mode: 0o600 })
 }
 
 class CorruptRegistryError extends TypeError {}
@@ -539,6 +541,10 @@ export class PluginRegistry {
       if (!fs.existsSync(this.registryPath)) atomicWriteJson(this.registryPath, registry.raw)
       ensureDirectory(pluginDirectory)
       assertSafeExistingDirectory(pluginDirectory)
+      // 上一次重裝還沒換回來：現在再備份一次，就分不出哪一份才是原本的。
+      if (fs.readdirSync(pluginDirectory).some(name => BACKUP_DIRECTORY.exec(name)?.[1] === installationOf(previousEntry))) {
+        return { ok: false, error: 'install_failed' }
+      }
       const existingTarget = fs.existsSync(versionDirectory)
       if (existingTarget) {
         const stat = fs.lstatSync(versionDirectory)
@@ -725,9 +731,11 @@ export class PluginRegistry {
       const backup = BACKUP_DIRECTORY.exec(child)
       if (!backup || !entry || !isRealDirectory(directory)) continue
       const current = path.join(pluginDirectory, entry.currentVersion)
-      if (backup[1] === installationOf(entry)) discardDirectory(current)
-      if (isRealDirectory(current)) discardDirectory(directory)
-      else renameSyncWithRetry(directory, current)
+      const uncommitted = backup[1] === installationOf(entry)
+      if (uncommitted) discardDirectory(current)
+      if (!fs.existsSync(current)) renameSyncWithRetry(directory, current)
+      // 還沒提交的重裝刪不掉時，備份是唯一一份舊版本，留給下一次。
+      else if (!uncommitted) discardDirectory(directory)
     }
   }
 

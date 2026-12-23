@@ -92,7 +92,10 @@ function detailsOf(units: readonly string[], kinds: readonly string[]): string[]
 export function newDataEgress(next: readonly string[], previous: readonly string[], hasStoredData: boolean): PluginDataEgress | null {
   const destinationsOf = (units: readonly string[]) => detailsOf(units, ['network', 'links'])
   const oldSources = egressSourcesOf(previous, hasStoredData)
-  const oldDestinations = destinationsOf(previous)
+  // 連結要使用者每次點，連線可以在背景送：只有連結的網站改成能連線，也是新的去處。
+  const background = detailsOf(next, ['network'])
+  const oldBackground = detailsOf(previous, ['network'])
+  const oldDestinations = destinationsOf(previous).filter(host => !background.includes(host) || oldBackground.includes(host))
   const pairs = egressSourcesOf(next, hasStoredData).flatMap(source => destinationsOf(next)
     .filter(destination => !oldSources.includes(source) || !oldDestinations.includes(destination))
     .map(destination => ({ source, destination })))

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
 import type { QuotaProvider } from '#shared/types/quota.ts'
@@ -6,7 +7,9 @@ import { createPluginDataSignals, PLUGIN_DATA_SIGNAL_INTERVAL_MS } from '../elec
 import { PLUGIN_QUOTA_MAX_AGE_MS, readPluginQuota } from '../electron/plugin-data/quota.ts'
 import { createQuotaReadings } from '../electron/quota/readings.ts'
 import { createQuotaService } from '../electron/quota/service.ts'
+import { HistoryStore } from '../electron/history.ts'
 import { seededRandom } from './support/seeded.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const window = (label: string, patch = {}) => ({ label, usedPercent: 40, remainingPercent: 60, ...patch })
 
@@ -71,7 +74,32 @@ test('a fetch caused by a plugin is recorded and shown like any other, and only 
   assert.deepEqual([h.recorded.length, h.events], [1, ['broadcast', 'fresh']])
   await h.read()
   await h.readings.read()
-  assert.deepEqual([h.recorded.length, h.events], [1, ['broadcast', 'fresh']])
+  assert.deepEqual([new Set(h.recorded).size, h.events], [1, ['broadcast', 'fresh']])
+})
+
+test('clearing the history does not lose the current quota: the next cached reading puts it back', async t => {
+  const store = new HistoryStore(path.join(tempDirectory(t, 'quota-history-'), 'history.sqlite'), { now: () => 1_700_000_000_000 })
+  t.after(() => store.close())
+  const service = createQuotaService({ now: () => 1_700_000_000_000, sources: [{ fetch: async () => ({ id: 'claude', name: 'Claude', windows: [{ id: 'session', ...window('Session') }] } as QuotaProvider) }] })
+  const readings = createQuotaReadings({ fetch: service.getUsage, record: usage => { store.recordQuotaSnapshot(usage) }, broadcast: () => {}, onFresh: () => {}, logError: assert.fail })
+  await readings.read()
+  store.clear()
+  assert.equal(store.getSummary().quota, null)
+  await readings.read()
+  assert.equal(store.getSummary().quota?.providers.length, 1)
+})
+
+test('a clock set back expires the cached quota instead of keeping it until the clock catches up', async () => {
+  let now = 1_700_000_000_000
+  let fetches = 0
+  const service = createQuotaService({ now: () => now, sources: [{ fetch: async () => { fetches += 1; return { id: 'claude', name: 'Claude', windows: [] } as unknown as QuotaProvider } }] })
+  await service.getUsage()
+  now -= 8 * 3_600_000
+  assert.equal((await service.getUsage(true)).throttled, undefined)
+  assert.equal(fetches, 2)
+  now -= 1_000
+  await service.getUsage()
+  assert.equal(fetches, 3)
 })
 
 test('a history failure is logged and does not lose the reading', async () => {

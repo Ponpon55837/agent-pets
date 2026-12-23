@@ -272,7 +272,7 @@ export class PluginPreferencesStore {
 
   setLastCatalogAutoCheckDay(day: string): void {
     if (!isIsoCalendarDay(day)) throw new TypeError('Catalog auto-check day is invalid')
-    this.persist(this.load(), day)
+    this.persist({ ...this.file.get(), lastCatalogAutoCheckDay: day })
   }
 
   getPlugin(pluginId: string): PluginInstancePreferences {
@@ -283,7 +283,8 @@ export class PluginPreferencesStore {
 
   updateGlobal(value: unknown): PluginPreferences {
     const patch = parseGlobalPatch(value)
-    const current = this.load()
+    const stored = this.file.get()
+    const current = stored.preferences
     const next: PluginPreferences = {
       ...current,
       ...patch,
@@ -295,14 +296,15 @@ export class PluginPreferencesStore {
     if (next.dailyUpdateCheck && !next.onlineCatalogEnabled) {
       throw new TypeError('Daily plugin update checks require the online catalog')
     }
-    this.persist(next)
+    this.persist({ ...stored, preferences: next })
     return clonePluginPreferences(next)
   }
 
   updatePlugin(pluginId: string, value: unknown): PluginPreferences {
     if (!isPluginId(pluginId)) throw new TypeError('Plugin id is invalid')
     const patch = parsePluginPatch(value)
-    const current = this.load()
+    const stored = this.file.get()
+    const current = stored.preferences
     const existing = current.plugins[pluginId] ?? defaultPluginPreference()
     const next: PluginPreferences = {
       ...current,
@@ -316,17 +318,18 @@ export class PluginPreferencesStore {
         },
       },
     }
-    this.persist(next)
+    this.persist({ ...stored, preferences: next })
     return clonePluginPreferences(next)
   }
 
   removePlugin(pluginId: string): PluginPreferences {
     if (!isPluginId(pluginId)) throw new TypeError('Plugin id is invalid')
-    const current = this.load()
+    const stored = this.file.get()
+    const current = stored.preferences
     const plugins = { ...current.plugins }
     delete plugins[pluginId]
     const next: PluginPreferences = { ...current, resources: { ...current.resources }, plugins }
-    this.persist(next)
+    this.persist({ ...stored, preferences: next })
     return clonePluginPreferences(next)
   }
 
@@ -334,7 +337,8 @@ export class PluginPreferencesStore {
     return this.file.get().preferences
   }
 
-  private persist(preferences: PluginPreferences, lastCatalogAutoCheckDay = this.file.get().lastCatalogAutoCheckDay): void {
-    this.file.write({ preferences: clonePluginPreferences(preferences), lastCatalogAutoCheckDay })
+  /** `stored` 要從同一次 `file.get()` 改出來：中途再讀一次若成功，就會用第一次讀不到時的預設值蓋掉檔案。 */
+  private persist(stored: StoredPreferences): void {
+    this.file.write({ ...stored, preferences: clonePluginPreferences(stored.preferences) })
   }
 }

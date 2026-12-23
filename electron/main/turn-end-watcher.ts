@@ -1,5 +1,5 @@
 import { agentSessionKey } from '#shared/utils/session-key.ts'
-import { AGENT_STATE_POLICY, familyOfSource, type AgentFamilyKey, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { AGENT_STATE_POLICY, familyOfSource, TURN_END_EVENT, type AgentFamilyKey, type AgentStatusEvent } from '#shared/types/agent.ts'
 import type { TranscriptFingerprint, TranscriptProbe, TranscriptTurnEnd } from '../transcript-turn-end.ts'
 import type { SessionSnapshotEntry } from './session-snapshot.ts'
 
@@ -9,7 +9,6 @@ export const TURN_END_QUIET_MS = 8_000
 // hook 是另一個程序，送達可能比 agent 寫檔晚；更早的結束紀錄屬於上一個回合，不能拿來結束現在這個。
 export const TURN_END_CLOCK_SKEW_MS = 2_000
 const LOCATE_RETRY_MS = 30_000
-export const TURN_END_EVENT = 'AgentPetsTurnEnded'
 
 export interface TurnEndWatcherDeps {
   now(): number

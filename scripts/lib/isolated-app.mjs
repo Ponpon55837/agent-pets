@@ -139,6 +139,11 @@ export function createIsolatedApp(options) {
 }
 
 // 讓 cleanup 在訊號、看門狗與任何結束路徑都會執行；cleanup 必須同步且可重複呼叫。回傳值用來解除看門狗。
+/** 會改動機器本身（安裝程式、keychain、系統服務）的步驟，不能在開發者自己的電腦上跑。 */
+export function requireDisposableMachine(what) {
+  if (!process.env.CI) throw new Error(`${what}; run it only on a disposable CI machine`)
+}
+
 export function guard(cleanup, { watchdogMs, onWatchdog } = {}) {
   const exit = code => {
     try { cleanup() } catch (error) { console.error(`cleanup failed: ${error.message}`) }

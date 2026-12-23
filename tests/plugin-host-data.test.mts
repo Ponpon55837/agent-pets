@@ -61,7 +61,9 @@ test('new egress is exactly the source and destination pairs the previous versio
   let asked = 0
   for (let round = 0; round < 3_000; round += 1) {
     const [previous, next, stored] = [permissions(), permissions(), random.chance(0.5)]
-    const added = [...pairs(next, stored)].filter(pair => !pairs(previous, stored).has(pair))
+    // 同一個網站，從「點了才開」變成「背景可以送」也算新的。
+    const inBackground = (value: Permissions, pair: string) => pair.endsWith('>*') || (value.network?.hosts ?? []).includes(pair.split('>')[1]!)
+    const added = [...pairs(next, stored)].filter(pair => !pairs(previous, stored).has(pair) || (inBackground(next, pair) && !inBackground(previous, pair)))
     const egress = newDataEgress(units(next), units(previous), stored)
     assert.equal(egress !== null, added.length > 0, JSON.stringify({ previous, next, stored }))
     if (!egress) continue

@@ -12,7 +12,6 @@ function headerCase(name: string): string {
   return name.replace(/(^|-)([a-z])/g, (_match, dash: string, letter: string) => dash + letter.toUpperCase())
 }
 
-// OpenCode exposes no "user prompt submitted" hook, so the pet won't show "thinking" until the first tool call: a known gap, not a bug.
 // plugin 跑在 OpenCode 裡、一律連預設埠。
 export function openCodePluginContent(source: 'opencode-desktop' | 'opencode-cli'): string {
   return `import http from 'http';
@@ -248,6 +247,9 @@ async function resolvePermission(properties) {
 const DesktopPetPlugin = async ({ client, project, directory }) => {
   const projectPath = project && (project.worktree || project.path) || directory;
   return {
+  'chat.message': async (input) => {
+    setState(input && input.sessionID, 'thinking', undefined, 'chat.message', projectPath);
+  },
   'tool.execute.before': async (input) => {
     setState(input && input.sessionID, 'tool-running', input && input.tool, 'tool.execute.before', projectPath);
   },
