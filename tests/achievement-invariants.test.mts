@@ -44,7 +44,7 @@ for (const seed of [11, 12, 13]) {
     const event = (): AgentStatusEvent => {
       const sourceEventId = random.chance(0.6) ? `event-${random.int(80)}` : undefined
       return {
-        source: random.pick(['codex', 'claude', 'gemini', 'opencode-cli'] as const),
+        source: random.pick(['codex', 'claude', 'claude-desktop', 'opencode-cli'] as const),
         sessionId: `session-${random.int(60)}`,
         state: random.pick(STATES),
         timestamp: BASE + random.int(60 * 24) * HOUR,
