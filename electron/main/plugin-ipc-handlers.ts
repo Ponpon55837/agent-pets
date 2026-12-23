@@ -2,8 +2,7 @@ import { e2eFixtures } from '../e2e-fixtures.ts'
 import { createPathPicker } from '../ipc/path-picker.ts'
 import * as fs from 'node:fs'
 import { readUserPanelThemeImportFile, writeUserPanelThemeExportFile } from '../panel-theme-user-store.ts'
-import { deleteUserImage, prepareUserImage, readUserImageSource, storeUserImage } from '../panel-theme-images.ts'
-import { emptyPanelThemeState } from '#shared/panel-theme/panel-themes.ts'
+import { readUserImageSource } from '../panel-theme-images.ts'
 import { PLUGIN_ARCHIVE_SKIN_MAX_BYTES } from '../plugin-registry.ts'
 import { DEFAULT_PLUGIN_ISSUE_REPORT_URL } from '../plugin-report.ts'
 import { catalogFingerprintMatches, isPluginCatalogUrl, selectLatestCompatiblePluginVersion } from '../plugin-catalog.ts'
@@ -13,7 +12,6 @@ import { isPluginPanelInstallConfirmation, isPluginPanelPluginId, isPluginPanelP
 import { isPluginSkinPetId } from '#shared/utils/pet-id.ts'
 import { app, shell } from 'electron'
 import { locale, t } from '../i18n.ts'
-import { appUserDataPaths } from './app-user-data.ts'
 import { pluginPanelErrorCode as pluginPanelError } from '../plugin-panel-validation.ts'
 import { forgetPlugin } from './plugin-forget.ts'
 import type { MainServices } from './services.ts'
@@ -139,24 +137,14 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
     }),
 
     panelTheme: createPanelThemeIpc({
-      setPanelAppearance: appearance => plugins.suite()?.themes.setPanelAppearance(appearance),
-      getPetStatus: () => plugins.suite()?.themes.getPetStatus() ?? { light: null, dark: null },
-      getStore: () => plugins.suite()?.themes.store ?? null,
-      getSources: () => plugins.suite()?.themes.getSources() ?? [],
-      getState: () => plugins.suite()?.themes.getState() ?? emptyPanelThemeState(),
-      publish: () => plugins.suite()?.themes.publish(),
+      themes: () => plugins.suite()?.themes ?? null,
       paths,
       translate: key => t(key),
       readUserImage: readUserImageSource,
-      prepareUserImage,
-      storeUserImage: (pluginId, prepared) => storeUserImage(appUserDataPaths().root, pluginId, prepared),
-      deleteUserImage: (pluginId, file) => deleteUserImage(appUserDataPaths().root, pluginId, file),
-      pluginPanelError,
-      now: Date.now,
     }),
 
     userPanelTheme: createUserPanelThemeIpc({
-      getRuntime: () => plugins.suite()?.themes ?? null,
+      themes: () => plugins.suite()?.themes ?? null,
       paths,
       translate: key => t(key),
       readImportFile: readUserPanelThemeImportFile,

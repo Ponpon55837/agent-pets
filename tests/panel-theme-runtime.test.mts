@@ -117,8 +117,7 @@ test('disabling, switching plugins off or removing makes every token 404 and kee
   const context = setup()
   try {
     context.sync()
-    context.runtime.store.setSlot('light', { pluginId: 'theme-pack', themeId: 'aurora' })
-    context.runtime.publish()
+    context.runtime.setSlot('light', { pluginId: 'theme-pack', themeId: 'aurora' })
     const pet = context.petSent.at(-1)!
     assert.equal(pet.dark, null)
     assert.deepEqual(Object.keys(pet.light!.colors), [...PET_THEME_COLOR_PROPERTIES])
@@ -139,7 +138,7 @@ test('disabling, switching plugins off or removing makes every token 404 and kee
 
     context.sync(true, true, false)
     assert.equal((await context.runtime.handleRequest(url, 'GET')).status, 404)
-    assert.equal(context.runtime.store.get().slots.light, null)
+    assert.equal(context.runtime['store'].get().slots.light, null)
   } finally { context.cleanup() }
 })
 
@@ -154,11 +153,11 @@ test('user images get a session token, and broadcasts happen only when the state
     assert.ok(prepared.ok)
     if (!prepared.ok) return
     storeUserImage(context.userData, 'theme-pack', prepared)
-    context.runtime.store.setUserImage({ pluginId: 'theme-pack', themeId: 'aurora' }, 'light', {
+    context.runtime['store'].setUserImage({ pluginId: 'theme-pack', themeId: 'aurora' }, 'light', {
       file: prepared.file, type: prepared.type, width: 300, height: 200, bytes: prepared.bytes.byteLength,
       fit: 'cover', position: 'center', dim: 0.9, blur: 0, importedAt: '2026-11-08T00:00:00.000Z',
     })
-    context.runtime.publish()
+    context.runtime['publish']()
     assert.equal(context.sent.length, before + 1)
     const current = context.runtime.getState().themes[0]!.modes.light!.userImage!.current!
     const response = await context.runtime.handleRequest(current.url, 'GET')
@@ -169,7 +168,7 @@ test('user images get a session token, and broadcasts happen only when the state
     assert.equal(response.headers.get('vary'), 'Origin')
     context.runtime.removePlugin('theme-pack')
     assert.equal(fs.existsSync(path.join(context.userData, 'panel-theme-images', 'theme-pack')), false)
-    assert.deepEqual(context.runtime.store.get().userImages, {})
+    assert.deepEqual(context.runtime['store'].get().userImages, {})
   } finally { context.cleanup() }
 })
 
@@ -180,7 +179,7 @@ test('an update that drops userImage prunes the stored entry and file', () => {
     const prepared = prepareUserImage(png(300, 200))
     if (!prepared.ok) throw new Error('fixture')
     storeUserImage(context.userData, 'theme-pack', prepared)
-    context.runtime.store.setUserImage({ pluginId: 'theme-pack', themeId: 'aurora' }, 'light', {
+    context.runtime['store'].setUserImage({ pluginId: 'theme-pack', themeId: 'aurora' }, 'light', {
       file: prepared.file, type: prepared.type, width: 300, height: 200, bytes: 1, fit: 'cover', position: 'center', dim: 0.9, blur: 0, importedAt: '2026-11-08T00:00:00.000Z',
     })
     const updated = parsePluginManifest(manifest([theme()], { version: '1.1.0' }))
@@ -190,7 +189,7 @@ test('an update that drops userImage prunes the stored entry and file', () => {
       contexts: new Map([['theme-pack', { manifest: updated.manifest, enabled: true, pluginsEnabled: true }]]),
       pluginsEnabled: true,
     })
-    assert.deepEqual(context.runtime.store.get().userImages, {})
+    assert.deepEqual(context.runtime['store'].get().userImages, {})
     assert.equal(fs.existsSync(path.join(context.userData, 'panel-theme-images', 'theme-pack', prepared.file)), false)
   } finally { context.cleanup() }
 })
@@ -200,4 +199,25 @@ test('plugin partitions never get the panel-theme host', () => {
   assert.doesNotMatch(protocol, /panel-theme/)
   assert.match(fs.readFileSync('electron/main/app-protocol.ts', 'utf8'), /\['panel-theme', .*deps\.themeRequest\(/)
   assert.match(fs.readFileSync('index.html', 'utf8'), /font-src 'self' data: agent-pets:\/\/panel-theme;/)
+})
+
+test('writes publish by themselves and a shared image file lives until its last reference is gone', () => {
+  const context = setup()
+  try {
+    context.sync()
+    const prepared = prepareUserImage(png(300, 200))
+    if (!prepared.ok) throw new Error('fixture')
+    const ref = { pluginId: 'theme-pack', themeId: 'aurora' }
+    const file = path.join(context.userData, 'panel-theme-images', 'theme-pack', prepared.file)
+    const before = context.sent.length
+    assert.equal(context.runtime.setUserImage(ref, 'light', prepared), null)
+    assert.equal(context.sent.length, before + 1)
+    // 同一張圖另被一個主題引用時，清掉其中一個不能刪檔。
+    context.runtime['store'].setUserImage({ pluginId: 'theme-pack', themeId: 'other' }, 'light', context.runtime['store'].getUserImage(ref, 'light')!)
+    context.runtime.clearUserImage(ref, 'light')
+    assert.equal(context.sent.length, before + 2)
+    assert.equal(fs.existsSync(file), true)
+    context.runtime.removePlugin('theme-pack')
+    assert.equal(fs.existsSync(file), false)
+  } finally { context.cleanup() }
 })
