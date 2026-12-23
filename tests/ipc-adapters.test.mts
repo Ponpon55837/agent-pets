@@ -22,7 +22,7 @@ test('adapter IPC is panel-scoped and never installs the observe-only adapter', 
     uninstall: async (id: string) => { calls.push(['uninstall', id]); return { id, installed: false } },
   })
   registerIpc(ipcMain, ipcWindows, { adapters: createAdapterIpc({
-    getAgentAdapterRegistry: () => registry,
+    adapters: registry,
   }) })
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)
 
@@ -44,7 +44,7 @@ test('adapter IPC is panel-scoped and never installs the observe-only adapter', 
 test('the pet may read integration status for first-run onboarding; diagnose stays panel-only', async () => {
   const { ipcMain, handlers } = createFakeIpcMain()
   registerIpc(ipcMain, ipcWindows, { adapters: createAdapterIpc({
-    getAgentAdapterRegistry: () => asRegistry({ listStatuses: async () => [], diagnose: async () => ({}) }),
+    adapters: asRegistry({ listStatuses: async () => [], diagnose: async () => ({}) }),
   }) })
   assert.deepEqual(await handlers.get(IPC.adapters.checkIntegration.channel)!(ipcEvent('pet')), { adapters: [] })
   assert.deepEqual(await handlers.get(IPC.adapters.checkIntegration.channel)!(ipcEvent('panel')), { adapters: [] })

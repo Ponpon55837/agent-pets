@@ -26,6 +26,8 @@ export interface WindowPresenceDeps {
 
 /** 使用者看到或看不到哪些視窗：顯示、隱藏、失焦收起，以及釘選與對話框鎖。 */
 export interface WindowPresence {
+  /** 寵物視窗存在且顯示中；托盤、權限熱鍵與插件通知都以此為準。 */
+  isPetVisible(): boolean
   showPet(): void
   hidePet(): void
   showPanel(view?: PanelView, pluginViewPluginId?: string): void
@@ -160,6 +162,7 @@ export function createWindowPresence(deps: WindowPresenceDeps): WindowPresence {
   }
 
   return {
+    isPetVisible: () => liveWindow(windows.pet())?.isVisible() === true,
     showPet,
     hidePet,
     showPanel,

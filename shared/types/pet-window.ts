@@ -3,10 +3,9 @@ export type PetEdge = 'left' | 'right' | 'top' | 'bottom'
 
 export const EDGE_HOVER_EXPAND_MS = 200
 
-export interface PetWindowModeState {
-  mode: PetWindowMode
-  edge?: PetEdge
-}
+export type PetWindowModeState =
+  | { mode: Exclude<PetWindowMode, 'edge'>; edge?: never }
+  | { mode: 'edge'; edge: PetEdge }
 
 export function normalizePetWindowModeState(value: unknown): PetWindowModeState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -19,5 +18,6 @@ export function normalizePetWindowModeState(value: unknown): PetWindowModeState 
   const edge = raw.edge === 'left' || raw.edge === 'right' || raw.edge === 'top' || raw.edge === 'bottom'
     ? raw.edge
     : undefined
-  return edge && raw.mode === 'edge' ? { mode: raw.mode, edge } : { mode: raw.mode }
+  if (raw.mode !== 'edge') return { mode: raw.mode }
+  return edge ? { mode: raw.mode, edge } : { mode: 'normal' }
 }

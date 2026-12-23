@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { normalizePetWindowModeState } from '#shared/types/pet-window.ts'
 import {
   EDGE_DWELL_MS,
   EDGE_HANDLE_LENGTH_PX,
@@ -45,4 +46,11 @@ test('the bottom edge never docks by default but can be opted in', () => {
   const bottom = { x: -1500, y: 780, width: 260, height: 300 }
   assert.equal(nearestEdge(bottom, workArea), null)
   assert.equal(nearestEdge(bottom, workArea, 24, ['bottom']), 'bottom')
+})
+
+test('a mode state has an edge exactly when the pet is docked', () => {
+  assert.deepEqual(normalizePetWindowModeState({ mode: 'edge', edge: 'left' }), { mode: 'edge', edge: 'left' })
+  assert.deepEqual(normalizePetWindowModeState({ mode: 'edge' }), { mode: 'normal' })
+  assert.deepEqual(normalizePetWindowModeState({ mode: 'edge', edge: 'middle' }), { mode: 'normal' })
+  assert.deepEqual(normalizePetWindowModeState({ mode: 'mini', edge: 'left' }), { mode: 'mini' })
 })

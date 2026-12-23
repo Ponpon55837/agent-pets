@@ -9,12 +9,12 @@ import { fakeBrowserWindow, fakeWebContents } from './support/fake-electron.mts'
 function setup(t: TestContext, options: { panel?: boolean; showPetInactive?: boolean } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const log: string[] = []
-  const flags = { dialogOpen: false, petFocused: false, panelFocused: false, fullscreen: false, loading: false }
+  const flags = { petDestroyed: false, dialogOpen: false, petFocused: false, panelFocused: false, fullscreen: false, loading: false }
   const visible = { pet: true, panel: false }
   const onLoad: Array<() => void> = []
   let paint: (() => void) | null = null
   const make = (name: 'pet' | 'panel'): BrowserWindow => fakeBrowserWindow({
-    isDestroyed: () => false,
+    isDestroyed: () => name === 'pet' && flags.petDestroyed,
     isMinimized: () => false,
     isVisible: () => visible[name],
     isFocused: () => (name === 'pet' ? flags.petFocused : flags.panelFocused),
@@ -147,4 +147,14 @@ test('showing the pet does not take focus when it could leave another fullscreen
   const h = setup(t, { showPetInactive: true })
   h.presence.showPet()
   assert.ok(h.log.includes('pet.showInactive') && !h.log.includes('pet.focus'))
+})
+
+test('the pet counts as visible only while its window is alive and shown', t => {
+  const h = setup(t)
+  assert.equal(h.presence.isPetVisible(), true)
+  h.visible.pet = false
+  assert.equal(h.presence.isPetVisible(), false)
+  h.visible.pet = true
+  h.flags.petDestroyed = true
+  assert.equal(h.presence.isPetVisible(), false)
 })

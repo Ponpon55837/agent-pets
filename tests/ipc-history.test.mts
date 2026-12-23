@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import * as path from 'node:path'
 import test from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
 import { createHistoryIpc } from '../electron/ipc/history.ts'
@@ -27,7 +28,7 @@ function summaryFixture(projectId: string | undefined, rangeDays: number, days: 
 function createHistoryIpcHarness() {
   const { ipcMain, handlers } = createFakeIpcMain()
   const panelWindow = fakeBrowserWindow()
-  const records = { dialogs: [] as Array<unknown>, broadcasts: 0, refreshes: 0, writes: [] as Array<{ path: string; value: unknown }>, reveals: [] as string[], sessionQueries: [] as Array<{ petId: string; query: unknown }>, detailIds: [] as string[] }
+  const records = { dialogs: [] as Array<unknown>, broadcasts: 0, cleared: 0, refreshes: 0, writes: [] as Array<{ path: string; value: unknown }>, reveals: [] as string[], sessionQueries: [] as Array<{ petId: string; query: unknown }>, detailIds: [] as string[] }
   let dialogResult: { canceled: boolean; filePath?: string } = { canceled: true }
   const historyStore = {
     clear() {},
@@ -52,15 +53,16 @@ function createHistoryIpcHarness() {
     currentHistorySummary: (projectId, rangeDays = 7) => summaryFixture(projectId, rangeDays),
     broadcastHistoryUpdated: () => { records.broadcasts += 1 },
     documentsPath: () => 'test-documents',
-    joinPath: (...parts: string[]) => parts.join('/'),
     showSaveDialog: async (window: unknown, options: unknown) => {
       records.dialogs.push({ dialogWindow: window, options })
       return dialogResult
     },
-    writeJsonAtomic: (path: string, value: unknown) => records.writes.push({ path, value }),
-    writeTextFile: (path: string, text: string) => records.writes.push({ path, value: text }),
-    revealPath: (path: string) => records.reveals.push(path),
+    writeJsonAtomic: (filePath: string, value: unknown) => records.writes.push({ path: filePath, value }),
+    writeTextFile: (filePath: string, text: string) => records.writes.push({ path: filePath, value: text }),
+    revealPath: (filePath: string) => records.reveals.push(filePath),
     activePetId: () => 'sample-pet',
+    onHistoryCleared: () => { records.cleared += 1 },
+    growthExport: petId => ({ petId }),
   }) })
 
   return {
@@ -90,6 +92,7 @@ test('history IPC registration uses injected services and preserves handler beha
 
   assert.deepEqual(await invoke(IPC.history.clearHistory.channel), { ok: true })
   assert.equal(harness.records.broadcasts, 1)
+  assert.equal(harness.records.cleared, 1)
 
   assert.deepEqual(await invoke(IPC.history.exportHistory.channel), { ok: false, error: 'cancelled' })
   assert.equal(harness.records.writes.length, 0)
@@ -119,7 +122,7 @@ test('export honours format/range, names files by local date and only reveals wh
   assert.equal(csv.split('\n')[0], 'date,sessions_completed,sessions_failed,active_minutes,tokens_input_fresh,tokens_output,tokens_cache_read,tokens_cache_write')
   assert.equal(csv.split('\n')[1], '2026-08-13,1,0,2,5,6,7,8')
   const saveCall = harness.records.dialogs.find(entry => (entry as { options?: unknown }).options) as { options: { defaultPath: string; filters: Array<{ extensions: string[] }> } }
-  assert.equal(saveCall.options.defaultPath, 'test-documents/agent-pets-history-30d-aaaaaaaa-2026-08-13.csv')
+  assert.equal(saveCall.options.defaultPath, path.join('test-documents', 'agent-pets-history-30d-aaaaaaaa-2026-08-13.csv'))
   assert.deepEqual(saveCall.options.filters[0].extensions, ['csv'])
   assert.equal(await invoke(IPC.history.revealHistoryExport.channel), true)
   assert.deepEqual(harness.records.reveals, ['out/history.csv'])

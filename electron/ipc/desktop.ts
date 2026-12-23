@@ -3,10 +3,7 @@ import type { PetWindowMode, PetWindowModeState } from '#shared/types/pet-window
 import type { IpcGroupHandlers } from './register.ts'
 
 export interface DesktopIpcDependencies {
-  /** 只在第一次啟動時採用舊版 renderer 存的音效開關。 */
-  initializeLegacySound(enabled: boolean): DesktopPreferences
-  rebuildTray(): void
-  broadcastDesktopPreferences(preferences: DesktopPreferences): void
+  adoptLegacySound(enabled: boolean): DesktopPreferences
   updateDesktopPreferences(patch: unknown): DesktopPreferences
   currentPowerSaveState(): boolean
   petModeState(): PetWindowModeState
@@ -27,10 +24,7 @@ export function createDesktopIpc(deps: DesktopIpcDependencies): IpcGroupHandlers
     },
 
     initializeDesktopPreferences: (_context, legacySoundEnabled) => {
-      const preferences = deps.initializeLegacySound(legacySoundEnabled === true)
-      deps.rebuildTray()
-      deps.broadcastDesktopPreferences(preferences)
-      return preferences
+      return deps.adoptLegacySound(legacySoundEnabled === true)
     },
 
     setDesktopPreferences: (_context, patch) => {

@@ -64,7 +64,7 @@ export class AchievementStore {
   syncLocalTokenUsage(records: readonly LocalTokenUsageFact[], options: LocalTokenSyncOptions): LocalTokenSyncResult {
     const now = this.now()
     const compactBefore = Math.max(Number.isFinite(options.compactBefore) ? options.compactBefore : 0, this.growthResetAt)
-    return this.tables.syncLocalUsage(records, options, compactBefore, now)
+    return this.tables.syncLocalUsage(records, compactBefore, now)
   }
 
   evaluateTokenAchievements(petIdValue: string, progression?: ProgressionSnapshot): AchievementUnlock[] {

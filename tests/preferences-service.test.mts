@@ -87,3 +87,29 @@ test('a capability change is saved and announced once', t => {
   service.syncCapabilities()
   assert.equal(log.filter(entry => entry === 'capabilities').length, 1)
 })
+
+test('effects run for a change from any entry point, and only for a change', t => {
+  const { service, log } = setup(t)
+  service.start()
+  log.length = 0
+  assert.equal(service.adoptLegacySound(true).soundEnabled, true)
+  assert.deepEqual(log, ['locale:zh-TW', 'updated:false->false'])
+
+  log.length = 0
+  assert.equal(service.adoptLegacySound(false).soundEnabled, true)
+  service.update({ soundEnabled: true })
+  service.update({})
+  assert.deepEqual(log, [])
+
+  service.update({ soundEnabled: false })
+  assert.deepEqual(log, ['locale:zh-TW', 'updated:false->false'])
+})
+
+test('a legacy sound value equal to the default is saved without running effects', t => {
+  const { service, log } = setup(t)
+  service.start()
+  log.length = 0
+  assert.equal(service.adoptLegacySound(false).soundEnabled, false)
+  assert.equal(service.adoptLegacySound(true).soundEnabled, false)
+  assert.deepEqual(log, [])
+})

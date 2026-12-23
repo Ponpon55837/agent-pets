@@ -31,7 +31,7 @@ test('onboarding IPC checks the sender and rejects unknown actions', async () =>
   const { ipcMain, handlers } = createFakeIpcMain()
   const updates: string[] = []
   registerIpc(ipcMain, ipcWindows, { onboarding: createOnboardingIpc({
-    getStore: () => fakeService<OnboardingStore>({ get: () => ({ version: 1 }), update: (action: string) => { updates.push(action); return { version: 1 } } }),
+    store: fakeService<OnboardingStore>({ get: () => ({ version: 1 }), update: (action: string) => { updates.push(action); return { version: 1 } } }),
   }) })
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)
   assert.deepEqual(invoke(IPC.onboarding.getOnboardingState.channel), { version: 1 })

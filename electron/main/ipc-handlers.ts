@@ -4,27 +4,21 @@ import * as path from 'path'
 import { app, shell, Menu } from 'electron'
 import { getQuotaUsage } from '../quota.ts'
 import { writeJsonAtomic } from '../storage/json-file.ts'
-import { installProjectMcp, planProjectMcp, removeProjectMcp } from '../project-mcp-setup.ts'
-import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
 import { locale, t } from '../i18n.ts'
-import { hookScriptDeployPath, presentationMcpScriptPath } from '../integrations/paths.ts'
+import { hookScriptDeployPath } from '../integrations/paths.ts'
 import { installIntegration, uninstallIntegration } from '../integrations/registry.ts'
-import { ensurePresentationMcpScript } from '../integrations/hook-script.ts'
-import { requireNodeBin, resolveNodeBin } from '../integrations/node-runtime.ts'
 import { parsePetBehaviorManifest } from '../pet-behavior-manifest.ts'
 import { ensureDirectoryWithin, writeFileWithin } from '../storage/contained-files.ts'
 import { pruneCorruptCopies } from './db-recovery.ts'
 import { agentConfigEnvReady } from '../agent-config-dirs.ts'
-import { isSupportedRasterImage, rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
-import { isIntegrationTarget } from '../ipc/integrations.ts'
+import { isSupportedRasterImage } from '#shared/utils/pet-sprite-validation.ts'
 import { OnboardingStore } from '../onboarding-state.ts'
 import { appUserDataPaths } from './app-user-data.ts'
 import { relaunchApp } from '../relaunch.ts'
 import { logMain } from '../diagnostics/main-log.ts'
-import { isValidPetId, createPluginSkinPetId, DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { MAX_PET_IMAGE_BYTES, MAX_PET_JSON_BYTES, MAX_PET_UNCOMPRESSED_BYTES, MAX_PET_ZIP_BYTES, MAX_PET_ZIP_ENTRIES } from '../pet-file-limits.ts'
 import { sanitizePetId } from '../pet-id.ts'
-import { readRegularFileWithin, safeJoin } from '../regular-file.ts'
+import { safeJoin } from '../regular-file.ts'
 import type { MainServices } from './services.ts'
 import { createSessionJumpIpc } from '../ipc/session-jump.ts'
 import { createReliabilityIpc } from '../ipc/reliability.ts'
@@ -53,9 +47,8 @@ const MACOS_LOGIN_ITEMS_SETTINGS_URL = 'x-apple.systempreferences:com.apple.Logi
 
 /** 把服務接到契約表；漏掉任何一個成員都無法編譯。 */
 export function createIpcHandlers(services: MainServices, options: { exit(code: number): void }): IpcHandlers {
-  const { windows, dialogs, preferences, placement, presence, geometry, permission, plugins, growth, history, petCatalog, desktopShell } = services
+  const { windows, dialogs, preferences, placement, presence, geometry, permission, plugins, growth, history, petCatalog } = services
   const onboardingStore = new OnboardingStore(appUserDataPaths().onboarding)
-  const activePetId = () => growth.progression()?.getActivePetId() ?? null
   const paths = createPathPicker(dialogs, () => windows.panel() ?? windows.pet())
   return {
     ...createPluginIpcHandlers(services),
@@ -121,9 +114,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     desktop: createDesktopIpc({
-      initializeLegacySound: preferences.initializeLegacySound,
-      rebuildTray: desktopShell.rebuildTray,
-      broadcastDesktopPreferences: services.broadcasts.preferences,
+      adoptLegacySound: preferences.adoptLegacySound,
       updateDesktopPreferences: preferences.update,
       currentPowerSaveState: services.isOnBatteryPower,
       petModeState: placement.modeState,
@@ -141,12 +132,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
 
     appUpdate: createAppUpdateIpc(services.appUpdate),
 
-    progression: createProgressionIpc({
-      isProgressionPetId: (value): value is string => isValidPetId(value, 128),
-      setActiveProgressionPet: growth.setActivePet,
-      getProgressionStore: growth.progression,
-      getAchievementStore: growth.achievements,
-    }),
+    progression: createProgressionIpc({ growth }),
 
     growthMaintenance: createGrowthMaintenanceIpc({
       resetGrowth: growth.resetGrowth,
@@ -160,7 +146,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     adapters: createAdapterIpc({
-      getAgentAdapterRegistry: () => services.adapters,
+      adapters: services.adapters,
     }),
 
     quota: createQuotaIpc({
@@ -175,24 +161,16 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       getPanelWindow: windows.panel,
       getHistoryStore: history.store,
       refreshLocalUsage: history.refreshLocalUsage,
-      currentHistorySummary: (projectId, rangeDays) => history.summary(activePetId() ?? DEFAULT_PET_ID, projectId, rangeDays),
+      currentHistorySummary: (projectId, rangeDays) => history.summary(growth.activePetId(), projectId, rangeDays),
       broadcastHistoryUpdated: services.historyBroadcast.updated,
       onHistoryCleared: () => pruneCorruptCopies(appUserDataPaths().history, 0),
       documentsPath: () => app.getPath('documents'),
-      joinPath: path.join,
       showSaveDialog: dialogs.showSaveDialog,
       writeJsonAtomic,
       writeTextFile: (filePath, text) => fs.writeFileSync(filePath, text, { encoding: 'utf8', mode: 0o600 }),
       revealPath: filePath => shell.showItemInFolder(filePath),
-      growthExport: petId => {
-        const progression = growth.progression()?.getSnapshot(petId)
-        const achievements = growth.achievements()?.getSnapshot(petId, progression).achievements ?? []
-        return {
-          progression: progression ?? null,
-          achievements: achievements.filter(item => item.unlocked).map(item => ({ id: item.id, unlockedAt: item.unlockedAt ?? null })),
-        }
-      },
-      activePetId,
+      growthExport: growth.exportSnapshot,
+      activePetId: growth.activePetId,
     }),
 
     integrations: createIntegrationIpc({
@@ -200,7 +178,6 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       waitForIntegrationTestReceipt: services.events.waitForTestReceipt,
       installIntegration,
       uninstallIntegration,
-      isIntegrationTarget,
       agentConfigReady: agentConfigEnvReady,
     }),
 
@@ -214,35 +191,21 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     onboarding: createOnboardingIpc({
-      getStore: () => onboardingStore,
+      store: onboardingStore,
     }),
 
     projectMcp: createProjectMcpIpc({
       paths,
-      ensurePresentationMcpScript,
-      installOptions: (write) => ({ nodeExecutable: write ? requireNodeBin() : resolveNodeBin(), bridgePath: presentationMcpScriptPath() }),
-      getRegistry: () => services.projectMcpRegistry,
-      getLocale: () => preferences.current().locale,
-      installProjectMcp,
-      planProjectMcp,
-      removeProjectMcp,
+      projects: services.projectMcp,
+      locale: () => preferences.current().locale,
     }),
 
     pets: createPetsIpc({
-      fs: fs.promises,
-      path,
       builtinPetsPath: () => petCatalog.builtinPetsFile,
       customPetsPath: hookScriptDeployPath,
-      parseBehaviorManifest: parsePetBehaviorManifest,
-      sanitizePetId,
-      safeJoin,
       pluginsEnabled: () => plugins.contexts.preferences()?.pluginsEnabled === true,
       pluginContexts: plugins.contexts.all,
       enabledPluginRoot: plugins.contexts.root,
-      createPluginSkinPetId,
-      readRegularFileWithin,
-      rasterContentType,
-      pluginSkinImageMaxBytes: PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES,
       locale: () => locale.value,
       pluginVersion: plugins.contexts.version,
     }),

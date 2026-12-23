@@ -17,9 +17,8 @@ export interface IntegrationIpcDependencies {
   waitForIntegrationTestReceipt(sessionId: string): Promise<void>
   installIntegration(target?: IntegrationTarget): unknown
   uninstallIntegration(target?: IntegrationTarget | 'all'): unknown
-  isIntegrationTarget(value: unknown): value is IntegrationTarget
   /** 等 agent 設定目錄解析完成（login shell 查詢）才改寫設定檔，避免先寫到預設位置。 */
-  agentConfigReady?(): Promise<void>
+  agentConfigReady(): Promise<void>
 }
 
 export function createIntegrationIpc(deps: IntegrationIpcDependencies): IpcGroupHandlers<'integrations'> {
@@ -46,12 +45,12 @@ export function createIntegrationIpc(deps: IntegrationIpcDependencies): IpcGroup
     },
 
     installIntegrations: async (_context, target) => {
-      if (target !== undefined && !deps.isIntegrationTarget(target)) {
+      if (target !== undefined && !isIntegrationTarget(target)) {
         return { ok: false, error: 'Unsupported integration target' }
       }
       try {
-        await deps.agentConfigReady?.()
-        await deps.installIntegration(target as IntegrationTarget | undefined)
+        await deps.agentConfigReady()
+        await deps.installIntegration(target)
         return { ok: true }
       } catch (error) {
         return { ok: false, error: errorMessage(error) }
@@ -60,11 +59,11 @@ export function createIntegrationIpc(deps: IntegrationIpcDependencies): IpcGroup
 
     uninstallIntegrations: async (_context, target) => {
       // 'all' also removes tokens and bridge scripts (full cleanup before removing the app).
-      if (target !== undefined && target !== 'all' && !deps.isIntegrationTarget(target)) {
+      if (target !== undefined && target !== 'all' && !isIntegrationTarget(target)) {
         return { ok: false, error: 'Unsupported integration target' }
       }
       try {
-        await deps.agentConfigReady?.()
+        await deps.agentConfigReady()
         await deps.uninstallIntegration(target as IntegrationTarget | 'all' | undefined)
         return { ok: true }
       } catch (error) {

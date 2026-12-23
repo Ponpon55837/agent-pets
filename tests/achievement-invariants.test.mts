@@ -82,7 +82,11 @@ for (const seed of [11, 12, 13]) {
           // 同一批內同一 id 出現多次時以最後一筆為準，重送整批才是同一個事件。
           const unique = [...new Map(records.map(record => [`${record.adapterId}:${record.sourceEventId}`, record])).values()]
           const petId = random.pick(PETS)
-          apply = () => store.syncLocalTokenUsage(unique, { compactBefore: BASE + index * HOUR, evaluatePetId: petId })
+          apply = () => {
+            const synced = store.syncLocalTokenUsage(unique, { compactBefore: BASE + index * HOUR })
+            const unlocks = store.evaluateTokenAchievements(petId)
+            return { changed: synced.changed || unlocks.length > 0 }
+          }
         }
         apply()
         const before = dumpDatabase(path)

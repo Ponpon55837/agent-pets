@@ -20,8 +20,9 @@ import { logMain, mainLogger } from '../diagnostics/main-log.ts'
 import { eventPipelineStats } from '../event-stats.ts'
 import { HistoryStore } from '../history.ts'
 import { locale, setLocale, t } from '../i18n.ts'
-import { syncClaudePermissionRespondOptIn } from '../integrations/hook-script.ts'
-import { hookScriptDeployPath } from '../integrations/paths.ts'
+import { ensurePresentationMcpScript, syncClaudePermissionRespondOptIn } from '../integrations/hook-script.ts'
+import { requireNodeBin, resolveNodeBin } from '../integrations/node-runtime.ts'
+import { hookScriptDeployPath, presentationMcpScriptPath } from '../integrations/paths.ts'
 import { LocalUsageReader } from '../local-usage.ts'
 import { PanelSizeStore } from '../panel-size-store.ts'
 import { PetImportStaging } from '../pet-import/staging.ts'
@@ -32,6 +33,8 @@ import { handlePluginProtocolRequest } from '../plugin-protocol.ts'
 import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
 import { ProgressionStore } from '../progression.ts'
 import { ProjectMcpRegistryStore } from '../project-mcp-registry.ts'
+import { createProjectMcpService } from '../project-mcp-service.ts'
+import { installProjectMcp, planProjectMcp, removeProjectMcp } from '../project-mcp-setup.ts'
 import { ProjectRoutingStore } from '../project-routing.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
 import { takeSessionJumpContext, withSessionJumpContext } from '../session-jump-context.ts'
@@ -263,8 +266,12 @@ export function createMainServices(options: MainServicesOptions) {
     }),
     createTray: () => new DesktopTrayController(join(__dirname, '..', 'build', 'icon.png'), {
       getPreferences: preferences.current,
-      updatePreferences: preferences.update,
-      isPetVisible: () => Boolean(windows.pet()?.isVisible()),
+      // 原生勾選框點下就自己變了；值沒變時（例如系統拒絕開機啟動）沒有偏好副作用，要靠重建還原。
+      updatePreferences: patch => {
+        preferences.update(patch)
+        desktopShell.rebuildTray()
+      },
+      isPetVisible: presence.isPetVisible,
       showPet: presence.showPet,
       hidePet: presence.hidePet,
       openPanel: () => presence.showPanel('restore'),
@@ -296,10 +303,7 @@ export function createMainServices(options: MainServicesOptions) {
     isAppReady: () => app.isReady(),
     powerMonitor,
     preferences: preferences.current,
-    isPetVisible: () => {
-      const pet = windows.pet()
-      return Boolean(pet && !pet.isDestroyed() && pet.isVisible())
-    },
+    isPetVisible: () => presence.isPetVisible(),
     expandPet: () => { if (placement.mode() !== 'normal') placement.applyMode({ mode: 'normal' }) },
     onRequestsChanged: desktopShell.setPermissionRequests,
     onAttentionToggled: visibility.applyMacFullscreenPolicy,
@@ -336,10 +340,7 @@ export function createMainServices(options: MainServicesOptions) {
       log: logMain,
       ownPorts: () => Object.values(servers.ports),
       dndEnabled: () => preferences.current().dndEnabled,
-      isFeedVisible: () => {
-        const pet = windows.pet()
-        return Boolean(pet && !pet.isDestroyed() && pet.isVisible()) && placement.mode() === 'normal' && !visibility.isPetHiddenByFullscreen()
-      },
+      isFeedVisible: () => presence.isPetVisible() && placement.mode() === 'normal' && !visibility.isPetHiddenByFullscreen(),
       rendererOrigin: page.origin,
       submitReaction: presentation.submitPluginReaction,
       sync,
@@ -574,7 +575,12 @@ export function createMainServices(options: MainServicesOptions) {
     petCatalog,
     petImport,
     projectRouting,
-    projectMcpRegistry: new ProjectMcpRegistryStore(paths().projectMcpRegistry),
+    projectMcp: createProjectMcpService({
+      registry: new ProjectMcpRegistryStore(paths().projectMcpRegistry),
+      ensureScript: ensurePresentationMcpScript,
+      installOptions: write => ({ nodeExecutable: write ? requireNodeBin() : resolveNodeBin(), bridgePath: presentationMcpScriptPath() }),
+      setup: { plan: planProjectMcp, install: installProjectMcp, remove: removeProjectMcp },
+    }),
     growth,
     history,
     dbMaintenance,

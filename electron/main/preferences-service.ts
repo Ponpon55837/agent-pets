@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { DesktopVisibilityCapabilities } from '#shared/types/desktop-visibility.ts'
 import type { AppLocale } from '#shared/types/locale.ts'
@@ -23,7 +24,8 @@ export interface PreferencesService {
   /** 儲存檔還沒開啟時回傳預設值。 */
   current(): DesktopPreferences
   update(patch: unknown): DesktopPreferences
-  initializeLegacySound(enabled: boolean): DesktopPreferences
+  /** 只在第一次啟動時採用舊版 renderer 存的音效開關。 */
+  adoptLegacySound(enabled: boolean): DesktopPreferences
   syncCapabilities(): DesktopPreferences | null
   scheduleDndExpiry(): void
   dispose(): void
@@ -74,15 +76,20 @@ export function createPreferencesService(deps: PreferencesServiceDeps): Preferen
     dndTimer.unref?.()
   }
 
-  function update(patch: unknown): DesktopPreferences {
+  function change(write: (target: DesktopPreferencesStore) => DesktopPreferences): DesktopPreferences {
     const target = readyStore()
     const previous = applied ?? target.get()
-    const next = target.update(patch)
+    const next = write(target)
+    if (isDeepStrictEqual(previous, next)) return next
     applied = next
     scheduleDndExpiry()
     deps.setLocale(next.locale)
     deps.onUpdated(previous, next)
     return next
+  }
+
+  function update(patch: unknown): DesktopPreferences {
+    return change(target => target.update(patch))
   }
 
   return {
@@ -93,7 +100,7 @@ export function createPreferencesService(deps: PreferencesServiceDeps): Preferen
     },
     current,
     update,
-    initializeLegacySound: enabled => readyStore().initializeLegacySound(enabled),
+    adoptLegacySound: enabled => change(target => target.initializeLegacySound(enabled)),
     syncCapabilities: () => {
       if (!store) return null
       const preferences = store.get()

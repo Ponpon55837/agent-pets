@@ -11,7 +11,7 @@ import type { AchievementStore } from '../electron/achievements.ts'
 import type { HistoryStore } from '../electron/history.ts'
 import type { ProgressionStore } from '../electron/progression.ts'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
-import type { ProgressionAward, ProgressionEventResult, ProgressionSnapshot } from '#shared/types/progression.ts'
+import type { ProgressionAward, ProgressionSnapshot } from '#shared/types/progression.ts'
 import { makeAgentStatusEvent } from './support/agent-status-event.mts'
 import { fakeService } from './support/fake-service.mts'
 
@@ -36,12 +36,14 @@ function setup(t: TestContext, options: { failOpens?: number; enabled?: boolean;
   let failOpens = options.failOpens ?? 0
   let enabled = options.enabled ?? true
   let xp = options.progressionXp ?? 1
+  let awards: ProgressionAward[] = []
   let ledgerChanged = true
   const unlocks: unknown[] = []
+  let views: unknown[] = []
   const notified: unknown[] = []
   const achievement = fakeService<AchievementStore>({
     recordEvent: () => { calls.push('recordEvent'); return unlocks },
-    getSnapshot: () => ({ snap: true }),
+    getSnapshot: () => ({ snap: true, achievements: views }),
     syncLocalTokenUsage: () => { calls.push('sync'); return { changed: ledgerChanged } },
     evaluateTokenAchievements: () => { calls.push('evaluate'); return unlocks },
     reconcileCompletedSessions: () => { calls.push('reconcile'); return [] },
@@ -52,7 +54,7 @@ function setup(t: TestContext, options: { failOpens?: number; enabled?: boolean;
     getActivePetId: () => 'pet-a',
     getSnapshot: () => snapshot(xp),
     setActivePet: () => snapshot(xp),
-    handleEvent: () => { calls.push('handleEvent'); return { snapshot: snapshot(xp), awards: [], levelBefore: 1, stageBefore: 'egg' } },
+    handleEvent: () => { calls.push('handleEvent'); return { snapshot: awards.length ? { ...snapshot(xp), level: 2, evolutionStage: 'baby' as const } : snapshot(xp), awards, levelBefore: 1, stageBefore: 'egg' } },
     close: () => calls.push('progression.close'),
   })
   const history = fakeService<HistoryStore>({
@@ -79,8 +81,10 @@ function setup(t: TestContext, options: { failOpens?: number; enabled?: boolean;
   })
   return {
     service, calls, sent, logged, unlocks, notified, hiddenSent, hiddenWindow,
+    setAchievements: (v: unknown[]) => { views = v },
     setEnabled: (v: boolean) => { enabled = v },
     setXp: (v: number) => { xp = v },
+    setAwards: (v: ProgressionAward[]) => { awards = v },
     setLedgerChanged: (v: boolean) => { ledgerChanged = v },
   }
 }
@@ -218,14 +222,14 @@ test('a window hidden during a broadcast gets exactly one resync on show', t => 
 
 test('granted awards are broadcast with level and stage transitions; an empty result sends nothing', t => {
   const h = setup(t)
-  const base = { snapshot: { ...snapshot(5), level: 2, evolutionStage: 'baby' as const }, levelBefore: 1, stageBefore: 'egg' as const } satisfies Omit<ProgressionEventResult, 'awards'>
-  h.service.broadcastProgressionAwards({ ...base, awards: [] })
+  h.service.startProgression()
+  h.service.handleEvent(eventOf())
   assert.equal(h.sent.filter(([channel]) => channel === IPC.progression.onProgressionAwarded.channel).length, 0)
 
   // 以變數傳入以保留額外欄位 extra：驗證 ledger 的其他欄位不會送出去。
   const award = { ruleId: 'task-success', amount: 3, extra: 'dropped' }
-  const awards: ProgressionAward[] = [award]
-  h.service.broadcastProgressionAwards({ ...base, awards })
+  h.setAwards([award])
+  h.service.handleEvent(eventOf())
   const awarded = h.sent.filter(([channel]) => channel === IPC.progression.onProgressionAwarded.channel)
   assert.equal(awarded.length, 1)
   const payload = awarded[0][1] as Record<string, unknown>
@@ -234,4 +238,18 @@ test('granted awards are broadcast with level and stage transitions; an empty re
     { petId: payload.petId, levelBefore: payload.levelBefore, levelAfter: payload.levelAfter, stageBefore: payload.stageBefore, stageAfter: payload.stageAfter },
     { petId: 'pet-a', levelBefore: 1, levelAfter: 2, stageBefore: 'egg', stageAfter: 'baby' },
   )
+})
+
+test('export snapshot keeps only unlocked achievements and survives missing stores', t => {
+  const h = setup(t)
+  assert.deepEqual(h.service.exportSnapshot('pet-a'), { progression: null, achievements: [] })
+  assert.equal(h.service.insights(), null)
+  assert.equal(h.service.achievementSnapshot(), null)
+  h.setAchievements([{ id: 'first', unlocked: true, unlockedAt: 5 }, { id: 'undated', unlocked: true }, { id: 'locked', unlocked: false }])
+  h.service.startProgression()
+  h.service.startAchievements()
+  assert.deepEqual(h.service.exportSnapshot('pet-a'), {
+    progression: snapshot(1),
+    achievements: [{ id: 'first', unlockedAt: 5 }, { id: 'undated', unlockedAt: null }],
+  })
 })

@@ -14,7 +14,7 @@ test('integration IPC keeps sender scope, source allowlist, and target validatio
     waitForIntegrationTestReceipt: async sessionId => { calls.push(`wait:${sessionId}`) },
     installIntegration: target => { calls.push(`install:${target}`) },
     uninstallIntegration: target => { calls.push(`uninstall:${target}`) },
-    isIntegrationTarget: value => value === 'codex' || value === 'claude',
+    agentConfigReady: async () => { calls.push('ready') },
   }) })
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)
   assert.deepEqual([...handlers.keys()], [
@@ -29,5 +29,5 @@ test('integration IPC keeps sender scope, source allowlist, and target validatio
   assert.deepEqual(await invoke(IPC.integrations.uninstallIntegrations.channel, 'all'), { ok: true })
   assert.deepEqual(await invoke(IPC.integrations.installIntegrations.channel, 'all'), { ok: false, error: 'Unsupported integration target' })
   assert.equal(calls.filter(call => call.startsWith('send:')).length, 0)
-  assert.deepEqual(calls, ['install:codex', 'uninstall:undefined', 'uninstall:all'])
+  assert.deepEqual(calls, ['ready', 'install:codex', 'ready', 'uninstall:undefined', 'ready', 'uninstall:all'])
 })

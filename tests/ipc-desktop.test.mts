@@ -39,17 +39,13 @@ test('desktop IPC uses injected stores and keeps mode and preference contracts',
   const { ipcMain, handlers } = createFakeIpcMain()
   const setModes: string[] = []
   const legacyFlags: boolean[] = []
-  const broadcasts: unknown[] = []
   const updates: unknown[] = []
-  const rebuilds: string[] = []
   const updatedPreferences: DesktopPreferences = { ...basePreferences, soundEnabled: false }
   const mode: PetWindowModeState = { mode: 'normal' }
   const opened: string[] = []
 
   registerIpc(ipcMain, ipcWindows, { desktop: createDesktopIpc({
-    initializeLegacySound: enabled => { legacyFlags.push(enabled); return { ...basePreferences, soundEnabled: enabled } },
-    rebuildTray: () => { rebuilds.push('tray') },
-    broadcastDesktopPreferences: value => broadcasts.push(value),
+    adoptLegacySound: enabled => { legacyFlags.push(enabled); return { ...basePreferences, soundEnabled: enabled } },
     updateDesktopPreferences: patch => { updates.push(patch); return updatedPreferences },
     currentPowerSaveState: () => true,
     petModeState: () => mode,
@@ -72,8 +68,6 @@ test('desktop IPC uses injected stores and keeps mode and preference contracts',
   assert.deepEqual(await invoke(IPC.desktop.initializePetWindowMode.channel), mode)
   assert.deepEqual(await invoke(IPC.desktop.initializeDesktopPreferences.channel, true), { ...basePreferences, soundEnabled: true })
   assert.deepEqual(legacyFlags, [true])
-  assert.deepEqual(rebuilds, ['tray'])
-  assert.deepEqual(broadcasts, [{ ...basePreferences, soundEnabled: true }])
   assert.deepEqual(await invoke(IPC.desktop.setDesktopPreferences.channel, { soundEnabled: false }), updatedPreferences)
   assert.deepEqual(updates, [{ soundEnabled: false }])
   assert.equal(await invoke(IPC.desktop.openLoginItemsSettings.channel, 'https://evil.example'), true)

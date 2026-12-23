@@ -169,7 +169,7 @@ test('growth service reset is unavailable when a store is missing and touches no
 test('history reconcile and local token sync do not restore data from before the reset', t => {
   const h = harness(t)
   seed(h)
-  h.achievements.syncLocalTokenUsage([{ adapterId: 'codex', sourceEventId: 'old-1', occurredAt: BASE, input: 500, output: 500 }], { compactBefore: 0, evaluatePetId: null })
+  h.achievements.syncLocalTokenUsage([{ adapterId: 'codex', sourceEventId: 'old-1', occurredAt: BASE, input: 500, output: 500 }], { compactBefore: 0 })
   assert.equal(count(h.achievements, 'local_token_usage'), 1)
   const { service } = growthOf(h)
   h.tick(10 * 60 * 1000)

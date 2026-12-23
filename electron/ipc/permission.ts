@@ -4,7 +4,7 @@ import type { IpcGroupHandlers } from './register.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
 export interface PermissionIpcDependencies {
-  getPermissionBroker(): PermissionBroker | null
+  getPermissionBroker(): Pick<PermissionBroker, 'listRequests' | 'decide'> | null
   /** Already reduced to the fields the UI may show. */
   listAudit(limit: number): PermissionAuditEntry[]
   clearAudit(): void

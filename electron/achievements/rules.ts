@@ -36,13 +36,10 @@ export interface LocalTokenUsageFact {
 export interface LocalTokenSyncOptions {
   /** The scanner never re-presents older records, so their dedupe rows can be dropped; the running total keeps their tokens. */
   compactBefore: number
-  evaluatePetId: string | null
-  progression?: ProgressionSnapshot
 }
 
 export interface LocalTokenSyncResult {
   changed: boolean
-  unlocks: AchievementUnlock[]
 }
 
 export interface Calendar {
