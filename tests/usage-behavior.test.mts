@@ -3,18 +3,21 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { getQuotaUsage, resetQuotaCacheForTests } from '../electron/quota.ts'
-import { createIncrementalLocalUsageParserState, parseIncrementalLocalUsageChunk, parseUsageFile } from '../electron/local-usage.ts'
+import type { ParsedUsage } from '../electron/local-usage/format.ts'
+import { createUsageParserState, parseUsageChunk } from '../electron/local-usage/incremental.ts'
+import { createQuotaService } from '../electron/quota/service.ts'
+import { QUOTA_SOURCES } from '../electron/quota/sources.ts'
+import { parseWholeUsage, USAGE_FORMATS } from './support/usage-parse.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 // sourceEventId 是寫進 History 的去重鍵，改了就會重複計量。
 test('parsed records keep the exact ids and fields written to History', () => {
   const at = '2026-08-13T01:00:00.000Z'
-  const claude = parseUsageFile('claude-code', 'file-key', [
+  const claude = parseWholeUsage('claude-code', 'file-key', [
     JSON.stringify({ type: 'assistant', timestamp: at, sessionId: 's', cwd: '/w', requestId: 'r', message: { id: 'm', model: 'claude-opus-4-5', usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 3, cache_creation_input_tokens: 4 } } }),
     JSON.stringify({ type: 'assistant', timestamp: at, message: { usage: { input_tokens: 5 } } }),
   ].join('\n'), 4_096)
-  const codex = parseUsageFile('codex', 'file-key', [
+  const codex = parseWholeUsage('codex', 'file-key', [
     JSON.stringify({ type: 'session_meta', payload: { id: 'thread', cwd: '/w' } }),
     JSON.stringify({ type: 'event_msg', timestamp: at, payload: { type: 'token_count', info: { last_token_usage: {}, total_token_usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 0, reasoning_output_tokens: 2 } } } }),
   ].join('\r\n'), 4_096)
@@ -37,7 +40,7 @@ function seededRandom(seed: number): () => number {
 test('any chunking parses the same records and resume state as one pass, at the line-length limit', () => {
   const MAX = 300
   const random = seededRandom(20_261_223)
-  const pick = <T>(values: T[]): T => values[Math.floor(random() * values.length)]!
+  const pick = <T,>(values: T[]): T => values[Math.floor(random() * values.length)]!
   for (let caseIndex = 0; caseIndex < 600; caseIndex += 1) {
     const provider = caseIndex % 2 === 0 ? 'codex' : 'claude-code'
     let total = 0
@@ -61,13 +64,14 @@ test('any chunking parses the same records and resume state as one pass, at the 
     const bytes = Buffer.from(content)
 
     const parse = (nextEnd: (from: number) => number) => {
-      const state = createIncrementalLocalUsageParserState()
-      const records = new Map<string, unknown>()
+      const format = USAGE_FORMATS[provider]
+      const state = createUsageParserState(format)
+      const records = new Map<string, ParsedUsage>()
       let end = 0
       while (end < bytes.length) {
         end = Math.min(bytes.length, nextEnd(end))
         const start = state.readOffset
-        for (const record of parseIncrementalLocalUsageChunk(provider, 'k', bytes.subarray(start, end), start, MAX, state)) records.set(record.dedupeKey, record)
+        for (const record of parseUsageChunk(format, 'k', bytes.subarray(start, end), start, MAX, state)) records.set(record.dedupeKey, record)
       }
       return { records: [...records.values()], state }
     }
@@ -79,20 +83,23 @@ test('any chunking parses the same records and resume state as one pass, at the 
 })
 
 test('concurrent quota requests share one fetch, and a forced refresh inside the cooldown is throttled', async () => {
-  resetQuotaCacheForTests()
   let calls = 0
   let release = () => {}
-  const fetchProviders = () => {
-    calls += 1
-    return new Promise<[]>(resolve => { release = () => resolve([]) })
-  }
-  const first = getQuotaUsage(false, fetchProviders)
-  const second = getQuotaUsage(true, fetchProviders)
+  const service = createQuotaService({
+    sources: [{
+      fetch: () => {
+        calls += 1
+        return new Promise(resolve => { release = () => resolve({ id: 'codex', name: 'Codex', windows: [] }) })
+      },
+    }],
+    now: () => Date.now(),
+  })
+  const first = service.getUsage(false)
+  const second = service.getUsage(true)
   release()
   assert.strictEqual(await first, await second)
-  assert.equal((await getQuotaUsage(true, fetchProviders)).throttled?.retryInSec, 10)
+  assert.equal((await service.getUsage(true)).throttled?.retryInSec, 10)
   assert.equal(calls, 1)
-  resetQuotaCacheForTests()
 })
 
 test('the Claude CLI reading is used when present and the API is the fallback when it cannot run', { skip: process.platform === 'win32' || process.platform === 'darwin' }, async t => {
@@ -102,14 +109,13 @@ test('the Claude CLI reading is used when present and the API is the fallback wh
   t.after(() => {
     process.env = saved
     globalThis.fetch = originalFetch
-    resetQuotaCacheForTests()
     removeTempTree(root)
   })
   process.env = { HOME: root, PATH: root, CODEX_HOME: root, CLAUDE_CONFIG_DIR: root, CLAUDE_CODE_OAUTH_TOKEN: 'token', ANTHROPIC_API_KEY: 'blocked' }
   globalThis.fetch = (async () => new Response(JSON.stringify({ five_hour: { utilization: 80 } }))) as typeof fetch
   const claude = async () => {
-    resetQuotaCacheForTests()
-    return (await getQuotaUsage(false)).providers.find(entry => entry.id === 'claude')!
+    const service = createQuotaService({ sources: Object.values(QUOTA_SOURCES), now: () => Date.now() })
+    return (await service.getUsage()).providers.find(entry => entry.id === 'claude')!
   }
   const binary = path.join(root, 'claude')
   const script = (body: string) => fs.writeFileSync(binary, `#!/bin/sh\n${body}\n`, { mode: 0o755 })

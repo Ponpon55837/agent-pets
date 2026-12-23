@@ -4,14 +4,11 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { HistoryStore } from '../electron/history.ts'
-import {
-  createIncrementalLocalUsageParserState,
-  isExpiredDateDirectory,
-  LocalUsageReader,
-  parseIncrementalLocalUsageChunk,
-  parseUsageFile,
-  type UsageProvider,
-} from '../electron/local-usage.ts'
+import { LocalUsageReader } from '../electron/local-usage.ts'
+import type { ParsedUsage, UsageProvider } from '../electron/local-usage/format.ts'
+import { createUsageParserState, parseUsageChunk } from '../electron/local-usage/incremental.ts'
+import { isExpiredDateDirectory } from '../electron/local-usage/walk.ts'
+import { parseWholeUsage, USAGE_FORMATS } from './support/usage-parse.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 function seededRandom(seed: number): () => number {
@@ -328,16 +325,16 @@ test('incremental local usage parsing matches full parsing across 1,000 seeded f
     }
     const bytes = Buffer.from(`${lines.join('\n')}\n`, 'utf8')
     const fileKey = `fixture-${caseIndex}`
-    const expected = parseUsageFile(provider, fileKey, bytes.toString('utf8'), 4_096)
-    const state = createIncrementalLocalUsageParserState()
-    const actualByKey = new Map<string, ReturnType<typeof parseUsageFile>[number]>()
+    const expected = parseWholeUsage(provider, fileKey, bytes.toString('utf8'), 4_096)
+    const state = createUsageParserState(USAGE_FORMATS[provider])
+    const actualByKey = new Map<string, ParsedUsage>()
     let availableEnd = 0
     while (availableEnd < bytes.length) {
       availableEnd = Math.min(bytes.length, availableEnd + 1 + Math.floor(random() * 31))
       const readStart = state.readOffset
       const chunk = bytes.subarray(readStart, availableEnd)
-      for (const record of parseIncrementalLocalUsageChunk(
-        provider,
+      for (const record of parseUsageChunk(
+        USAGE_FORMATS[provider],
         fileKey,
         chunk,
         readStart,
@@ -653,13 +650,13 @@ test('the Codex model survives a chunk boundary between turn_context and token_c
     } } }),
   ]
   const bytes = Buffer.from(`${lines.join('\n')}\n`)
-  const state = createIncrementalLocalUsageParserState()
+  const state = createUsageParserState(USAGE_FORMATS.codex)
   const split = lines[0]!.length + 1
-  assert.deepEqual(parseIncrementalLocalUsageChunk('codex', 'k', bytes.subarray(0, split), 0, 4_096, state), [])
-  const [record] = parseIncrementalLocalUsageChunk('codex', 'k', bytes.subarray(split), split, 4_096, state)
+  assert.deepEqual(parseUsageChunk(USAGE_FORMATS.codex, 'k', bytes.subarray(0, split), 0, 4_096, state), [])
+  const [record] = parseUsageChunk(USAGE_FORMATS.codex, 'k', bytes.subarray(split), split, 4_096, state)
   assert.equal(record?.model, 'gpt-5-codex')
   assert.equal(record?.occurredAt, Date.parse('2026-08-13T01:00:00.000Z'))
-  assert.equal(parseUsageFile('codex', 'k', bytes.toString('utf8'), 4_096)[0]?.model, 'gpt-5-codex')
+  assert.equal(parseWholeUsage('codex', 'k', bytes.toString('utf8'), 4_096)[0]?.model, 'gpt-5-codex')
 })
 
 test('a rescan backfills the model of a row imported before model tracking', async t => {
@@ -918,10 +915,10 @@ test('the Codex thread id survives a chunk boundary and falls back to the older 
     } } }),
   ]
   const bytes = Buffer.from(`${lines.join('\n')}\n`)
-  const state = createIncrementalLocalUsageParserState()
+  const state = createUsageParserState(USAGE_FORMATS.codex)
   const split = lines[0]!.length + 1
-  assert.deepEqual(parseIncrementalLocalUsageChunk('codex', 'k', bytes.subarray(0, split), 0, 4_096, state), [])
-  const [record] = parseIncrementalLocalUsageChunk('codex', 'k', bytes.subarray(split), split, 4_096, state)
+  assert.deepEqual(parseUsageChunk(USAGE_FORMATS.codex, 'k', bytes.subarray(0, split), 0, 4_096, state), [])
+  const [record] = parseUsageChunk(USAGE_FORMATS.codex, 'k', bytes.subarray(split), split, 4_096, state)
   assert.equal(record?.sessionId, 'thread-1')
-  assert.equal(parseUsageFile('codex', 'k', bytes.toString('utf8'), 4_096)[0]?.sessionId, 'thread-1')
+  assert.equal(parseWholeUsage('codex', 'k', bytes.toString('utf8'), 4_096)[0]?.sessionId, 'thread-1')
 })
