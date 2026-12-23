@@ -19,7 +19,8 @@ const { createProcessControl } = await load('electron/port-inventory-process-con
 const PLUGIN = 'ci-ports'
 const WAIT_MS = 30_000
 const COMMAND_TIMEOUT_MS = 180_000
-const SERVER_SCRIPT = "require('node:net').createServer().listen(Number(process.argv[1]),'127.0.0.1',()=>console.log('PID '+process.pid));setInterval(()=>{},1<<30)"
+// 改寫標題：清單上的名稱要取自執行檔，不受程序自稱的影響。
+const SERVER_SCRIPT = "process.title='x: /a/limactl';require('node:net').createServer().listen(Number(process.argv[1]),'127.0.0.1',()=>console.log('PID '+process.pid));setInterval(()=>{},1<<30)"
 const execute = promisify(execFile)
 const cleanups = []
 const rows = []
@@ -214,6 +215,34 @@ async function rootlessPodmanScenario() {
   }
 }
 
+/** Lima（colima）的轉發方式：一條常駐的 ssh 連線，控制 socket 叫 ssh.sock。這裡接到自己的 sshd，不必開虛擬機。 */
+async function limaSshScenario() {
+  const directory = mkdtempSync(join(homedir(), '.agent-pets-ssh-'))
+  cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
+  const [hostKey, userKey, socket, authorized] = ['host', 'user', 'ssh.sock', 'authorized'].map(name => join(directory, name))
+  for (const key of [hostKey, userKey]) await command('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
+  writeFileSync(authorized, readFileSync(`${userKey}.pub`), { mode: 0o600 })
+  const [sshdPort, port] = [await freePort(), await freePort()]
+  // Linux 的 runner 帳號沒有密碼，只有 root 的 sshd 經 PAM 才放行。
+  const isLinux = process.platform === 'linux'
+  if (isLinux) await command('sudo', ['-n', 'mkdir', '-p', '/run/sshd'])
+  const pidFile = join(directory, 'sshd.pid')
+  const sshd = ['/usr/sbin/sshd', '-f', '/dev/null', '-h', hostKey, '-p', String(sshdPort),
+    ...[`AuthorizedKeysFile ${authorized}`, 'StrictModes no', `UsePAM ${isLinux ? 'yes' : 'no'}`, `PidFile ${pidFile}`].flatMap(option => ['-o', option])]
+  await (isLinux ? command('sudo', ['-n', ...sshd]) : command(sshd[0], sshd.slice(1)))
+  cleanups.push(() => quiet(isLinux ? 'sudo' : 'sh', isLinux ? ['-n', 'pkill', '-F', pidFile] : ['-c', `kill "$(cat '${pidFile}')"`]))
+  const options = ['-F', '/dev/null', '-o', `ControlPath=${socket}`]
+  cleanups.push(() => quiet('ssh', [...options, '-O', 'exit', '127.0.0.1']))
+  // 背景的 ssh 會一直握著輸出，所以不接。
+  const opened = quiet('ssh', [...options, '-i', userKey, '-p', String(sshdPort), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
+    '-o', 'ControlMaster=yes', '-o', 'ControlPersist=yes', '-o', 'BatchMode=yes', '127.0.0.1', 'true'])
+  if (opened.status !== 0) throw new Error(`ssh exited with ${opened.status}`)
+  await command('ssh', [...options, '-O', 'forward', '-L', `127.0.0.1:${port}:127.0.0.1:1`, '127.0.0.1'])
+  const results = await inspect(port)
+  check('Lima／colima 的 ssh 轉發', 'name=ssh、via=container、不能結束', results,
+    results.length === 1 && results[0].name === 'ssh' && results[0].via === 'container' && results[0].verdict === 'process_protected')
+}
+
 async function colimaScenario() {
   await publishedPort('Docker（colima）發佈的 port', 'docker', [])
 }
@@ -391,8 +420,8 @@ const SCENARIOS = {
     async run() {
       const { port } = await ownServer()
       const results = await inspect(port)
-      check('自己啟動的 server（對照組）', 'owned、via=null、可以結束', results,
-        results.length === 1 && results[0].owned && results[0].via === null && results[0].offered)
+      check('自己啟動的 server（對照組，標題改成 limactl）', 'name=node、owned、via=null、可以結束', results,
+        results.length === 1 && /^node(\.exe)?$/.test(results[0].name) && results[0].owned && results[0].via === null && results[0].offered)
     },
   },
   pidfd: {
@@ -450,6 +479,7 @@ const SCENARIOS = {
   },
   'docker-rootless': { platforms: ['linux'], changesMachine: true, run: rootlessDockerScenario },
   'podman-rootless': { platforms: ['linux'], changesMachine: true, run: rootlessPodmanScenario },
+  'lima-ssh': { platforms: ['linux', 'darwin'], changesMachine: true, run: limaSshScenario },
   terminals: { platforms: ['darwin'], changesMachine: true, explicit: true, run: terminalScenario },
   colima: { platforms: ['darwin'], changesMachine: true, explicit: true, run: colimaScenario },
   wsl: { platforms: ['win32'], changesMachine: true, run: wslScenario },
