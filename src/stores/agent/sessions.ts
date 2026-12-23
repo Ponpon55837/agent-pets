@@ -3,7 +3,7 @@ import { AGENT_STATE_POLICY, isAgentState, isIntegrationTestEvent, isQuotaCapabl
 import { isHostAppId, type AgentHost } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
 import { backend } from '#src/backend.ts'
-import { AgentSessionIndex } from '#src/utils/agent-session-index.ts'
+import { evictionCandidate } from '#src/utils/session-eviction.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
 import { agentSessionKey } from '#shared/utils/session-key.ts'
 import { SESSION_REMOVE_MS, sessionLifecycleAction } from '#shared/utils/session-lifecycle.ts'
@@ -39,20 +39,27 @@ export interface SessionsDeps {
 
 export function useSessions(deps: SessionsDeps) {
   const { sessionsByKey, petMood, showToast, unreadAlerts } = deps
-  const sessionIndex = new AgentSessionIndex(sessionsByKey)
   const quietSettledFrom = new Map<string, AgentState>()
 
   // 忘掉一個 session 只有這一條路；session 物件上的欄位跟著物件消失。
   function forgetSession(key: string): void {
-    sessionIndex.delete(key)
+    sessionsByKey.delete(key)
     petMood.forgetTask(key)
     quietSettledFrom.delete(key)
     unreadAlerts.cancelWaitingInputReminder(key)
   }
 
+  function addSession(session: ViewSession): void {
+    if (sessionsByKey.size >= MAX_SESSION_COUNT) {
+      const victim = evictionCandidate(sessionsByKey.values())
+      if (victim) forgetSession(victim.key)
+    }
+    sessionsByKey.set(session.key, session)
+  }
+
   function handleEvent(event: AgentStatusEvent): void {
     const key = agentSessionKey(event)
-    const existing = sessionIndex.get(key)
+    const existing = sessionsByKey.get(key)
     const prevState = existing?.state
     const host = sanitizeHost(event.host)
 
@@ -64,7 +71,7 @@ export function useSessions(deps: SessionsDeps) {
     if (existing) {
       if (event.state !== prevState) {
         existing.stateChangedAt = event.timestamp
-        delete (existing as ViewSession).noticeDismissed
+        delete existing.noticeDismissed
       }
       existing.state = event.state
       existing.lastSeenAt = event.timestamp
@@ -74,9 +81,8 @@ export function useSessions(deps: SessionsDeps) {
       existing.toolName = event.toolName
       existing.permissionNotice = event.permissionNotice
       if (host) existing.host = host
-      sessionIndex.updatePriority(key, event.state, event.timestamp)
     } else {
-      const evicted = sessionIndex.upsert({
+      addSession({
         key,
         source: event.source,
         sessionId: event.sessionId,
@@ -90,8 +96,7 @@ export function useSessions(deps: SessionsDeps) {
         toolName: event.toolName,
         permissionNotice: event.permissionNotice,
         ...(host ? { host } : {}),
-      }, MAX_SESSION_COUNT)
-      if (evicted) forgetSession(evicted.key)
+      })
     }
 
     if (isUrgentForPresentation(event.state)) deps.clearPresentation()
@@ -133,7 +138,7 @@ export function useSessions(deps: SessionsDeps) {
   function sweepQuietSessions() {
     const now = Date.now()
     const hasPendingPermission = deps.hasPendingPermission()
-    for (const session of [...sessionIndex.values()]) {
+    for (const session of [...sessionsByKey.values()]) {
       const next = sessionLifecycleAction(session, now, { hasPendingPermission })
       if (next === null) continue
       if (next === 'remove') {
@@ -144,7 +149,6 @@ export function useSessions(deps: SessionsDeps) {
       if (!quietSettledFrom.has(session.key)) quietSettledFrom.set(session.key, session.state)
       session.state = next
       session.permissionNotice = undefined
-      sessionIndex.updatePriority(session.key, session.state, session.lastSeenAt)
       // 降到閒置時工作可能還在跑，保留計時；判定程序不在了才放掉。
       if (AGENT_STATE_POLICY[next].historyOutcome === 'cancelled') petMood.forgetTask(session.key)
     }
@@ -163,9 +167,9 @@ export function useSessions(deps: SessionsDeps) {
       if (typeof entry.lastSeenAt !== 'number' || !Number.isFinite(entry.lastSeenAt)) continue
       if (now - entry.lastSeenAt > SESSION_REMOVE_MS) continue
       const key = agentSessionKey({ source: entry.source, sessionId: entry.sessionId })
-      if (sessionIndex.get(key)) continue
+      if (sessionsByKey.has(key)) continue
       const restoredHost = sanitizeHost(entry.host)
-      const evicted = sessionIndex.upsert({
+      addSession({
         key,
         source: entry.source as AgentSource,
         sessionId: entry.sessionId,
@@ -178,28 +182,26 @@ export function useSessions(deps: SessionsDeps) {
         stateChangedAt: typeof entry.stateChangedAt === 'number' && Number.isFinite(entry.stateChangedAt) ? entry.stateChangedAt : entry.lastSeenAt,
         toolName: typeof entry.toolName === 'string' ? entry.toolName : undefined,
         ...(restoredHost ? { host: restoredHost } : {}),
-      }, MAX_SESSION_COUNT)
-      if (evicted) forgetSession(evicted.key)
+      })
       restored += 1
     }
     return restored
   }
 
   function clearOfflineSessions() {
-    for (const session of [...sessionIndex.values()]) {
+    for (const session of [...sessionsByKey.values()]) {
       if (session.state === 'offline') forgetSession(session.key)
     }
   }
   function settleWaitingPermission(agentId: string, sessionId: string): void {
     // broker 的 agentId 就是 AgentSource 字串，請求與它卡住的 session 用同一個 key。
     const key = agentSessionKey({ source: agentId, sessionId })
-    const session = sessionIndex.get(key)
+    const session = sessionsByKey.get(key)
     if (!session || session.state !== 'waiting-permission') return
     // Codex/Claude may never send a follow-up hook event after the request resolves; without this
     // the pet stays on "Waiting Permission". Visual-only fallback: any real event overwrites it.
     session.state = 'idle'
     session.permissionNotice = undefined
-    sessionIndex.updatePriority(key, session.state, session.lastSeenAt)
   }
 
   function sessionByKey(key: string): AgentSession | undefined {
@@ -208,7 +210,7 @@ export function useSessions(deps: SessionsDeps) {
 
   /** The main process holds the path and app id. */
   async function runSessionJump(key: string, action: SessionJumpAction): Promise<SessionJumpResult> {
-    const session = sessionIndex.get(key)
+    const session = sessionsByKey.get(key)
     const api = backend()
     if (!session || !api) return { ok: false, error: 'unknown_session' }
     try {
