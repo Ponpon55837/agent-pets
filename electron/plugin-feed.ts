@@ -1,6 +1,6 @@
 // 通知的受理與泡泡投遞；正規化、限流去重、鈴鐺紀錄在 plugin-feed/。
 import { randomUUID } from 'node:crypto'
-import { PluginFeedQueue } from './plugin-feed-queue.ts'
+import { PluginFeedQueue, type PluginFeedQueueEntry } from './plugin-feed-queue.ts'
 import type { PluginFeedItem, PluginLocalizedText } from '#shared/types/plugin.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { normalizePresentationMessage } from './presentation-controller.ts'
@@ -33,10 +33,9 @@ export class PluginFeedController {
   private readonly createId: () => string
   private readonly admission = new PluginFeedAdmission()
   private readonly queue = new PluginFeedQueue()
-  private readonly queueTtlMs = new Map<string, number>()
   private readonly center: PluginNotificationCenter
   private activeId: string | null = null
-  private hiddenLatest: { item: PluginFeedItem; ttlMs: number } | null = null
+  private hiddenLatest: PluginFeedQueueEntry | null = null
   private lastVisibility: boolean | null = null
 
   constructor(options: PluginFeedControllerOptions) {
@@ -101,8 +100,7 @@ export class PluginFeedController {
       return { accepted: false, error: 'queue_full', itemId: item.id, queued: this.queue.length }
     }
 
-    this.queue.push(item)
-    this.queueTtlMs.set(item.id, normalized.value.ttlMs)
+    this.queue.push(item, normalized.value.ttlMs)
     this.emitNext(now)
     return { accepted: true, itemId: item.id, queued: this.queue.length, delivery: 'bubble' }
   }
@@ -165,7 +163,6 @@ export class PluginFeedController {
     const current = this.queue.peek()
     if (!current || current.id !== itemId) return false
     this.queue.shift()
-    this.queueTtlMs.delete(itemId)
     this.activeId = null
     this.emitNext(now)
     return true
@@ -281,7 +278,6 @@ export class PluginFeedController {
     for (const item of this.queue.values()) {
       if (item && item.expiresAt <= now) {
         if (item.id === this.activeId) this.activeId = null
-        this.queueTtlMs.delete(item.id)
         this.queue.remove(item.id)
       }
     }
@@ -302,25 +298,17 @@ export class PluginFeedController {
     if (this.lastVisibility === visible) return
 
     if (this.lastVisibility && !visible) {
-      const latestPending = this.queue.last() ?? null
-      const ttlMs = latestPending ? this.queueTtlMs.get(latestPending.id) : undefined
-      this.hiddenLatest = latestPending && ttlMs !== undefined
-        ? { item: cloneFeedItem(latestPending), ttlMs }
-        : null
-      if (latestPending) {
-        this.center.markUnread(latestPending.id)
-      }
+      const latestPending = this.queue.last()
+      this.hiddenLatest = latestPending ? { item: cloneFeedItem(latestPending.item), ttlMs: latestPending.ttlMs } : null
+      if (latestPending) this.center.markUnread(latestPending.item.id)
       this.queue.clear()
-      this.queueTtlMs.clear()
       this.activeId = null
     } else if (!this.lastVisibility && visible) {
       const latest = this.hiddenLatest
       this.hiddenLatest = null
       const expiresAt = latest ? now + latest.ttlMs : Number.NaN
       if (latest && Number.isSafeInteger(expiresAt) && this.canDisplay(latest.item.pluginId)) {
-        const refreshed = { ...latest.item, expiresAt }
-        this.queue.push(refreshed)
-        this.queueTtlMs.set(refreshed.id, latest.ttlMs)
+        this.queue.push({ ...latest.item, expiresAt }, latest.ttlMs)
         this.emitNext(now)
       }
     }
@@ -335,7 +323,6 @@ export class PluginFeedController {
       if (!item) return
       if (!this.canDisplay(item.pluginId)) {
         this.queue.shift()
-        this.queueTtlMs.delete(item.id)
         continue
       }
       this.activeId = item.id
@@ -346,7 +333,6 @@ export class PluginFeedController {
       } catch {
         this.activeId = null
         this.queue.shift()
-        this.queueTtlMs.delete(item.id)
       }
     }
   }
