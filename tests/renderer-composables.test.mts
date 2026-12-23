@@ -13,7 +13,7 @@ import { usePermissionAudit } from '../src/composables/usePermissionAudit.ts'
 import { usePluginTabView } from '../src/composables/usePluginTabView.ts'
 import { useProjectMcp } from '../src/composables/useProjectMcp.ts'
 import { useUsagePolling } from '../src/composables/useUsagePolling.ts'
-import type { ElectronAPI } from '../shared/ipc/contract.ts'
+import type { ElectronAPI } from '#shared/ipc/contract.ts'
 
 const { createApp } = createRenderer<object, object>({
   patchProp: () => {}, insert: () => {}, remove: () => {},
