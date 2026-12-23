@@ -28,7 +28,10 @@ assert.ok(home && fs.existsSync(path.join(home, '.desktop-pet', 'event-token')) 
 
 const { configureSetupEnvironment } = await import(pathToFileURL(path.join(repoRoot, 'electron/setup-environment.ts')).href)
 const { hookStartupMarkerName } = await import(pathToFileURL(path.join(repoRoot, 'electron/main/hook-startup-marker.ts')).href)
-const setup = await import(pathToFileURL(path.join(repoRoot, 'electron/setup.ts')).href)
+const load = (file: string) => import(pathToFileURL(path.join(repoRoot, 'electron/integrations', file)).href)
+const { claudeCodeSettingsPath } = await load('claude.ts')
+const { hookScriptPath } = await load('paths.ts')
+const { installIntegration } = await load('registry.ts')
 // 不帶本機的 CLAUDE_CONFIG_DIR 等變數；--agent-config-dirs 時只用隔離 HOME 內、與啟動器相同的位置。
 const agentConfigEnv = process.argv.includes('--agent-config-dirs')
   ? { CLAUDE_CONFIG_DIR: path.join(home, 'moved', 'claude'), CODEX_HOME: path.join(home, 'moved', 'codex'), XDG_CONFIG_HOME: path.join(home, 'moved', 'xdg') }
@@ -42,12 +45,12 @@ configureSetupEnvironment({
   integrationsDir: () => path.join(repoRoot, 'integrations'),
   nodePath: () => process.execPath,
 })
-const settingsPath: string = setup.claudeCodeSettingsPath()
-const hookPath: string = setup.hookScriptPath()
+const settingsPath: string = claudeCodeSettingsPath()
+const hookPath: string = hookScriptPath()
 for (const target of [settingsPath, hookPath]) {
   assert.ok(target.startsWith(home + path.sep), `refusing to write outside the isolated HOME: ${target}`)
 }
-await setup.installIntegration('claudeCode')
+await installIntegration('claudeCode')
 
 // 已安裝的腳本寫死 17373/17374；隔離 app 聽在 portBase，只改這兩個網址。
 const deployed = fs.readFileSync(hookPath, 'utf8')

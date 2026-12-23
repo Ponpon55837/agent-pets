@@ -3,29 +3,18 @@ import type { AdapterInstallTarget, InstallReport } from '#shared/types/agent-ad
 import type { AgentAdapterId } from '#shared/types/agent.ts'
 import { reportFromWrites } from './install-outcome.ts'
 import { projectAdapterCapabilities, type AgentAdapterOperations, type AdapterInspection } from './agent-adapter.ts'
-import { configuredHookExecutableFromRoot, isCodexHooksFeatureEnabled } from './hook-config.ts'
+import { configuredHookExecutableFromRoot } from './hook-config.ts'
 import { agentConfigEnvReady } from './agent-config-dirs.ts'
 import { LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
-import {
-  agentConfigDirStatus,
-  agentPresence,
-  claudeCodeSettingsPath,
-  codexConfigPath,
-  codexHooksPath,
-  fileExistsAsync,
-  hookScriptDeployPath,
-  hookScriptIsCurrent,
-  hookNodeExecutable,
-  hookScriptPath,
-  inspectNodeBin,
-  installIntegration,
-  openCodeCliPluginPath,
-  openCodeDesktopPluginPath,
-  openCodePluginIsCurrent,
-  prepareNodeForInstall,
-  readFileAsync,
-  uninstallIntegration,
-} from './setup.ts'
+import { claudeCodeSettingsPath } from './integrations/claude.ts'
+import { codexConfigPath, codexHooksPath } from './integrations/codex.ts'
+import { isCodexHooksFeatureEnabled } from './integrations/codex-config.ts'
+import { fileExistsAsync, readFileAsync } from './integrations/files.ts'
+import { hookScriptIsCurrent } from './integrations/hook-script.ts'
+import { hookNodeExecutable, inspectNodeBin, prepareNodeForInstall } from './integrations/node-runtime.ts'
+import { openCodeCliPluginPath, openCodeDesktopPluginPath, openCodePluginIsCurrent } from './integrations/opencode.ts'
+import { hookScriptDeployPath, hookScriptPath } from './integrations/paths.ts'
+import { AGENT_INSTALLERS, agentConfigDirStatus, agentPresence, installIntegration, uninstallIntegration } from './integrations/registry.ts'
 
 // `code` is localized by the renderer; `message` is only a fallback for unknown codes.
 function check(id: string, status: 'pass' | 'warn' | 'fail', message: string) {
@@ -196,8 +185,7 @@ export function createAgentAdapterOperations(options: AgentAdapterOperationsOpti
     },
     ready: agentConfigEnvReady,
     async prepare(target: AdapterInstallTarget): Promise<void> {
-      // Codex and Claude Code write a Node command into their hooks; OpenCode's plugin does not.
-      if (target !== 'opencode') await prepareNodeForInstall()
+      if (AGENT_INSTALLERS[target].needsNode) await prepareNodeForInstall()
     },
     async install(target: AdapterInstallTarget): Promise<InstallReport> {
       return reportFromWrites(await installIntegration(target))

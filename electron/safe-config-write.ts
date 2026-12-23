@@ -224,7 +224,7 @@ export async function readJsonObjectConfigAsync(filePath: string): Promise<Parse
 
 export type ParsedJsonConfig = { exists: boolean, root: JsonObject, raw: string | null }
 
-function parseJsonObjectConfig(filePath: string, raw: string | null): ParsedJsonConfig {
+export function parseJsonObjectConfig(filePath: string, raw: string | null): ParsedJsonConfig {
   if (raw === null) return { exists: false, root: {}, raw: null }
   const text = raw.replace(/^\uFEFF/, '')
   if (text.trim() === '') return { exists: true, root: {}, raw }
