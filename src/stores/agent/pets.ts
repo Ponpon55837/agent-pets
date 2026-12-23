@@ -1,6 +1,8 @@
 import { computed, ref } from 'vue'
 import { isAgentFamilyKey } from '#shared/types/agent.ts'
+import type { PetAssetResult } from '#shared/types/pet-asset.ts'
 import type { PetBehaviorManifest, PluginSkinPetSource } from '#shared/types/pet.ts'
+import type { ElectronAPI } from '#shared/ipc/contract.ts'
 import { backend } from '#src/backend.ts'
 import { readStored, writeStored } from '#src/utils/local-storage.ts'
 import { isPluginSkinPetId } from '#shared/utils/pet-id.ts'
@@ -104,16 +106,30 @@ export function usePets(deps: PetsDeps) {
     }
   }
 
-  async function renamePet(petId: string, newName: string) {
-    const ok = await backend()?.renameCustomPet(petId, newName)
-    if (ok) {
-      const pet = petsById.value.get(petId)
-      if (pet) pet.displayName = newName
+  const DONE: PetAssetResult = { ok: true, value: true }
+
+  /** 沒有後端或呼叫丟例外都當成失敗，呼叫端只需要看回傳值。 */
+  async function assetCall(call: (api: ElectronAPI) => Promise<PetAssetResult>): Promise<PetAssetResult> {
+    const api = backend()
+    if (!api) return { ok: false, error: 'failed' }
+    try {
+      return await call(api)
+    } catch {
+      return { ok: false, error: 'failed' }
     }
   }
 
-  async function removePet(petId: string) {
-    if (petId === DEFAULT_PET_ID) return
+  async function renamePet(petId: string, newName: string): Promise<PetAssetResult> {
+    const result = await assetCall(api => api.renameCustomPet(petId, newName))
+    if (result.ok) {
+      const pet = petsById.value.get(petId)
+      if (pet) pet.displayName = newName
+    }
+    return result
+  }
+
+  async function removePet(petId: string): Promise<PetAssetResult> {
+    if (petId === DEFAULT_PET_ID) return DONE
 
     const pet = petsById.value.get(petId)
     if (pet?.builtIn) {
@@ -122,7 +138,8 @@ export function usePets(deps: PetsDeps) {
         writeStored(STORAGE_KEYS.hiddenBuiltinPets, hiddenBuiltinIds.value)
       }
     } else {
-      await backend()?.removeCustomPet(petId)
+      const result = await assetCall(api => api.removeCustomPet(petId))
+      if (!result.ok) return result
       pets.value = pets.value.filter(p => p.id !== petId)
     }
 
@@ -136,6 +153,7 @@ export function usePets(deps: PetsDeps) {
       }
     }
     void deps.refreshProjectPets()
+    return DONE
   }
 
   return {

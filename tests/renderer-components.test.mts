@@ -21,12 +21,14 @@ test('the inbox falls back to all plugins when the filtered plugin is cleared', 
   const records = ref([record('alpha'), record('beta')])
   const cleared: (string | undefined)[] = []
   const { root, unmount } = mountComponent(PluginNotificationInbox, {}, app => app.provide(PLUGIN_PANEL_CONTROLLER, {
+    notifications: {
     visibleNotifications: computed(() => records.value),
     notificationSource: (entry: ReturnType<typeof record>) => entry.item.pluginId,
     markNotificationRead() {}, markAllNotificationsRead() {}, openNotificationLink() {},
     clearNotifications: (pluginId?: string) => {
       cleared.push(pluginId)
       records.value = records.value.filter(entry => pluginId && entry.item.pluginId !== pluginId)
+    },
     },
   // 只提供收件匣用到的成員。
   } as unknown as PluginPanelController))
@@ -117,4 +119,16 @@ test('a number field shows the accepted value again when the parent keeps the ol
   type('45')
   assert.deepEqual(commits, [45, 45])
   unmount()
+})
+
+test('a rejected sprite import explains why, and a cancelled one says nothing', async () => {
+  for (const [error, expected] of [['invalid_image', 1], ['too_large', 1], ['failed', 1], ['cancelled', 0], ['busy', 0]] as const) {
+    const { root, unmount } = mountSettingsPets({ importPetSprite: () => Promise.resolve({ ok: false, error }) })
+    const [button] = findAll(root, node => node.type === 'button' && /匯入素材|Import asset/.test(textOf(node)))
+    fire(button, 'click')
+    await settle()
+    assert.equal(findAll(root, node => node.props.role === 'alert').length, expected, error)
+    unmount()
+    installBackend(undefined)
+  }
 })

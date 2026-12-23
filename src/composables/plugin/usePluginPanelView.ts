@@ -99,10 +99,9 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
       setError('panel_unavailable')
       return
     }
-    const error = await view.openNative(pluginId, bounds, isCurrent)
-    if (error === null) return
-    if (error) panelViewError.value = error
-    else await view.sendBoundsAfterRender()
+    const opened = await view.openNative(pluginId, bounds, isCurrent)
+    if (opened.status === 'failed') panelViewError.value = opened.error
+    else if (opened.status === 'opened') await view.sendBoundsAfterRender()
   }
 
   function closePluginPanelView(): void {

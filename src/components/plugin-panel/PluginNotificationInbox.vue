@@ -10,10 +10,7 @@ import { usePluginController } from '#src/composables/plugin/context.ts'
 import { linkHost } from '#src/utils/link-host.ts'
 import { FEED_RELATIVE_TIME } from '#src/utils/intl-format.ts'
 
-const {
-  visibleNotifications, notificationSource, markNotificationRead, markAllNotificationsRead,
-  openNotificationLink, clearNotifications,
-} = usePluginController()
+const { visibleNotifications, notificationSource, markNotificationRead, markAllNotificationsRead, openNotificationLink, clearNotifications } = usePluginController().notifications
 
 const pluginFilter = ref('')
 const expanded = ref(new Set<string>())

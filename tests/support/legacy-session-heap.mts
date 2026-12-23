@@ -1,3 +1,4 @@
+// 改寫前的 indexed heap 原樣保留，只當淘汰順序的對照組。
 import type { AgentSession, AgentState } from '#shared/types/agent.ts'
 
 interface HeapEntry {
@@ -15,7 +16,7 @@ function compareEvictionPriority(left: HeapEntry, right: HeapEntry): number {
   return left.insertionOrder - right.insertionOrder
 }
 
-export class AgentSessionIndex<T extends AgentSession = AgentSession> {
+export class LegacySessionHeap<T extends AgentSession = AgentSession> {
   private readonly sessions: Map<string, T>
   private readonly heap: HeapEntry[] = []
   private readonly heapIndexByKey = new Map<string, number>()

@@ -17,7 +17,7 @@ function reportError(kind: ErrorKind, error: unknown): void {
   try {
     const message = error instanceof Error ? error.message : String(error)
     const stack = error instanceof Error ? error.stack : undefined
-    backend()?.reportRendererError?.({ kind, message, stack })
+    backend()?.reportRendererError({ kind, message, stack })
   } catch {
     // Reporting must never throw back into the failing code path.
   }

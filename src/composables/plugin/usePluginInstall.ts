@@ -147,6 +147,10 @@ export function usePluginInstall(deps: PluginInstallDeps) {
       pendingRemove.value = null
       setStatus(t('pluginRemoveSucceeded'))
       await refreshPanel()
+    }, code => {
+      // 移除可能已經生效、只是後續清理失敗，所以失敗也要重讀清單。
+      setError(code)
+      void refreshPanel()
     })
   }
 

@@ -8,7 +8,10 @@ import PluginCard from '#src/components/plugin-panel/PluginCard.vue'
 import { usePluginController } from '#src/composables/plugin/context.ts'
 
 const emit = defineEmits<{ explore: [] }>()
-const { plugins, filteredPlugins, installedSearch, installedFilter, loading, busy, selectArchive } = usePluginController()
+const controller = usePluginController()
+const { loading, busy } = controller.shell
+const { plugins, filteredPlugins, installedSearch, installedFilter } = controller.list
+const { selectArchive } = controller.install
 </script>
 
 <template>

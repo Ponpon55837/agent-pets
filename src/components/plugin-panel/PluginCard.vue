@@ -14,10 +14,14 @@ import { panelThemeState } from '#src/composables/usePanelTheme.ts'
 
 const props = defineProps<{ plugin: PluginPanelPlugin }>()
 
-const {
-  pluginBusy, enabledGlobally, pluginName, pluginIconUrl, hidePluginIcon, pluginStatusLabel, pluginStatusTone,
-  catalogItemFor, catalogCheckComplete, installCatalogPlugin, openPluginDetail, openPluginPanelView, updatePluginPreference, requestRemove, requestReport,
-} = usePluginController()
+const controller = usePluginController()
+const { pluginBusy } = controller.shell
+const { enabledGlobally, pluginName, pluginIconUrl, hidePluginIcon, pluginStatusLabel, pluginStatusTone } = controller.list
+const { openPluginDetail, requestReport } = controller.detail
+const { requestRemove } = controller.install
+const { catalogItemFor, catalogCheckComplete, installCatalogPlugin } = controller.catalog
+const { openPluginPanelView } = controller.panelView
+const { updatePluginPreference } = controller.preferences
 
 const name = computed(() => pluginName(props.plugin))
 const tone = computed(() => pluginStatusTone(props.plugin))

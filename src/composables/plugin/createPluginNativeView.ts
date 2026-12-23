@@ -8,6 +8,12 @@ function toBounds(rect: DOMRect) {
   return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
 }
 
+/** `stale`：有更新的請求，晚到的頁面已關掉，呼叫端什麼都不用做。 */
+export type NativeViewOpenResult =
+  | { status: 'opened' }
+  | { status: 'stale' }
+  | { status: 'failed'; error: string }
+
 /**
  * 原生插件頁在畫面這端的共同狀態：open token、過期請求、版面位置回報。
  * 不註冊生命週期；何時開關、錯誤怎麼顯示由呼叫端決定。
@@ -80,22 +86,21 @@ export function createPluginNativeView(elements: { frame: Ref<HTMLElement | null
     return () => requests.isCurrent(sequence)
   }
 
-  /**
-   * 以目前的版面開啟原生頁。過期時回傳 null（晚到的頁面會立刻關掉），
-   * 成功回傳空字串，失敗回傳錯誤碼。
-   */
-  async function openNative(pluginId: string, bounds: { frame: DOMRect; content: DOMRect }, isCurrent: () => boolean): Promise<string | null> {
+  /** 以目前的版面開啟原生頁。 */
+  async function openNative(pluginId: string, bounds: { frame: DOMRect; content: DOMRect }, isCurrent: () => boolean): Promise<NativeViewOpenResult> {
+    const stale = { status: 'stale' } as const
+    const failed = (error: string) => ({ status: 'failed', error }) as const
     try {
       const result = await backend()?.openPluginPanelView(pluginId, toBounds(bounds.frame), toBounds(bounds.content))
       if (!isCurrent()) {
         if (result?.ok) backend()?.closePluginPanelView(result.value.openToken)
-        return null
+        return stale
       }
-      if (!result?.ok) return result && !result.ok ? result.error : 'plugin_service_unavailable'
+      if (!result?.ok) return failed(result?.error || 'plugin_service_unavailable')
       openToken.value = result.value.openToken
-      return ''
+      return { status: 'opened' }
     } catch {
-      return isCurrent() ? 'plugin_service_unavailable' : null
+      return isCurrent() ? failed('plugin_service_unavailable') : stale
     }
   }
 

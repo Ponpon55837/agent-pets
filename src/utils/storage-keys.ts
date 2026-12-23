@@ -116,7 +116,7 @@ export const STORAGE_KEYS = deepFreeze({
   patCount: defineStorageKey({ key: 'agent-pet-pat', parse: parsePatCount, serialize: ({ day, count }: PatCount) => `${day}:${count}`, sync: false }),
 
   // 主程序的偏好送到之前的快取；只有 '1' 算開，與 SOUND_DEFAULTS.soundEnabled 的關一致。
-  sound: defineStorageKey({ key: 'agent-pet-sound', parse: onlyOne, serialize: flag, sync: true }),
+  sound: defineStorageKey({ key: 'agent-pet-sound', parse: onlyOne, serialize: flag, sync: false }),
   reactions: defineStorageKey({ key: 'agent-pet-fx', parse: notZero, serialize: flag, sync: true }),
   bubble: defineStorageKey({ key: 'agent-pet-bubble', parse: notZero, serialize: flag, sync: true }),
   // 這兩個開關沒有存值時的啟動預設看舊的 fx／bubble（`readPetFeedbackDefaults`）；

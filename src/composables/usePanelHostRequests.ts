@@ -23,8 +23,8 @@ export function usePanelHostRequests(showPluginSettings: () => void) {
     })
     for (const off of [offPluginView, offSettings]) if (off) cleanups.push(off)
     cleanups.push(followBackend<PluginEventSourceStatusView[]>({
-      subscribe: apply => api?.onPluginEventSourceChanged?.(apply),
-      load: () => api?.getPluginEventSourceStatuses?.(),
+      subscribe: apply => api?.onPluginEventSourceChanged(apply),
+      load: () => api?.getPluginEventSourceStatuses(),
       apply: statuses => { pluginEventSourceStatuses.value = statuses },
     }))
   })

@@ -142,7 +142,7 @@ let contentObserver: ResizeObserver | null = null
 
 onMounted(() => {
   store.loadPets()
-  if (!clickAreaRef.value || !backend()?.reportContentHeight) return
+  if (!clickAreaRef.value || !backend()) return
   contentObserver = new ResizeObserver(([entry]) => {
     backend()?.reportContentHeight(Math.ceil(entry.contentRect.height))
   })

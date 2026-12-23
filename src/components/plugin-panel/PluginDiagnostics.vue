@@ -7,9 +7,10 @@ import Select from '#src/components/ui/Select.vue'
 import { usePluginController } from '#src/composables/plugin/context.ts'
 import type { PluginBrokerLogEntry } from '#shared/types/plugin.ts'
 
-const {
-  logs, diagnostics, selectedPluginId, refreshDiagnostics, diagnosticTime, diagnosticCodeLabel, diagnosticTechnical, setStatus,
-} = usePluginController()
+const controller = usePluginController()
+const { setStatus } = controller.shell
+const { selectedPluginId } = controller.list
+const { logs, diagnostics, refreshDiagnostics, diagnosticTime, diagnosticCodeLabel, diagnosticTechnical } = controller.diagnostics
 
 type LevelFilter = 'all' | 'error' | 'warn'
 const level = ref<LevelFilter>('all')

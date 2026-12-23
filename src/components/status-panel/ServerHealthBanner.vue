@@ -24,13 +24,13 @@ const allRetrying = computed(() => offline.value.every(server => server.state ==
 const summary = computed(() => t(allRetrying.value ? 'reliability.server.summaryBusy' : 'reliability.server.summaryMixed', { count: offline.value.length }))
 
 function retry() {
-  void backend()?.retryServerHealth?.().then(snapshot => { servers.value = snapshot.servers }).catch(() => {})
+  void backend()?.retryServerHealth().then(snapshot => { servers.value = snapshot.servers }).catch(() => {})
 }
 
 onMounted(() => {
   dispose = followBackend<LocalServerHealthSnapshot>({
-    subscribe: apply => backend()?.onServerHealthChanged?.(apply),
-    load: () => backend()?.getServerHealth?.(),
+    subscribe: apply => backend()?.onServerHealthChanged(apply),
+    load: () => backend()?.getServerHealth(),
     apply: snapshot => { servers.value = snapshot.servers },
   })
 })

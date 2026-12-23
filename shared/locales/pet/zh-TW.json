@@ -63,5 +63,9 @@
   "pet.switchApp": "切換到 {app}",
   "pet.switchAppAria": "切換到 {app}（{project}）",
   "pet.switchAppHint": "把該 App 帶到最前面；不會指定視窗或分頁。",
-  "pet.switchAppFailed": "無法切換到該 App。"
+  "pet.switchAppFailed": "無法切換到該 App。",
+  "pet.renameFailed": "重新命名失敗，寵物名稱沒有變更。",
+  "pet.removeFailed": "移除失敗，寵物仍保留。",
+  "pet.spriteTooLarge": "圖片超過 20 MB，請改用較小的檔案。",
+  "pet.spriteInvalid": "這張圖片不是可用的 spritesheet（PNG、JPEG 或 WebP，每格 192×208）。"
 }

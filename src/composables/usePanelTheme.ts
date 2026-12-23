@@ -102,7 +102,7 @@ export function panelThemePreviewBackdrop(entry: PanelThemeCatalogEntry | null, 
 function logRejected(names: string[]): void {
   if (names.length === 0) return
   try {
-    backend()?.reportRendererError?.({ message: `panel theme values rejected: ${names.slice(0, 8).join(', ')}`, kind: 'error' })
+    backend()?.reportRendererError({ message: `panel theme values rejected: ${names.slice(0, 8).join(', ')}`, kind: 'error' })
   } catch {}
 }
 
@@ -169,7 +169,7 @@ export function usePanelTheme() {
   watch(
     [mode, () => panelThemeMedia.value.forcedColors],
     ([currentMode, forcedColors]) => {
-      try { backend()?.setPanelThemeAppearance?.({ mode: currentMode, forcedColors }) } catch {}
+      try { backend()?.setPanelThemeAppearance({ mode: currentMode, forcedColors }) } catch {}
     },
     { immediate: true },
   )
@@ -182,7 +182,7 @@ export function usePanelTheme() {
       list.addEventListener('change', readMedia)
       queries.push([list, readMedia])
     }
-    unsubscribe = backend()?.onPanelThemeChanged?.(state => setPanelThemeState(state)) ?? null
+    unsubscribe = backend()?.onPanelThemeChanged(state => setPanelThemeState(state)) ?? null
     void refreshPanelThemeState()
   })
 

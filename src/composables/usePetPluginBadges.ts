@@ -35,8 +35,8 @@ export function usePetPluginBadges(feedTargetPetId: () => string) {
     documentVisible.value = document.visibilityState === 'visible'
     document.addEventListener('visibilitychange', onVisibilityChange)
     stopFollowing = followBackend({
-      subscribe: apply => backend()?.onPluginBadgesChanged?.(apply),
-      load: () => backend()?.getPluginBadges?.(),
+      subscribe: apply => backend()?.onPluginBadgesChanged(apply),
+      load: () => backend()?.getPluginBadges(),
       apply: next => { badges.value = next },
     })
   })

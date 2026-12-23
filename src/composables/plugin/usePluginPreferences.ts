@@ -6,7 +6,7 @@ import type {
   PluginGlobalPreferencesPatch, PluginPanelPlugin, PluginPanelSnapshot, PluginResourceLimits,
 } from '#shared/types/plugin.ts'
 import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
-import { isWithinBounds, PLUGIN_RATE_BOUNDS, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
+import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { resourceValueFromInput } from '#src/utils/plugin-resource-limits.ts'
 import {
   applyPreferencePatch, mergePreferencesResult, rollbackPreferencePatch, type PluginPreferencePatch,
@@ -127,19 +127,6 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
     }
   }
 
-  async function updatePluginRate(pluginId: string, raw: string): Promise<void> {
-    const value = Number(raw)
-    if (!isWithinBounds(value, PLUGIN_RATE_BOUNDS)) {
-      notify({ tone: 'error', text: t('pluginPerPluginRateRange') })
-      return
-    }
-    await updatePluginPreference(pluginId, { rateLimitPer10Min: value })
-  }
-
-  async function updatePluginTarget(pluginId: string, targetPetId: string): Promise<void> {
-    await updatePluginPreference(pluginId, { targetPetId: targetPetId || null })
-  }
-
   // 撤銷後插件再連線會重新詢問使用者。
   async function revokeGrantedHost(plugin: PluginPanelPlugin, host: string): Promise<void> {
     const previous = [...plugin.preference.grantedHosts]
@@ -168,8 +155,6 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
     restoreCatalogUrl,
     updateResourceLimit,
     updatePluginPreference,
-    updatePluginRate,
-    updatePluginTarget,
     revokeGrantedHost,
     enableInstalledPlugin,
   }

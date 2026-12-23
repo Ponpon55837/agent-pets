@@ -18,7 +18,7 @@ export function usePanelNavigation() {
   const panelPinned = ref(false)
   const panelModalLocks = reactive(new Set<string>())
   const panelModalOpen = computed(() => showWizard.value || showProjectMcpPanel.value || panelModalLocks.size > 0)
-  watch(panelModalOpen, open => backend()?.setPanelBlurLock?.({ modal: open }))
+  watch(panelModalOpen, open => backend()?.setPanelBlurLock({ modal: open }))
 
   const panelOpenCount = ref(0)
 
@@ -28,7 +28,7 @@ export function usePanelNavigation() {
 
   function setPanelPinned(pinned: boolean) {
     panelPinned.value = pinned
-    backend()?.setPanelBlurLock?.({ pinned })
+    backend()?.setPanelBlurLock({ pinned })
   }
 
   function setPanelModalLock(key: string, open: boolean) {
@@ -66,7 +66,6 @@ export function usePanelNavigation() {
   }
 
   return {
-    panelRoute,
     panelView,
     showWizard,
     showProjectMcpPanel,

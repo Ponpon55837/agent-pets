@@ -33,8 +33,8 @@ export function usePetTheme() {
     queries?.forced.addEventListener('change', readMedia)
     queries?.contrast.addEventListener('change', readMedia)
     unsubscribe = followBackend<PetThemeState | null>({
-      subscribe: apply => backend()?.onPetStatusThemeChanged?.(apply),
-      load: () => backend()?.getPetStatusTheme?.(),
+      subscribe: apply => backend()?.onPetStatusThemeChanged(apply),
+      load: () => backend()?.getPetStatusTheme(),
       apply: next => { state.value = next },
     })
   })

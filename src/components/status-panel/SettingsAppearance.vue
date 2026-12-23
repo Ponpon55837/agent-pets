@@ -14,7 +14,7 @@ import MyPanelThemes from '#src/components/panel-theme/MyPanelThemes.vue'
 import { type PetThemePreference, PET_THEME_PREFERENCES, THEME_PREFERENCES, petThemePreference, setPetThemePreference, setThemePreference, themePreference } from '#src/composables/useTheme.ts'
 
 const store = useAgentStore()
-const resetPanelSize = () => backend()?.resetPanelSize?.()
+const resetPanelSize = () => backend()?.resetPanelSize()
 const PET_LABEL: Record<PetThemePreference, TranslationKey> = { light: 'design.theme.petLight', follow: 'design.theme.petFollow', dark: 'design.theme.petDark' }
 const petLabel = (option: PetThemePreference) => t(PET_LABEL[option])
 const SCALES = [

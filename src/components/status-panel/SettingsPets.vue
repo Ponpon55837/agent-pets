@@ -5,6 +5,7 @@ import { t, translateBackendError } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { SOURCE_FAMILIES } from '#shared/types/agent.ts'
+import type { PetAssetError } from '#shared/types/pet-asset.ts'
 import type { PetImportDecision, PetImportPreview } from '#shared/types/pet-import.ts'
 import { useBusyTask } from '#src/composables/useBusyTask.ts'
 import { usePanelModalLock } from '#src/composables/usePanelModalLock.ts'
@@ -32,6 +33,7 @@ const editingPetId = ref<string | null>(null)
 const editName = ref('')
 const petQuery = ref('')
 const renameError = ref('')
+const petActionError = ref('')
 const PET_SEARCH_THRESHOLD = 8
 const showPetSearch = computed(() => store.visiblePets.length > PET_SEARCH_THRESHOLD)
 const petGroups = computed(() => groupPets(store.visiblePets, store.selectedPet, showPetSearch.value ? petQuery.value : ''))
@@ -68,12 +70,23 @@ async function acceptConfirm(): Promise<void> {
   await pending?.onConfirm()
 }
 
+// 取消與「已有對話框開著」不是錯誤，不出訊息。
+const SPRITE_ERROR_KEYS = {
+  cancelled: null, busy: null, too_large: 'pet.spriteTooLarge', invalid_image: 'pet.spriteInvalid', failed: 'failed',
+} as const satisfies Record<PetAssetError, TranslationKey | null>
+
 async function importPet(): Promise<void> {
   importZipError.value = ''
   await runImport(true, async () => {
+    const api = backend()
+    if (!api) return
     const id = `custom-${Date.now()}`
-    const fileUrl = await backend()?.importPetSprite(id, t('customPet'))
-    if (!fileUrl) return
+    const result = await api.importPetSprite(id, t('customPet'))
+    if (!result.ok) {
+      const key = SPRITE_ERROR_KEYS[result.error]
+      if (key) importZipError.value = t(key)
+      return
+    }
     await store.loadPets()
     void store.refreshProjectPets()
     store.setPet(id)
@@ -160,7 +173,9 @@ async function confirmRename(): Promise<void> {
     return
   }
   editingPetId.value = null
-  await store.renamePet(petId, editName.value.trim())
+  petActionError.value = ''
+  const result = await store.renamePet(petId, editName.value.trim())
+  if (!result.ok) petActionError.value = t('pet.renameFailed')
 }
 
 function cancelRename(): void {
@@ -179,7 +194,11 @@ function confirmRemovePet(pet: { id: string; displayName: string; builtIn: boole
     title: pet.builtIn ? t('hide') : t('remove'),
     message: pet.builtIn ? t('hidePetConfirm', { name: pet.displayName }) : t('removePetConfirm', { name: pet.displayName }),
     tone: 'danger',
-    onConfirm: () => store.removePet(pet.id),
+    onConfirm: async () => {
+      petActionError.value = ''
+      const result = await store.removePet(pet.id)
+      if (!result.ok) petActionError.value = t('pet.removeFailed')
+    },
   })
 }
 
@@ -248,6 +267,7 @@ function projectPetStatusLabel(status: 'unbound' | 'bound' | 'missing-pet'): str
       </template>
       <EmptyState v-if="petGroups.length === 0" compact :title="t('panel.petSearchEmpty')" />
     </div>
+    <div v-if="petActionError" class="import-error" role="alert">{{ petActionError }}</div>
     <div class="import-row">
       <Button variant="primary" size="sm" :disabled="importing" @click="importPet">{{ importing ? t('importing') : t('importSprite') }}</Button>
       <Button variant="primary" size="sm" :disabled="importingZip || importPreview !== null" @click="importPetZip">{{ importingZip ? t('importing') : t('importZip') }}</Button>

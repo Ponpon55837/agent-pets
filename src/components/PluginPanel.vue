@@ -22,12 +22,15 @@ import { usePluginPanelController } from '#src/composables/usePluginPanelControl
 const props = defineProps<{ requestedPluginId?: string; requestNonce?: number }>()
 const controller = usePluginPanelController(props)
 provide(PLUGIN_PANEL_CONTROLLER, controller)
-const {
-  snapshot, visibleNotifications, plugins, catalogItems, busy, loading, toasts, dismissToast, runToastAction,
-  detailPlugin, panelViewPlugin, panelViewFrame, panelViewContent, pendingRemove, pendingSecretConsentKey,
-  pendingReportPluginId, confirmReport, keepData, enabledGlobally, pluginName, refreshPanel, selectArchive, selectDeveloperFolder,
-  updateGlobalPreferences, confirmRemove, confirmSecretConsent,
-} = controller
+const { snapshot, busy, loading, toasts, dismissToast, runToastAction, refreshPanel } = controller.shell
+const { plugins, enabledGlobally, pluginName } = controller.list
+const { detailPlugin, pendingReportPluginId, confirmReport } = controller.detail
+const { pendingRemove, keepData, selectArchive, selectDeveloperFolder, confirmRemove } = controller.install
+const { catalogItems } = controller.catalog
+const { pendingSecretConsentKey, confirmSecretConsent } = controller.settings
+const { panelViewPlugin, panelViewFrame, panelViewContent } = controller.panelView
+const { visibleNotifications } = controller.notifications
+const { updateGlobalPreferences } = controller.preferences
 
 type PluginTab = 'installed' | 'explore' | 'notifications' | 'advanced'
 const activeTab = ref<PluginTab>('installed')

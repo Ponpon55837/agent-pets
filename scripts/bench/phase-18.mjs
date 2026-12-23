@@ -14,7 +14,7 @@ import { PluginFeedController } from '../../electron/plugin-feed.ts'
 import { PluginNetworkClient } from '../../electron/plugin-net.ts'
 import { selectBubble } from '../../src/utils/feed-arbiter.ts'
 import { createOrderedBatchCoalescer } from '../../electron/ipc/broadcast-coalescer.ts'
-import { AgentSessionIndex } from '../../src/utils/agent-session-index.ts'
+import { evictionCandidate } from '../../src/utils/session-eviction.ts'
 import { connectTarget, evaluateIn } from '../lib/cdp.mjs'
 import { createIsolatedApp, guard, sleep } from '../lib/isolated-app.mjs'
 
@@ -107,25 +107,24 @@ function makeAgentEvents() {
 
 function runIndexedAgentState(events) {
   const sessions = new Map()
-  const index = new AgentSessionIndex(sessions)
   for (const event of events) {
     const key = `${event.source}:${event.sessionId}`
-    const current = index.get(key)
+    const current = sessions.get(key)
     if (current) {
       current.state = event.state
       current.lastSeenAt = event.timestamp
-      index.updatePriority(key, event.state, event.timestamp)
       continue
     }
-    index.upsert({
+    if (sessions.size >= 1_000) sessions.delete(evictionCandidate(sessions.values()).key)
+    sessions.set(key, {
       key,
       source: event.source,
       sessionId: event.sessionId,
       state: event.state,
       lastSeenAt: event.timestamp,
-    }, 1_000)
+    })
   }
-  return [...index.values()].filter(session => session.state !== 'offline').length
+  return [...sessions.values()].filter(session => session.state !== 'offline').length
 }
 
 function makeFeedController(nowRef, idRef) {

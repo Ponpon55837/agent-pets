@@ -11,10 +11,12 @@ import type { PermissionGroupView } from '#src/composables/usePluginPanelControl
 import { shouldFocusCancelOnInstall, type InstallAcknowledgementReason } from '#src/utils/plugin-permissions.ts'
 
 // The acknowledgement checkbox only gates the button in the UI; the IPC payload is unchanged.
+const controller = usePluginController()
+const { busy, displayFingerprint } = controller.shell
 const {
   pendingPlan: plan, pendingPluginName, pendingPermissionSections: sections, installAcknowledgements: reasons,
-  busy, displayFingerprint, planKindLabel, confirmInstall,
-} = usePluginController()
+  planKindLabel, confirmInstall,
+} = controller.install
 
 const titleId = useId()
 const scrimRef = ref<HTMLElement | null>(null)

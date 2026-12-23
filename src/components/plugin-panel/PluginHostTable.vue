@@ -7,7 +7,9 @@ import { usePluginController } from '#src/composables/plugin/context.ts'
 import type { PluginPanelPlugin } from '#shared/types/plugin.ts'
 
 const props = defineProps<{ plugin: PluginPanelPlugin }>()
-const { busy, revokeGrantedHost } = usePluginController()
+const controller = usePluginController()
+const { busy } = controller.shell
+const { revokeGrantedHost } = controller.preferences
 
 // Hosts granted but no longer declared stay visible so they can still be revoked.
 const rows = computed(() => {
