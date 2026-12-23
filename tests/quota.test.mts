@@ -88,7 +88,7 @@ test('a CLI without a subscription sign-in asks the user to run /login', () => {
 
 test('over-quota readings are clamped to [0, 100] with an overage flag instead of being dropped', () => {
   assert.deepEqual(clampedUsage(105), { usedPercent: 100, remainingPercent: 0, overage: true })
-  assert.deepEqual(clampedUsage(-3), { usedPercent: 0, remainingPercent: 100, windowMinutes: 10_080 })
+  assert.deepEqual(clampedUsage(-3), { usedPercent: 0, remainingPercent: 100 })
   assert.deepEqual(clampedUsage('42'), { usedPercent: 42, remainingPercent: 58 })
   assert.equal(clampedUsage('abc'), null)
   assert.equal(clampedUsage(undefined), null)
