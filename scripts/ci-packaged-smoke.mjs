@@ -185,7 +185,7 @@ async function smoke({ executable, resources }) {
   ok(`POST ${LOCAL_WIRE_PATHS.events} returned 204 and the pinia store shows ${EXPECTED_STATE}`)
 
   // 由打包版自己部署 hook（走 resources/integrations 與 Node 偵測），再照它寫進設定的指令執行一次。
-  await evaluateIn(debugPort, pageTarget(''), 'window.electronAPI.togglePanel()')
+  await evaluateIn(debugPort, pageTarget(''), 'window.electronAPI.openPanel()')
   await wait('panel renderer', async () => (await listTargets(debugPort)).some(pageTarget('#panel')))
   const installed = await wait('panel bridge', () => evaluateIn(debugPort, pageTarget('#panel'),
     `window.electronAPI ? window.electronAPI.installIntegrations('claudeCode') : null`, 60_000).catch(error => (error.timedOut ? Promise.reject(error) : null)))

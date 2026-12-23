@@ -96,6 +96,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       setPetContentHeight: geometry.setPetContentHeight,
       hidePetWindow: presence.hidePet,
       togglePanel: presence.togglePanel,
+      openPanel: () => presence.showPanel('restore'),
       hidePanel: presence.hidePanel,
       quit: () => app.quit(),
       relaunch: () => relaunchApp(app),

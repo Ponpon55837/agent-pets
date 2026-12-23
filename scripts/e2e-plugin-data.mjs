@@ -142,7 +142,7 @@ async function checkNoDns(view) {
 async function main() {
   await run.ready({ timeoutMs: 40_000 })
   await waitFor('pet window', () => call(isPet, 'return typeof window.electronAPI?.togglePanel === "function"'))
-  await call(isPet, 'window.electronAPI.togglePanel(); return true')
+  await call(isPet, 'window.electronAPI.openPanel(); return true')
   await waitFor('panel window', () => panel('return typeof window.electronAPI?.selectPluginFolder === "function"'))
   await panel('return await window.electronAPI.setPluginGlobalPreferences({ pluginsEnabled: true, developerMode: true })')
 

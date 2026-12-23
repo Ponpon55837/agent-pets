@@ -125,7 +125,7 @@ onMounted(() => {
         onboardingFirstRun.value = true
         store.openSetupWizard()
       } else {
-        window.setTimeout(() => backend()?.togglePanel(), 1500)
+        window.setTimeout(() => backend()?.openPanel(), 1500)
       }
     })
   }

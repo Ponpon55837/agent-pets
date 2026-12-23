@@ -51,7 +51,7 @@ function openFromToast(): void {
   store.markPetInteraction()
   store.clearUnreadResults()
   store.dismissToast()
-  store.togglePanel()
+  store.openPanel()
 }
 
 function openPluginFeedLink(itemId: string): void {

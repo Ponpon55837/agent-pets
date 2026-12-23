@@ -282,6 +282,8 @@ export const IPC = {
     setMousePassthrough: send<(ignore: boolean) => void, [{ ignore: boolean }]>('pet-mouse-passthrough', 'pet', ignore => [{ ignore }]),
     requestPetHide: send<() => void>('pet-hide-request', 'pet'),
     togglePanel: send<() => void>('panel-toggle', 'pet'),
+    /** 已經開著就留著；「在面板查看」這類動作不能用切換，否則會把它關掉。 */
+    openPanel: send<() => void>('panel-open', 'pet'),
     resizePanel: send<(size: { height?: number; width?: number; release?: boolean }) => void, [{ height?: number; width?: number; release?: true }]>('panel-resize', 'panel', ({ release, height, width }) => [{
       ...(release ? { release: true } : {}),
       ...(height === undefined ? {} : { height }),
