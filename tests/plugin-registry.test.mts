@@ -3,10 +3,11 @@ import * as fs from 'node:fs'
 import nodeFs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import * as path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { strToU8, zipSync } from 'fflate'
 import { PLUGIN_ARCHIVE_MAX_BYTES, PLUGIN_PENDING_PLANS_MAX_BYTES, PluginRegistry } from '../electron/plugin-registry.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
+import { withFsFailure } from './support/fs-failure.mts'
 import { tempDirectory } from './support/temp-dir.mts'
 import { pluginArchive } from './support/plugin-fixtures.mts'
 
@@ -259,7 +260,7 @@ test('a cleanup failure after the registry commit keeps the removal, and the nex
   assert.deepEqual(fs.readdirSync(plugins).sort(), ['registry.json', 'sample-plugin'])
 })
 
-test('the sweep keeps the only copy of a plugin left behind by an interrupted update or removal', (t) => {
+test('the sweep puts the only copy of a plugin back after an interrupted update and keeps an unknown removal folder', (t) => {
   const userData = tempDirectory(t, 'agent-pets-plugin-registry-')
   const registry = new PluginRegistry(userData)
   assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
@@ -268,7 +269,8 @@ test('the sweep keeps the only copy of a plugin left behind by an interrupted up
   fs.renameSync(path.join(pluginDirectory, '1.0.0'), path.join(pluginDirectory, '.backup-crashed'))
   fs.mkdirSync(path.join(plugins, '.sample-plugin.removing-crashed'))
   new PluginRegistry(userData)
-  assert.equal(fs.existsSync(path.join(pluginDirectory, '.backup-crashed', 'plugin.json')), true)
+  assert.deepEqual(fs.readdirSync(pluginDirectory), ['1.0.0'])
+  assert.equal(fs.existsSync(path.join(pluginDirectory, '1.0.0', 'plugin.json')), true)
   assert.equal(fs.existsSync(path.join(plugins, '.sample-plugin.removing-crashed')), true)
 })
 
@@ -301,4 +303,131 @@ test('pending plans are bounded by total bytes, oldest first, and incompatible p
   assert.equal(registry.plan(first.token), null)
   assert.equal(registry.plan(incompatible.token)?.kind, 'incompatible')
   assert.deepEqual(registry.install(first.token), { ok: false, error: 'plan_not_found' })
+})
+
+const ID = 'sample-plugin'
+
+function installed(t: TestContext) {
+  const userData = fs.realpathSync(tempDirectory(t, 'agent-pets-plugin-registry-'))
+  const plugins = path.join(userData, 'plugins')
+  const file = path.join(plugins, 'registry.json')
+  const registry = new PluginRegistry(userData)
+  assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+  const data = path.join(plugins, ID, 'data')
+  fs.mkdirSync(data)
+  fs.writeFileSync(path.join(data, 'storage.json'), '{"mine":1}')
+  const stored = () => (JSON.parse(fs.readFileSync(file, 'utf8')) as { plugins: Record<string, unknown> })
+  const mine = () => fs.readFileSync(path.join(data, 'storage.json'), 'utf8')
+  return { userData, plugins, file, registry, data, stored, mine }
+}
+
+test('a record this version does not understand counts as installed and survives every write', (t) => {
+  const { registry, file, stored } = installed(t)
+  const future = { id: 'future-plugin', currentVersion: '2.0.0-beta', installedAt: 1, status: 'paused' }
+  fs.writeFileSync(file, JSON.stringify({ schema: 2, plugins: { ...stored().plugins, 'future-plugin': future } }))
+  assert.deepEqual(registry.read()?.map(item => [item.id, item.status]), [[ID, 'installed'], ['future-plugin', 'unreadable']])
+  assert.deepEqual(registry.list().map(item => item.id), [ID])
+  const kept = () => { const { schema, plugins } = stored() as { schema?: number; plugins: Record<string, unknown> }; return [schema, plugins['future-plugin']] }
+  assert.equal(registry.setStatus(ID, 'enabled'), true)
+  assert.deepEqual(kept(), [2, future])
+  assert.equal(registry.install(plan(registry, makeArchive({ version: '1.1.0' })).token).ok, true)
+  assert.deepEqual(kept(), [2, future])
+  assert.equal(registry.remove(ID, false).ok, true)
+  assert.deepEqual(kept(), [2, future])
+})
+
+test('a missing registry is an empty one only when no plugin is on disk', (t) => {
+  const fresh = tempDirectory(t, 'agent-pets-plugin-registry-')
+  assert.deepEqual(new PluginRegistry(fresh).read(), [])
+  fs.mkdirSync(path.join(fresh, 'plugins', ID), { recursive: true })
+  assert.deepEqual(new PluginRegistry(fresh).read(), [], 'an empty folder holds nothing')
+
+  const { registry, file } = installed(t)
+  fs.rmSync(file)
+  assert.equal(registry.read(), null)
+})
+
+test('a corrupt or missing registry is rebuilt from disk without trusting or running anything', (t) => {
+  for (const content of ['{ broken', null]) {
+    const { userData, plugins, file, mine } = installed(t)
+    if (content === null) fs.rmSync(file)
+    else fs.writeFileSync(file, content)
+    const registry = new PluginRegistry(userData)
+    assert.deepEqual(registry.read(), [{ id: ID, status: 'unreadable' }])
+    const backups = fs.readdirSync(plugins).filter(name => name.startsWith('registry.json.corrupt-'))
+    assert.deepEqual(backups.map(name => fs.readFileSync(path.join(plugins, name), 'utf8')), content === null ? [] : [content])
+    const again = plan(registry, makeArchive())
+    assert.equal(again.requiresSignatureConfirmation, true)
+    assert.deepEqual(registry.install(again.token), { ok: false, error: 'signature_confirmation_required' })
+    assert.equal(registry.install(again.token, false, true).ok, true)
+    assert.equal(registry.list()[0]?.id, ID)
+    assert.equal(mine(), '{"mine":1}')
+  }
+})
+
+test('a registry that is only busy is neither rebuilt nor moved aside', async (t) => {
+  const { userData, plugins, file } = installed(t)
+  const before = fs.readFileSync(file, 'utf8')
+  await withFsFailure('openSync', target => target === file, () => assert.equal(new PluginRegistry(userData).read(), null))
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+  assert.deepEqual(fs.readdirSync(plugins).sort(), ['registry.json', ID])
+})
+
+test('a removal interrupted before it was committed is undone at the next start, at every step', (t) => {
+  for (const token of [`1.crashed`, 'crashed']) {
+    for (const dataMovedBack of [false, true]) {
+      const { userData, plugins, file, stored, data, mine } = installed(t)
+      const { installedAt } = stored().plugins[ID] as { installedAt: number }
+      const removing = path.join(plugins, `.${ID}.removing-${token.replace('1.', `${installedAt}.`)}`)
+      fs.renameSync(path.join(plugins, ID), removing)
+      if (dataMovedBack) {
+        fs.mkdirSync(path.join(plugins, ID))
+        fs.renameSync(path.join(removing, 'data'), data)
+      }
+      const before = fs.readFileSync(file, 'utf8')
+      const registry = new PluginRegistry(userData)
+      assert.equal(fs.readFileSync(file, 'utf8'), before)
+      assert.deepEqual(fs.readdirSync(plugins).sort(), ['registry.json', ID])
+      assert.ok(fs.existsSync(path.join(plugins, ID, '1.0.0', 'plugin.json')))
+      assert.equal(mine(), '{"mine":1}')
+      assert.equal(registry.remove(ID, true).ok, true)
+      assert.equal(mine(), '{"mine":1}')
+    }
+  }
+})
+
+test('what an earlier, committed removal left behind never comes back into a later installation', (t) => {
+  const { userData, plugins } = installed(t)
+  const stale = path.join(plugins, `.${ID}.removing-1.crashed`)
+  fs.renameSync(path.join(plugins, ID), stale)
+  const registry = new PluginRegistry(userData)
+  assert.equal(fs.existsSync(path.join(plugins, ID)), false)
+  assert.ok(fs.existsSync(stale), 'kept until the plugin itself is gone from the registry')
+  assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+  assert.equal(registry.remove(ID, false).ok, true)
+  new PluginRegistry(userData)
+  assert.deepEqual(fs.readdirSync(plugins), ['registry.json'])
+})
+
+test('a removal that cannot be committed puts code and data back', async (t) => {
+  const { registry, plugins, mine } = installed(t)
+  for (const keepData of [true, false]) {
+    await withFsFailure('openSync', target => target.endsWith('.tmp'), () => assert.equal(registry.remove(ID, keepData).ok, false), 'ENOSPC')
+    assert.deepEqual(fs.readdirSync(plugins).sort(), ['registry.json', ID])
+    assert.ok(fs.existsSync(path.join(plugins, ID, '1.0.0', 'plugin.json')))
+    assert.equal(mine(), '{"mine":1}')
+  }
+})
+
+test('every installation has its own identity, even within one millisecond', (t) => {
+  const registry = new PluginRegistry(tempDirectory(t, 'agent-pets-plugin-registry-'), { now: () => 1_000 })
+  const install = () => {
+    const result = registry.install(plan(registry, makeArchive()).token)
+    assert.ok(result.ok)
+    return result.value.installedAt
+  }
+  const first = install()
+  const second = install()
+  registry.remove(ID, false)
+  assert.deepEqual([first, second, install()], [1_000, 1_001, 1_002])
 })

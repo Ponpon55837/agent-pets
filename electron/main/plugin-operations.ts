@@ -12,7 +12,7 @@ export interface PluginInstallConsent {
 
 export interface PluginOperationsDeps {
   suite(): PluginSuite | null
-  contexts: Pick<PluginContexts, 'get' | 'all' | 'preferences' | 'markEnabled' | 'markDisabled' | 'panelSnapshot'>
+  contexts: Pick<PluginContexts, 'get' | 'all' | 'preferences' | 'markEnabled' | 'markDisabled' | 'retire' | 'panelSnapshot'>
   sync(): Promise<void>
   /** 插件 id → 開發資料夾；只有本次執行中從資料夾安裝的插件。 */
   sourceFolders: Map<string, string>
@@ -96,6 +96,8 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
       }
       return { ok: false, error: removed.error }
     }
+    // 從這裡到同步完成之間，這次安裝已經不能再做任何事；否則它留下的東西會算到下一次安裝。
+    contexts.retire(pluginId)
     sourceFolders.delete(pluginId)
     suite.developerWatcher.unwatch(pluginId)
     suite.broker.removePlugin(pluginId, keepData)

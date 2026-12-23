@@ -83,6 +83,7 @@ function fixture() {
       preferences: () => null,
       markEnabled: () => {},
       markDisabled: () => {},
+      retire: () => {},
       panelSnapshot: async () => ({ ok: true, value: { preferences: DEFAULT_PLUGIN_PREFERENCES, plugins: [panelPlugin] } }),
     },
     sync: async () => { calls.push('host:sync') },

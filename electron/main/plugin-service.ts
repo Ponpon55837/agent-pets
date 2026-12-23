@@ -2,6 +2,7 @@ import type { PluginPanelResult } from '#shared/types/plugin.ts'
 import { validatePluginPanelViewBounds, readPluginPanelRect } from '../plugin-panel-window.ts'
 import { isPluginPanelPluginId } from '../plugin-panel-validation.ts'
 import { pluginStorageDirectoryName } from '../plugin-storage-directory.ts'
+import { isReadableEntry } from '../plugin-registry.ts'
 import { createPluginOperations, type PluginOperations } from './plugin-operations.ts'
 import { createPluginContexts, type PluginContexts, type PluginContextsDeps } from './plugin-contexts.ts'
 import { disposePluginSuite, type PluginSuite } from './plugin-suite.ts'
@@ -68,7 +69,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     // 佈景同步會清掉已移除插件的圖片；讀不到清單時維持現狀。
     if (!registry) return
     current?.themes.sync({
-      registry,
+      registry: registry.map(item => (isReadableEntry(item) ? item : { ...item, currentVersion: '' })),
       contexts: contexts.all(),
       pluginsEnabled: contexts.preferences()?.pluginsEnabled === true,
     })

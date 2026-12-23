@@ -212,3 +212,20 @@ test('a crashed plugin is disabled even when its status cannot be written, and t
   await service.sync()
   assert.ok(calls.includes('synced'))
 })
+
+test('a developer folder read across a restart of the plugin services is not installed', async t => {
+  const { service, calls, state, suite, change } = setup(t)
+  state.developerMode = true
+  await service.start()
+  await service.install('plan', { permissions: false, signature: false })
+  const planned = Promise.withResolvers<void>()
+  const read = suite.registry.planInstallDirectory.bind(suite.registry)
+  suite.registry.planInstallDirectory = async folder => { await planned.promise; return read(folder) }
+  calls.length = 0
+  const reloading = change()
+  service.dispose()
+  planned.resolve()
+  await reloading
+  assert.ok(!calls.includes('install'))
+  assert.ok(calls.includes('discardPlan:plan'))
+})
