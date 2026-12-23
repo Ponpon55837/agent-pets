@@ -376,9 +376,12 @@ async function wslScenario() {
   for (const mode of WSL_MODES) {
     if (mode.config) writeFileSync(config, `[wsl2]\n${mode.config}\n`)
     await command('wsl.exe', ['--shutdown'])
+    // 模式不能用時 WSL 會改用別的模式，並在啟動時說明原因。
+    const start = await execute('wsl.exe', ['-d', WSL_DISTRO, '-e', 'true'], { encoding: 'utf16le', timeout: COMMAND_TIMEOUT_MS })
+    const notice = `${start.stdout}${start.stderr}`.replace(/\s+/g, ' ').trim()
     const { results, reachable, networking } = await wslServer()
     const scenario = `${WSL_SCENARIO}（WSL2 ${mode.name}）`
-    const actual = `${describe(results)}；Windows 連 127.0.0.1 ${reachable ? '成功' : '失敗'}；wslinfo=${networking}`
+    const actual = `${describe(results)}；Windows 連 127.0.0.1 ${reachable ? '成功' : '失敗'}；wslinfo=${networking}${notice ? `；${notice}` : ''}`
     record(scenario, mode.expected, actual, networking !== mode.networking ? 'SKIP' : mode.passed(results, reachable) ? 'PASS' : 'FAIL')
   }
 }

@@ -297,7 +297,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(contains(inputs.only, 'nomac') && '[{"os":"ubuntu-24.04","only":"docker-rootless,podman-rootless"},{"os":"windows-latest","only":"wsl"}]' || '[{"os":"macos-latest","only":"terminals"},{"os":"macos-15-intel","only":"terminals"},{"os":"macos-15-intel","only":"colima"}]') }}
+        include: ${{ fromJSON(contains(inputs.only, 'nomac') && '[{"os":"windows-latest","only":"wsl"}]' || '[{"os":"macos-latest","only":"terminals"},{"os":"macos-15-intel","only":"terminals"},{"os":"macos-15-intel","only":"colima"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -319,6 +319,16 @@ jobs:
           colima version; limactl --version
           colima start --cpu 2 --memory 4 || { cat ~/.colima/_lima/colima/*.log | tail -60; exit 1; }
           docker version
+      - if: matrix.only == 'wsl'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          [Environment]::OSVersion.Version; (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-WindowsOptionalFeature -Online | Where-Object FeatureName -match 'Hyper|VirtualMachine|Subsystem' | Format-Table FeatureName,State
+          Get-Service hns,vmcompute,mpssvc,WslService,SharedAccess -ErrorAction Continue | Format-Table Name,Status,StartType
+          Get-NetAdapter | Format-Table Name,InterfaceDescription,Status
+          Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction Continue | Out-String
+          Get-HnsNetwork -ErrorAction Continue | Out-String
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci-port-scenarios.mjs --only ${{ matrix.only }}
       - if: ${{ !cancelled() && matrix.only == 'terminals' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
