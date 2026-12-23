@@ -45,10 +45,10 @@ export function usePluginTabView(target: () => PluginTabViewTarget) {
     if (!isCurrent()) return
     const bounds = view.readBounds()
     if (!bounds) { opening.value = false; viewError.value = 'panel_unavailable'; return }
-    const error = await view.openNative(target().pluginId, bounds, isCurrent)
-    if (error === null) return
+    const opened = await view.openNative(target().pluginId, bounds, isCurrent)
+    if (opened.status === 'stale') return
     opening.value = false
-    if (error) { viewError.value = error; return }
+    if (opened.status === 'failed') { viewError.value = opened.error; return }
     view.startTracking()
     await view.sendBoundsAfterRender()
   }
