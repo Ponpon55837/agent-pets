@@ -120,6 +120,7 @@ When `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME` or `GEMINI_CLI_HOME` i
 
 - A link and its target are one skill with several `locations`. Two copies are two skills. `name` can repeat, so do not use it as an identifier.
 - `agents` says which tools list a skill with this place and format, and under which name: Claude Code uses the folder name, the others the name in the file (Codex falls back to the folder name). It does not say that the tool is installed or the skill is enabled, and it can be empty, for example when the description is missing. More agents may be added; ignore the ones you do not know.
+- Where the disk ignores case (the default on macOS and Windows), a file named `skill.md` counts too. Codex accepts only `SKILL.md`, so `agents` leaves out `codex`. Listed since 1.15.4.
 - `unread` has the skills that could not be read, or whose header the tools do not all read the same way. An empty `path` means the whole directory.
 - `truncated: true` means a scan limit was reached and the list is incomplete.
 - Skills of a project, from a tool's own plugins, built into a tool or synced from an account are not included. Neither is anything in `SKILL.md` after its header.
