@@ -144,18 +144,22 @@ async function checkDialogStack() {
     // 視窗在精靈關閉時會縮回原寬度，固定大小才點得到同一處。
     await panel.send('Emulation.setDeviceMetricsOverride', { width: 460, height: 720, deviceScaleFactor: 0, mobile: false })
     await onlyUsable(overlay)
-    // 連點兩下：第二下落在淡出中的對話框，不能按到底下的東西。
+    // 連點兩下：第一下關掉對話框，第二下不能按到底下的東西；「減少動態效果」時對話框立刻消失，也一樣。
+    await panel.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: overlay === '.mcp-overlay' ? 'reduce' : 'no-preference' }] })
     const { x, y } = await panel.evaluate(`(() => {
       window.clicked = []
-      document.documentElement.addEventListener('click', window.noteClick ??= event => window.clicked.push(event.target.closest('.setup-overlay, .mcp-overlay')?.className ?? event.target.outerHTML.slice(0, 120)), true)
+      document.querySelector('#app').addEventListener('click', window.noteClick ??= event => window.clicked.push(event.target.closest('.setup-overlay, .mcp-overlay')?.className ?? event.target.outerHTML.slice(0, 120)), true)
       const box = document.querySelector(${JSON.stringify(close)}).getBoundingClientRect()
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
     })()`)
-    for (const type of ['mousePressed', 'mouseReleased', 'mousePressed', 'mouseReleased']) await panel.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    for (const clickCount of [1, 2]) {
+      for (const type of ['mousePressed', 'mouseReleased']) await panel.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount })
+    }
     const clicked = await panel.evaluate('window.clicked')
-    check(`a double click that closes ${overlay} stays on it`, clicked.length === 2 && clicked.every(target => target.startsWith(overlay.slice(1))), JSON.stringify(clicked))
+    check(`a double click that closes ${overlay} presses nothing below`, clicked.length === 1 && clicked[0].startsWith(overlay.slice(1)), JSON.stringify(clicked))
     await gone(overlay)
     await panel.send('Emulation.clearDeviceMetricsOverride')
+    await panel.send('Emulation.setEmulatedMedia', { features: [] })
     check(`the focus returns to the button that opened ${overlay}`, await focused(`[data-opener="${overlay}"]`))
   }
 
@@ -254,7 +258,8 @@ async function checkPermissionBubble() {
       for (const queued of [false, true]) {
         const settle = [await ask(first), ...(queued ? [await ask({ title: 'next' }), await ask({ title: 'last' })] : [])]
         await waitFor('bubble', () => pet.evaluate(`document.querySelector('.permission-request-queue')?.textContent.trim().endsWith('/${settle.length}')`))
-        await sleep(CLICK_GUARD_MS)
+        // 點擊保護結束時焦點會移到「拒絕」，等它發生過再量。
+        await waitFor('focus on Deny', () => pet.evaluate(`document.activeElement?.matches('.permission-button.deny')`))
         for (const keyboard of [false, true]) {
           await pet.evaluate(keyboard ? `document.querySelector('.permission-button.deny').focus()` : 'document.activeElement?.blur()')
           const seen = await pet.evaluate(MEASURE)

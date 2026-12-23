@@ -40,7 +40,8 @@ interface OpenDialog {
 const stack: OpenDialog[] = []
 let inerted: HTMLElement[] = []
 let lastFocused: HTMLElement | null = null
-let trackingFocus = false
+let pressedOn: OpenDialog | undefined
+let tracking = false
 
 export function hasOpenDialog(): boolean {
   return stack.length > 0
@@ -56,9 +57,20 @@ function takesFocus(el: HTMLElement): boolean {
   return document.activeElement === el
 }
 
-function trackFocus(): void {
-  if (trackingFocus) return
-  trackingFocus = true
+// 同一串連點只屬於它開始時的那一層：第一下開或關了對話框，第二下就不算，不管有沒有淡出動畫。
+function keepClicksOnOneLayer(event: MouseEvent): void {
+  if (event.detail <= 1) pressedOn = stack.at(-1)
+  else if (pressedOn !== stack.at(-1)) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+}
+
+function track(): void {
+  if (tracking) return
+  tracking = true
+  window.addEventListener('mousedown', keepClicksOnOneLayer, true)
+  window.addEventListener('click', keepClicksOnOneLayer, true)
   document.addEventListener('focusin', event => { lastFocused = event.target as HTMLElement })
 }
 
@@ -117,8 +129,6 @@ function focusInside({ container, options }: OpenDialog): void {
 
 function openDialog(dialog: OpenDialog): void {
   if (!stack.length) window.addEventListener('keydown', onKeydown)
-  // 點到遮罩本身不該帶走焦點，淡出時也一樣。
-  dialog.scope.addEventListener('mousedown', event => { if (event.target === dialog.scope) event.preventDefault() })
   stack.push(dialog)
   sync()
   focusInside(dialog)
@@ -130,8 +140,8 @@ function closeDialog(dialog: OpenDialog): void {
   // 從這個對話框裡開的，改還原到開它之前的位置，關閉的先後就不影響結果。
   for (const other of stack) if (dialog.scope.contains(other.restore[0])) other.restore = dialog.restore
   sync()
-  // 淡出期間內容不能再按，遮罩仍要擋住滑鼠，連點的第二下才不會按到底下。
-  dialog.container.setAttribute('inert', '')
+  // 淡出期間還在畫面上，但已經不能再按。
+  dialog.scope.setAttribute('inert', '')
   const top = stack.at(-1)
   if (!top) window.removeEventListener('keydown', onKeydown)
   if (!wasTop) return
@@ -140,7 +150,7 @@ function closeDialog(dialog: OpenDialog): void {
 }
 
 export function useDialogA11y(options: DialogA11yOptions) {
-  trackFocus()
+  track()
   let current: OpenDialog | null = null
   let request = 0
 
