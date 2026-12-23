@@ -39,7 +39,7 @@ interface SourceStores {
 export interface PluginContextsDeps {
   /** 插件服務啟動前與結束後都是 null。 */
   stores(): SourceStores | null
-  versionRoot(pluginId: string, version: string): string
+  codeRoot(entry: PluginRegistryEntry): string
   dndEnabled(): boolean
   isDevelopment(pluginId: string): boolean
   reportLimit(pluginId: string, source: 'plugin.limit' | 'plugin.tray'): void
@@ -93,7 +93,7 @@ function createOnceReporter(report: (pluginId: string) => void): (pluginIds: rea
   }
 }
 
-function revisionOf(entry: PluginRegistryEntry): string {
+export function revisionOf(entry: PluginRegistryEntry): string {
   return `${entry.currentVersion}:${entry.installedAt}`
 }
 
@@ -140,12 +140,12 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     enableOrder = [...enableOrder, pluginId]
   }
 
-  async function readManifest(pluginId: string, version: string): Promise<PluginManifest | null> {
-    const source = await readRegularFileWithin(deps.versionRoot(pluginId, version), 'plugin.json', MANIFEST_MAX_BYTES)
+  async function readManifest(entry: PluginRegistryEntry): Promise<PluginManifest | null> {
+    const source = await readRegularFileWithin(deps.codeRoot(entry), 'plugin.json', MANIFEST_MAX_BYTES)
     if (!source) return null
     try {
       const parsed = parsePluginManifest(JSON.parse(source.toString('utf8')) as unknown)
-      return parsed.ok && parsed.manifest.id === pluginId ? parsed.manifest : null
+      return parsed.ok && parsed.manifest.id === entry.id ? parsed.manifest : null
     } catch {
       return null
     }
@@ -195,7 +195,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
 
   async function reload(): Promise<PluginSkinChanges> {
     const read = await Promise.all(entries().map(async entry => {
-      const manifest = await readManifest(entry.id, entry.currentVersion)
+      const manifest = await readManifest(entry)
       return manifest ? [[entry.id, { revision: revisionOf(entry), manifest }] as const] : []
     }))
     // 以下不再等待，並重讀清單與偏好：讀檔期間完成的移除或安裝不會被較舊的結果蓋掉。
@@ -257,7 +257,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     if (!isActive(contexts.get(pluginId))) return null
     const entry = installedEntry(pluginId)
     if (!entry || (entry.status !== 'installed' && entry.status !== 'enabled')) return null
-    return deps.versionRoot(entry.id, entry.currentVersion)
+    return deps.codeRoot(entry)
   }
 
   function revision(pluginId: string): string | undefined {
@@ -354,7 +354,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
           grantedPermissions: item.grantedPermissions,
           signatureStatus: item.signatureStatus,
           ...(item.signatureFingerprint ? { signatureFingerprint: item.signatureFingerprint } : {}),
-          manifest: await readManifest(item.id, item.currentVersion),
+          manifest: await readManifest(item),
         }
       }))
       return { ok: true, value: { preferences: current, plugins } }

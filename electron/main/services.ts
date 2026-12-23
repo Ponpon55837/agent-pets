@@ -38,7 +38,7 @@ import { sanitizePetId } from '../pet-id.ts'
 import { pluginHostAssets } from '../plugin-host-assets.ts'
 import { PluginHostWindowController } from '../plugin-host-window.ts'
 import { handlePluginProtocolRequest } from '../plugin-protocol.ts'
-import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
+import { codeDirectoryOf, PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
 import { createProcessControl } from '../port-inventory-process-control.ts'
 import { createPortInventory } from '../port-inventory.ts'
 import { ProgressionStore } from '../progression.ts'
@@ -339,7 +339,8 @@ export function createMainServices(options: MainServicesOptions) {
 
   const quota = createQuotaReadings({
     fetch: quotaService.getUsage,
-    record: usage => { if (history.store()?.recordQuotaSnapshot(usage)) historyBroadcast.updated() },
+    record: usage => history.store()?.recordQuotaSnapshot(usage) ?? false,
+    onRecorded: () => historyBroadcast.updated(),
     broadcast: usage => broadcast(windows.all(), IPC.quota.onQuotaUsageUpdated, usage),
     onFresh: () => pluginSignals.changed('quota'),
     logError,
@@ -355,11 +356,10 @@ export function createMainServices(options: MainServicesOptions) {
 
   const plugins = createPluginService({
     windows,
-    versionRoot: (pluginId, version) => paths().pluginVersionRoot(pluginId, version),
+    codeRoot: entry => codeDirectoryOf(paths().pluginRoot(entry.id), entry),
     dndEnabled: () => preferences.current().dndEnabled,
     createSuite: (contexts, live, sync, disableCrashed) => createPluginSuite({
       userDataDirectory: paths().root,
-      versionRoot: (pluginId, version) => paths().pluginVersionRoot(pluginId, version),
       uiPreloadPath: join(__dirname, 'plugin-ui-preload.js'),
       tokensCss,
       electron: { session, safeStorage, nativeTheme, shell, app },

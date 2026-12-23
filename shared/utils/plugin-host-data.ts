@@ -1,6 +1,7 @@
 // 宿主資料的隱私等級。衝突、儲存隔離與「資料可能送到哪裡」的提醒都由這張表推導，新增一種資料時不必各改一處。
 import type { TranslationKey } from '../i18n.ts'
 import type { AppLocale } from '../types/locale.ts'
+import { coversHost } from './plugin-hosts.ts'
 
 /**
  * isolated：內容可能認得出人、專案或程序。這種資料不能和對外連線出現在同一個版本，
@@ -78,29 +79,30 @@ export interface PluginDataEgress {
 
 const ANY_SITE = 'userGranted'
 
-function detailsOf(units: readonly string[], kinds: readonly string[]): string[] {
-  return [...new Set(units.flatMap(unit => {
-    const separator = unit.indexOf(':')
-    return kinds.includes(unit.slice(0, separator)) ? [unit.slice(separator + 1)] : []
-  }))]
+/** 連結要使用者每次點，連線可以在背景送，所以是不同的目的地。 */
+interface Destination { background: boolean, host: string }
+
+function destinationsOf(units: readonly string[]): Destination[] {
+  return units.flatMap(unit => {
+    const [, kind, host] = /^(network|links):(.+)$/.exec(unit) ?? []
+    return host ? [{ background: kind === 'network', host }] : []
+  })
 }
+
+const reaches = (from: Destination, to: Destination): boolean => (from.background || !to.background) && coversHost(from.host, to.host)
 
 /**
  * 資料 × 目的地的組合中，舊版沒有的那些；沒有就是 null。引數是 `grantedPermissionUnits()` 的授權單位，
  * 首次安裝時舊的是空的，全部都算新的。
  */
 export function newDataEgress(next: readonly string[], previous: readonly string[], hasStoredData: boolean): PluginDataEgress | null {
-  const destinationsOf = (units: readonly string[]) => detailsOf(units, ['network', 'links'])
   const oldSources = egressSourcesOf(previous, hasStoredData)
-  // 連結要使用者每次點，連線可以在背景送：只有連結的網站改成能連線，也是新的去處。
-  const background = detailsOf(next, ['network'])
-  const oldBackground = detailsOf(previous, ['network'])
-  const oldDestinations = destinationsOf(previous).filter(host => !background.includes(host) || oldBackground.includes(host))
+  const oldDestinations = destinationsOf(previous)
   const pairs = egressSourcesOf(next, hasStoredData).flatMap(source => destinationsOf(next)
-    .filter(destination => !oldSources.includes(source) || !oldDestinations.includes(destination))
-    .map(destination => ({ source, destination })))
+    .filter(destination => !oldSources.includes(source) || !oldDestinations.some(old => reaches(old, destination)))
+    .map(({ host }) => ({ source, host })))
   if (pairs.length === 0) return null
-  const destinations = [...new Set(pairs.map(pair => pair.destination))]
+  const destinations = [...new Set(pairs.map(pair => pair.host))]
   return {
     data: [...new Set(pairs.map(pair => pair.source))],
     hosts: destinations.filter(destination => destination !== ANY_SITE),

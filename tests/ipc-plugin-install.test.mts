@@ -51,7 +51,10 @@ function fixture() {
   const preferences = {
     get: () => ({ developerMode: true }),
     getPlugin: () => ({ enabled: true, grantedHosts: ['api.example.com'] }),
-    updatePlugin: (pluginId: string) => { calls.push(`preferences:update:${pluginId}`) },
+    updatePlugin: (pluginId: string) => {
+      calls.push(`preferences:update:${pluginId}`)
+      return { preferences: null, replaced: { enabled: true, grantedHosts: [] } }
+    },
     removePlugin: (pluginId: string) => {
       if (failures.preferences) throw new Error('read-only')
       calls.push(`preferences:remove:${pluginId}`)

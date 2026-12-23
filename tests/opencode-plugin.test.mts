@@ -178,10 +178,46 @@ test('OpenCode child sessions are marked as subagents', async () => {
   assert.deepEqual(sent.map(({ body }) => [body.sessionId, body.subagent]), [['main', undefined], ['child', true], ['resumed', true]])
 })
 
-test('an OpenCode prompt is reported at once, and the busy status right after it is not sent again', async () => {
-  const requests = await runPlugin(async hooks => {
+const prompts = (sent: CapturedRequest[]) => sent.map(({ body }) => `${body.state}:${body.originalEvent}`)
+
+test('an OpenCode prompt starts a turn once, when the session gets busy with it', async () => {
+  const sent = await runPlugin(async hooks => {
     await hooks['chat.message']!({ sessionID: 's1' })
-    await hooks.event({ event: { type: 'session.status', properties: { sessionID: 's1', status: { type: 'busy' } } } })
+    await hooks.event(busy('s1'))
+    await hooks.event(busy('s1'))
+    // 進行中再送的提示排進同一回合。
+    await hooks['chat.message']!({ sessionID: 's1' })
+    await hooks.event(busy('s1'))
+    await hooks.event(idle('s1'))
   })
-  assert.deepEqual(requests.map(({ body }) => [body.sessionId, body.state, body.originalEvent]), [['s1', 'thinking', 'chat.message']])
+  assert.deepEqual(prompts(sent), ['thinking:chat.message', 'idle:session.idle'])
+})
+
+test('a message stored without running the agent reports nothing until the next prompt runs', async () => {
+  const sent = await runPlugin(async hooks => {
+    await hooks['chat.message']!({ sessionID: 's1' })
+    await hooks['chat.message']!({ sessionID: 's1' })
+    await hooks.event(busy('s1'))
+  })
+  assert.deepEqual(prompts(sent), ['thinking:chat.message'])
+})
+
+test('a prompt sent while OpenCode compacts is still reported', async () => {
+  const sent = await runPlugin(async hooks => {
+    await hooks.event(busy('s1'))
+    await hooks['chat.message']!({ sessionID: 's1' })
+    await hooks.event(busy('s1'))
+    await hooks.event(idle('s1'))
+  })
+  assert.deepEqual(prompts(sent), ['thinking:session.status', 'thinking:chat.message', 'idle:session.idle'])
+})
+
+test('a prompt sent while OpenCode waits for a permission does not hide the wait', async () => {
+  const sent = await runPlugin(async hooks => {
+    await hooks['chat.message']!({ sessionID: 's1' })
+    await hooks.event(busy('s1'))
+    await hooks['permission.ask']!({ sessionID: 's1' })
+    await hooks['chat.message']!({ sessionID: 's1' })
+  })
+  assert.equal(prompts(sent).at(-1), 'waiting-permission:permission.ask')
 })

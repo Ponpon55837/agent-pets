@@ -3,7 +3,7 @@ import { validatePluginPanelViewBounds, readPluginPanelRect } from '../plugin-pa
 import { isPluginPanelPluginId } from '../plugin-panel-validation.ts'
 import { isReadableEntry } from '../plugin-registry.ts'
 import { createPluginOperations, type PluginOperations } from './plugin-operations.ts'
-import { createPluginContexts, type PluginContexts, type PluginContextsDeps } from './plugin-contexts.ts'
+import { createPluginContexts, revisionOf, type PluginContexts, type PluginContextsDeps } from './plugin-contexts.ts'
 import { disposePluginSuite, type PluginSuite } from './plugin-suite.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
 
@@ -11,7 +11,7 @@ const OUTSIDE = { x: -1, y: -1, width: 0, height: 0 }
 
 export interface PluginServiceDeps {
   windows: WindowPair
-  versionRoot: PluginContextsDeps['versionRoot']
+  codeRoot: PluginContextsDeps['codeRoot']
   dndEnabled(): boolean
   createSuite(
     contexts: PluginContexts,
@@ -42,7 +42,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
 
   const contexts = createPluginContexts({
     stores: live,
-    versionRoot: deps.versionRoot,
+    codeRoot: deps.codeRoot,
     dndEnabled: deps.dndEnabled,
     isDevelopment: pluginId => developerSourceFolders.has(pluginId),
     reportLimit: (pluginId, source) => current?.broker.recordSystemDiagnostic(pluginId, 'too_many_enabled', source),
@@ -68,7 +68,9 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     // 佈景同步會清掉已移除插件的圖片；讀不到清單時維持現狀。
     if (!registry) return
     current?.themes.sync({
-      registry: registry.map(item => (isReadableEntry(item) ? item : { ...item, currentVersion: '' })),
+      registry: registry.map(item => ({
+        id: item.id, status: item.status, ...(isReadableEntry(item) ? { revision: revisionOf(item), root: deps.codeRoot(item) } : { revision: '', root: '' }),
+      })),
       contexts: contexts.all(),
       pluginsEnabled: contexts.preferences()?.pluginsEnabled === true,
     })

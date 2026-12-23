@@ -25,10 +25,11 @@ test('a fresh install never inherits secrets an earlier removal failed to delete
     preferences: { updatePlugin: () => {} },
     secrets: { remove: (id: string) => { if (!deletable) throw new Error('EBUSY'); secrets.remove(id) } },
     developerWatcher: { unwatch: () => {} },
+    ...Object.fromEntries(['hostGrants', 'localPorts', 'externalLinks', 'network', 'commands', 'messageGuard', 'feed'].map(name => [name, { clearPlugin: () => {} }])),
   } as unknown as PluginSuite
   const operations = createPluginOperations({
     suite: () => suite,
-    contexts: { panelSnapshot: async () => ({ ok: true, value: { plugins: [{ id: ID }] } }) } as unknown as Parameters<typeof createPluginOperations>[0]['contexts'],
+    contexts: { retire: () => {}, panelSnapshot: async () => ({ ok: true, value: { plugins: [{ id: ID }] } }) } as unknown as Parameters<typeof createPluginOperations>[0]['contexts'],
     sync: async () => {},
     sourceFolders: new Map(),
   })

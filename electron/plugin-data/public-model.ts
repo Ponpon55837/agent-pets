@@ -11,7 +11,7 @@ const MODEL_WORDS: ReadonlySet<string> = new Set([
   ...MODEL_FAMILIES,
   'instant', '4o', 'flash',
   'max', 'mini', 'nano', 'pro', 'lite', 'turbo',
-  'preview', 'latest', 'chat', 'thinking', 'instruct', 'spark', 'deep', 'research', 'oss', '20b', '120b',
+  'fast', 'sol', 'terra', 'luna', 'preview', 'latest', 'chat', 'thinking', 'instruct', 'spark', 'deep', 'research', 'oss', '20b', '120b',
 ])
 
 const MAX_PUBLIC_MODEL_LENGTH = 48

@@ -65,19 +65,22 @@ function fakeController(options: {
 
   // Electron 對同一個 session 註冊同一個 scheme 兩次會丟錯；每個分割區各有自己的 session。
   const sessions = new Map<string, PluginPanelViewSession>()
+  const cleared: string[] = []
   const createSessionFor = (): PluginPanelViewSession => {
     const registered = new Set<string>()
-    return {
+    const created: PluginPanelViewSession = {
     protocol: { handle: scheme => { if (registered.has(scheme)) throw new Error(`The scheme '${scheme}' has been registered before`); registered.add(scheme) } },
     webRequest: { onBeforeRequest: (_filter: { urls: string[] }, listener: typeof beforeRequest) => { beforeRequest = listener } },
     setPermissionRequestHandler: (handler: typeof permissionRequest) => { permissionRequest = handler },
     setPermissionCheckHandler: (handler: typeof permissionCheck) => { permissionCheck = handler },
+    clearStorageData: async () => { cleared.push([...sessions].find(([, session]) => session === created)![0]) },
     setProxy: async config => {
       if (options.failProxyOnce && !proxyFailed) { proxyFailed = true; throw new Error('proxy failed') }
       proxyConfigs.push(config)
     },
     on: (_event: 'will-download', listener: typeof willDownload) => { willDownload = listener },
     }
+    return created
   }
 
   const parent = {
@@ -158,6 +161,7 @@ function fakeController(options: {
     setParentVisible: (visible: boolean) => { parentVisible = visible },
     get sessionPartition() { return sessionPartition },
     get sessions() { return sessions },
+    get cleared() { return cleared },
     get viewOptions() { return viewOptions },
     get loadedUrl() { return views[0]?.loadedUrl ?? '' },
     get addedView() { return addedViews.at(-1) ?? null },
@@ -329,6 +333,7 @@ test('every installation gets its own browser storage, so nothing a page wrote r
   }
   assert.deepEqual(partitions, ['1.0.0:1', '2.0.0:2', '1.0.0:3', '1.0.0:1'].map(revision => `plugin-ui-sample-plugin/${revision}`))
   assert.equal(fake.sessions.size, 3)
+  assert.deepEqual(fake.cleared, ['1.0.0:1', '2.0.0:2', '1.0.0:3'].map(revision => `plugin-ui-sample-plugin/${revision}`), 'only the current installation keeps its storage')
   assert.deepEqual(await fake.controller.open({ pluginId: 'sample-plugin', openToken: 9, ...openOptions, revision: '' }), { ok: false, error: 'invalid_request' })
 })
 

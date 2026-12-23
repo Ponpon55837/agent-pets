@@ -2,7 +2,9 @@ import type { QuotaUsageResult } from '#shared/types/quota.ts'
 
 export interface QuotaReadingsDeps {
   fetch(force: boolean): Promise<QuotaUsageResult>
-  record(usage: QuotaUsageResult): void
+  /** 真的寫進歷史才回 true。 */
+  record(usage: QuotaUsageResult): boolean
+  onRecorded(): void
   broadcast(usage: QuotaUsageResult): void
   /** 抓到新的一次才呼叫；回快取時不會。 */
   onFresh(): void
@@ -21,7 +23,7 @@ export function createQuotaReadings(deps: QuotaReadingsDeps): QuotaReadings {
       const usage = await deps.fetch(force)
       // 歷史可能剛被清除或剛開啟；內容沒變時它自己不會重寫。
       try {
-        deps.record(usage)
+        if (deps.record(usage)) deps.onRecorded()
       } catch (error) {
         deps.logError('History quota snapshot failed', error)
       }

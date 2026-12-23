@@ -1,4 +1,4 @@
-import type { PluginPanelPlugin, PluginPanelResult, PluginPreferences } from '#shared/types/plugin.ts'
+import type { PluginPanelPlugin, PluginPanelResult, PluginInstancePreferences, PluginPreferences } from '#shared/types/plugin.ts'
 import { canEnablePluginWithinLimit } from '../plugin-host-selection.ts'
 import { pluginPanelErrorCode } from '../plugin-panel-validation.ts'
 import { isReadableEntry } from '../plugin-registry.ts'
@@ -35,12 +35,14 @@ function failure(error: unknown) {
   return { ok: false as const, error: pluginPanelErrorCode(error) }
 }
 
-
-/** 插件移除後，各控制器不留任何以它的 id 記住的限流、冷卻或佈景；重新安裝等於第一次安裝。 */
-function forgetPlugin(suite: PluginSuite, pluginId: string): void {
-  const { hostGrants, localPorts, externalLinks, network, commands, messageGuard, feed, themes } = suite
+/**
+ * 清單一換成別的安裝（或沒有了），上一次安裝就不能再做任何事，各控制器也不留它記住的東西：
+ * 例如通知的去重紀錄讀得回來，等於把舊版讀到的資料交給權限不同的新版。
+ */
+function endInstallation(contexts: Pick<PluginContexts, 'retire'>, suite: PluginSuite, pluginId: string): void {
+  contexts.retire(pluginId)
+  const { hostGrants, localPorts, externalLinks, network, commands, messageGuard, feed } = suite
   for (const memory of [hostGrants, localPorts, externalLinks, network, commands, messageGuard, feed]) memory.clearPlugin(pluginId)
-  themes.removePlugin(pluginId)
 }
 
 export function createPluginOperations(deps: PluginOperationsDeps): PluginOperations {
@@ -74,6 +76,7 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
     }
     const installed = suite.registry.install(token, consent.permissions, consent.signature)
     if (!installed.ok) return { ok: false, error: installed.error }
+    endInstallation(contexts, suite, pluginId)
     if (installed.sourceFolder) sourceFolders.set(pluginId, installed.sourceFolder)
     else {
       sourceFolders.delete(pluginId)
@@ -88,28 +91,29 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
 
   // 提交點是 registry 寫入：它失敗時什麼都沒少；成功之後的清理一定做完，再回報第一個失敗。
   const remove: PluginOperations['remove'] = (pluginId, keepData) => withSuite(async suite => {
-    if (!isInstalled(suite, pluginId)) return { ok: false, error: 'plugin_not_found' }
-    const { enabled, grantedHosts } = suite.preferences.getPlugin(pluginId)
+    const registered = suite.registry.read()
+    if (!registered) return { ok: false, error: 'registry_unavailable' }
+    const entry = registered.find(item => item.id === pluginId)
+    if (!entry) return { ok: false, error: 'plugin_not_found' }
+    let revoked: PluginInstancePreferences | null = null
     // 看不懂紀錄的插件無法和之後裝的比對，保留的只有資料。
-    const entry = suite.registry.read()?.find(item => item.id === pluginId)
-    const revoke = !keepData || !entry || !isReadableEntry(entry)
-    if (revoke) {
+    if (!keepData || !isReadableEntry(entry)) {
       // 先撤銷再移除：之後就算偏好刪不掉，重裝的插件也不會自動啟用或繼承網域。
-      try { suite.preferences.updatePlugin(pluginId, { enabled: false, grantedHosts: [] }) } catch (error) { return failure(error) }
+      try { revoked = suite.preferences.updatePlugin(pluginId, { enabled: false, grantedHosts: [] }).replaced } catch (error) { return failure(error) }
     }
     const removed = suite.registry.remove(pluginId, keepData)
     if (!removed.ok) {
-      if (revoke) {
+      if (revoked) {
+        const { enabled, grantedHosts } = revoked
         try { suite.preferences.updatePlugin(pluginId, { enabled, grantedHosts }) } catch {}
       }
       return { ok: false, error: removed.error }
     }
-    // 從這裡到同步完成之間，這次安裝已經不能再做任何事；否則它留下的東西會算到下一次安裝。
-    contexts.retire(pluginId)
+    endInstallation(contexts, suite, pluginId)
     sourceFolders.delete(pluginId)
     suite.developerWatcher.unwatch(pluginId)
     suite.broker.removePlugin(pluginId, keepData)
-    forgetPlugin(suite, pluginId)
+    suite.themes.removePlugin(pluginId)
     let failed: ReturnType<typeof failure> | null = null
     if (keepData) {
       // 不保留資料時，秘密檔已隨插件目錄一起刪掉。
@@ -130,12 +134,11 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
         const maximum = contexts.preferences()?.resources.maxEnabledPlugins ?? 0
         if (!canEnablePluginWithinLimit(false, enabledCount, maximum)) return { ok: false, error: 'too_many_enabled' }
       }
-      const previous = suite.preferences.getPlugin(pluginId)
-      const preferences = suite.preferences.updatePlugin(pluginId, patch)
+      const { preferences, replaced } = suite.preferences.updatePlugin(pluginId, patch)
       if (typeof patch.enabled === 'boolean') {
         // 執行需要偏好開啟，而且 registry 不是停用：啟用要兩邊都寫成，停用只要偏好寫成就已生效。
         if (!suite.registry.setStatus(pluginId, patch.enabled ? 'enabled' : 'installed') && patch.enabled) {
-          suite.preferences.updatePlugin(pluginId, previous)
+          suite.preferences.updatePlugin(pluginId, replaced)
           return { ok: false, error: 'registry_unavailable' }
         }
         if (patch.enabled) contexts.markEnabled(pluginId)

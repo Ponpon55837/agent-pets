@@ -35,6 +35,8 @@ export class PluginPanelViewController<View extends PluginPanelNativeView = Plug
   private readonly options: PluginPanelViewControllerOptions<View>
   private readonly sessions = new PluginSessionIsolation()
   private readonly sequence = new PluginPanelOpenSequence()
+  /** 每個插件只留最近一次安裝的瀏覽器儲存。 */
+  private readonly partitions = new Map<string, string>()
   private active: ActivePanelView<View> | null = null
   private requestSequence = 0
 
@@ -63,9 +65,10 @@ export class PluginPanelViewController<View extends PluginPanelNativeView = Plug
       return errorResult('disabled')
     }
     if (!isStillWanted()) return errorResult('disabled')
+    this.forgetOtherInstallations(pluginId, partition)
 
     let token: string
-    try { token = this.options.createToken(pluginId) } catch { return errorResult('disabled') }
+    try { token = this.options.createToken(pluginId, descriptor.revision) } catch { return errorResult('disabled') }
     if (!isUuidV4(token)) {
       try { this.options.revokeToken(pluginId, token) } catch {}
       return errorResult('disabled')
@@ -269,6 +272,13 @@ export class PluginPanelViewController<View extends PluginPanelNativeView = Plug
     active.ackTimeout = setTimeout(() => {
       if (this.active === active && !active.acknowledged) this.close('renderer_unavailable', active.openToken)
     }, timeoutMs)
+  }
+
+  private forgetOtherInstallations(pluginId: string, partition: string): void {
+    const last = this.partitions.get(pluginId)
+    this.partitions.set(pluginId, partition)
+    if (last === undefined || last === partition) return
+    try { void this.options.createSession(last).clearStorageData().catch(() => {}) } catch {}
   }
 
   private isolateSession(partition: string, pluginId: string): Promise<void> {

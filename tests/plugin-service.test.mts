@@ -47,6 +47,7 @@ function setup(t: TestContext) {
     badges: { syncEnabledPlugins: record('badges') },
     themes: { sweep: record('themes.sweep'), sync: record('themes.sync') },
     localPorts: { clearPlugin: record('localPorts.clear') },
+    ...Object.fromEntries(['hostGrants', 'externalLinks', 'network', 'commands', 'messageGuard', 'feed'].map(name => [name, { clearPlugin: () => {} }])),
     broker: { destroy: record('broker.destroy'), recordSystemDiagnostic: record('diagnostic') },
     agentStatus: { destroy: record('agentStatus.destroy') },
     eventSource: { destroy: () => { calls.push(`eventSource.destroy:${service?.suite() === null}`) } },
@@ -64,7 +65,7 @@ function setup(t: TestContext) {
   const windows = { panel: fakeBrowserWindow({ isDestroyed: () => false, isVisible: () => state.panelVisible, getContentBounds: () => FRAME }), pet: null }
   service = createPluginService({
     windows: fakeWindowPair(windows),
-    versionRoot: (id, version) => join(root, id, version),
+    codeRoot: entry => join(root, entry.id, entry.currentVersion),
     dndEnabled: () => false,
     createSuite: (_contexts, _live, _sync, disable) => { created += 1; disableCrashed = disable; return suite },
     onSkinsChanged: () => { calls.push('skins') },
@@ -176,7 +177,6 @@ test('a plugin removed while its developer folder is being read is not installed
   Object.assign(suite.registry, { remove: () => ({ ok: true, value: { removed: true, keptData: true } }) })
   Object.assign(suite.broker, { removePlugin: () => {} })
   Object.assign(suite, { secrets: { remove: () => {} } })
-  for (const name of ['hostGrants', 'externalLinks', 'network', 'commands', 'messageGuard', 'feed']) Object.assign(suite, { [name]: { clearPlugin: () => {} } })
   Object.assign(suite.themes, { removePlugin: () => {} })
   calls.length = 0
   const reloading = change()

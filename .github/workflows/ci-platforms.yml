@@ -10,8 +10,10 @@ on:
   pull_request:
     paths:
       - '.github/workflows/ci-platforms.yml'
-      - 'scripts/ci-smoke-electron.mjs'
+      - 'scripts/ci-*.mjs'
       - 'scripts/e2e-isolated-electron.mjs'
+      - 'scripts/e2e-plugin-data.mjs'
+      - 'electron/plugin-data/**'
       - 'scripts/lib/**'
       - 'electron/port-inventory*.ts'
       - 'electron/port-inventory/**'

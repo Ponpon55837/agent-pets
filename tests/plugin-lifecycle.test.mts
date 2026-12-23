@@ -6,6 +6,8 @@ import test, { type TestContext } from 'node:test'
 import type { MessageBoxReturnValue } from 'electron'
 import { createPluginService, type PluginServiceDeps } from '../electron/main/plugin-service.ts'
 import { createPluginSuite, type PluginSuiteDeps } from '../electron/main/plugin-suite.ts'
+import { codeDirectoryOf, type PluginRegistryEntry } from '../electron/plugin-registry.ts'
+import { PluginPreferencesStore } from '../electron/plugin-preferences.ts'
 import { prepareUserImage } from '../electron/panel-theme-images.ts'
 import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { invalid } from './support/invalid.mts'
@@ -27,14 +29,14 @@ function archive(overrides: Parameters<typeof testManifest>[0] = {}, files: Reco
 
 function start(root: string) {
   const state = { answer: ALLOW, dialogs: 0, skinChanges: 0, duringDialog: async () => {} }
-  const versionRoot = (id: string, version: string) => join(root, 'plugins', id, version)
+  const codeRoot = (entry: PluginRegistryEntry) => codeDirectoryOf(join(root, 'plugins', entry.id), entry)
   const windows = fakeWindowPair({ panel: fakeBrowserWindow({ isDestroyed: () => false }) })
   const networkSession = {
     setPermissionCheckHandler: () => {}, setPermissionRequestHandler: () => {}, setDevicePermissionHandler: () => {},
     webRequest: { onBeforeSendHeaders: () => {}, onHeadersReceived: () => {} },
   }
   const createSuite: PluginServiceDeps['createSuite'] = (contexts, live, sync, disableCrashed) => createPluginSuite({
-    userDataDirectory: root, versionRoot, uiPreloadPath: '/preload.js', tokensCss: '', windows, contexts, live, sync, disableCrashed,
+    userDataDirectory: root, uiPreloadPath: '/preload.js', tokensCss: '', windows, contexts, live, sync, disableCrashed,
     electron: {
       nativeTheme: { shouldUseDarkColors: false },
       session: { fromPartition: () => networkSession },
@@ -52,7 +54,7 @@ function start(root: string) {
     rendererOrigin: () => null, send: new Proxy({}, { get: () => () => {} }),
   } as unknown as PluginSuiteDeps)
   const service = createPluginService({
-    windows, versionRoot, createSuite, dndEnabled: () => false, onSkinsChanged: () => { state.skinChanges += 1 }, onSynced: () => {},
+    windows, codeRoot, createSuite, dndEnabled: () => false, onSkinsChanged: () => { state.skinChanges += 1 }, onSynced: () => {},
   })
   let requests = 0
   const suite = () => service.suite()!
@@ -335,4 +337,34 @@ test('removing an unreadable plugin with its data kept still revokes its switch 
   await app.install(archive())
   const { enabled, grantedHosts } = app.suite().preferences.getPlugin(ID)
   assert.deepEqual([enabled, grantedHosts, hosts(app)], [false, [], []])
+})
+
+test('a failed action gives back the switch and hosts that were really stored, not the defaults of a failed read', async t => {
+  type App = Awaited<ReturnType<typeof running>>
+  for (const act of [(app: App) => app.service.remove(ID, false), (app: App) => app.service.updatePlugin(ID, { enabled: true })]) {
+    const app = await running(t)
+    assert.equal((await app.requestHost()).ok, true)
+    const { registry, preferences } = app.suite()
+    const stored = preferences.getPlugin(ID)
+    assert.ok(stored.enabled && stored.grantedHosts.length > 0)
+    preferences.getPlugin = () => ({ ...stored, enabled: false, grantedHosts: [] })
+    registry.remove = () => ({ ok: false, error: 'install_failed' })
+    registry.setStatus = () => false
+    assert.equal((await act(app)).ok, false)
+    const { enabled, grantedHosts } = new PluginPreferencesStore(app.root).getPlugin(ID)
+    assert.deepEqual([enabled, grantedHosts], [true, stored.grantedHosts])
+  }
+})
+
+test('an update ends the previous installation: it cannot run on, and what it left in memory cannot be read back', async t => {
+  const bytes = archive({ contributes: invalid({ feed: true }) })
+  const app = await running(t, bytes)
+  const say = () => app.suite().feed.submit(ID, { title: 't', body: 'b', dedupeKey: 'bit-1' })
+  assert.equal(say().accepted, true)
+  assert.deepEqual(say(), { accepted: false, error: 'duplicate' })
+  const updating = app.install(bytes)
+  assert.equal(app.service.contexts.root(ID), null, 'the old permissions never meet the new code')
+  assert.equal((await updating).ok, true)
+  assert.notEqual(app.service.contexts.root(ID), null)
+  assert.equal(say().accepted, true)
 })

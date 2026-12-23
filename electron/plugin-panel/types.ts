@@ -23,7 +23,7 @@ export interface PluginPanelViewWebPreferences {
   devTools: false
 }
 
-export type PluginPanelViewSession = PluginSession
+export type PluginPanelViewSession = PluginSession & { clearStorageData: () => Promise<void> }
 
 export interface PluginPanelViewWebContents extends PluginWebContents {
   on: PluginWebContents['on'] & ((event: 'render-process-gone' | 'destroyed', listener: () => void) => void)
@@ -53,7 +53,7 @@ export interface PluginPanelViewControllerOptions<View extends PluginPanelNative
   getParentWindow: () => PluginPanelViewParent<View> | null
   createSession: (partition: string) => PluginPanelViewSession
   createView: (options: { webPreferences: PluginPanelViewWebPreferences }) => View
-  createToken: (pluginId: string) => string
+  createToken: (pluginId: string, revision: string) => string
   revokeToken: (pluginId: string, token: string) => void
   pluginRootForToken: (token: string) => string | null
   messageGuard: PluginUiMessageGuard

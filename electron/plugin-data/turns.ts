@@ -50,11 +50,12 @@ const RULE_BY_STATE: ReadonlyMap<AgentState, TurnRule> = new Map<AgentState, Tur
   ['waiting-input', {}],
 ])
 
+const NEW_PROMPT: TurnRule = { close: 'interrupted', open: 'always' }
 // 自動壓縮會在回合中觸發 SessionStart；閒置時也可能壓縮。兩者都不開始也不結束回合。
 const RULE_BY_EVENT: ReadonlyMap<string, TurnRule> = new Map<string, TurnRule>([
-  ['UserPromptSubmit/thinking', { close: 'interrupted', open: 'always' }],
-  // OpenCode 的提示；回合進行中再送的提示會排進同一回合。
-  ['chat.message/thinking', { open: 'always' }],
+  ['UserPromptSubmit/thinking', NEW_PROMPT],
+  // OpenCode：排進同一回合的提示不會送出這個事件。
+  ['chat.message/thinking', NEW_PROMPT],
   ['SessionStart/idle', {}],
   ['PreCompact/thinking', {}],
   ['PostCompact/thinking', {}],

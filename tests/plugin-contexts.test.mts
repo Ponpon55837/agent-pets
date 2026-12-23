@@ -26,7 +26,7 @@ function setup(t: TestContext) {
         getPlugin: () => pluginPreference({ enabled: false }),
       },
     } : null),
-    versionRoot: (id, version) => join(root, id, version),
+    codeRoot: entry => join(root, entry.id, entry.currentVersion),
     dndEnabled: () => state.dnd,
     isDevelopment: () => false,
     reportLimit: (id, source) => { reports.push(`${source}:${id}`) },

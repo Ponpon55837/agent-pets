@@ -39,7 +39,7 @@ function fixture() {
     getPlugin: () => ({ enabled: false }),
     updatePlugin: (pluginId: string, patch: Record<string, unknown>) => {
       calls.push(`plugin:update:${pluginId}:${String(patch.enabled)}`)
-      return preferences
+      return { preferences, replaced: { enabled: false, grantedHosts: [] } }
     },
   }
   const suite = { registry, preferences: store } as unknown as PluginSuite

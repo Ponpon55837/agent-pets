@@ -461,7 +461,7 @@ test('the idle sent for a transcript end does not end a prompt that arrived in b
 })
 
 // 順序取自真的 OpenCode 1.19.6（`opencode serve` 加本機模型）。
-test('OpenCode: a prompt sent at once is its own turn, a queued one joins the running turn, and stopping interrupts', () => {
+test('OpenCode: each prompt is its own turn, stopping interrupts, and one killed with OpenCode ends when it last worked', () => {
   const h = harness(OPENCODE)
   h.send(0, 'thinking', 'chat.message')
   h.send(1.7, 'idle', 'session.status')
@@ -470,9 +470,13 @@ test('OpenCode: a prompt sent at once is its own turn, a queued one joins the ru
   h.send(6.5, 'thinking', 'chat.message')
   h.send(8.4, 'idle', 'session.aborted')
   h.send(10, 'thinking', 'chat.message')
-  h.send(11.5, 'thinking', 'chat.message')
   h.send(16, 'idle', 'session.status')
   h.send(60, 'thinking', 'session.status')
   h.send(61, 'idle', 'session.status')
   assert.deepEqual(h.turns(), [['success', 0, 1.7], ['success', 4, 4.1], ['interrupted', 6.5, 8.4], ['success', 10, 16]], 'compacting by hand is not a prompt')
+  h.send(70, 'thinking', 'chat.message')
+  h.send(75, 'tool-running', 'tool.execute.before')
+  h.send(28_800, 'thinking', 'chat.message')
+  h.send(28_810, 'idle', 'session.status')
+  assert.deepEqual(h.turns().slice(4), [['interrupted', 70, 75], ['success', 28_800, 28_810]])
 })

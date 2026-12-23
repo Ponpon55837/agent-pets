@@ -42,7 +42,7 @@ async function setup(t: TestContext, permissions: PluginManifest['permissions'])
       registry: { read: () => state.entries },
       preferences: { get: () => pluginPreferences({ ...state.plugins }), getPlugin: () => pluginPreference() },
     }),
-    versionRoot: (id, version) => join(versions, id, version),
+    codeRoot: ({ id, currentVersion }) => join(versions, id, currentVersion),
     dndEnabled: () => false,
     isDevelopment: () => false,
     reportLimit: () => {},
@@ -54,7 +54,6 @@ async function setup(t: TestContext, permissions: PluginManifest['permissions'])
   // 只給建立整組與授權流程會碰到的成員；畫面與宿主視窗各自有測試。
   suite = createPluginSuite({
     userDataDirectory: root,
-    versionRoot: (id: string, version: string) => join(versions, id, version),
     uiPreloadPath: '/preload.js',
     tokensCss: '',
     electron: {

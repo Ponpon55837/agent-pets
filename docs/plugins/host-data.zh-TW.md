@@ -40,7 +40,7 @@ const byHour = await api.usage.list({ grain: 'hour', from: Date.now() - 24 * 3_6
 ```
 
 - `day`：本地日期，含頭尾，最多 366 天。每列有 `date`。
-- `hour`：epoch 毫秒，最多 48 小時。會回傳和 `[from, to)` 有重疊的每個整點小時；`startAt` 是該小時的開始，數字是整個小時的合計，不要自己再補不滿一小時的部分。
+- `hour`：epoch 毫秒，最多 48 小時。會回傳和 `[from, to)` 有重疊的每個整點小時；`startAt` 是該小時的開始，以 UTC 整點計算（時差有半小時的時區，不會落在當地整點），數字是整個小時的合計，不要自己再補不滿一小時的部分。
 - 每列都有 `agent`、`model`、`input`、`output`、`cacheRead`、`cacheWrite`，四個數字互不重疊。列依時間、Agent、型號排序；沒有用量的小時、日期與型號不會出現。
 - 整個名稱都由公開詞彙與版本號組成時才會提供 `model`；其他名稱（例如自訂部署名稱）一律是 `other`，沒有紀錄則是 `unknown`。
 - `today` 與 `timeZone` 是 App 目前的本地日期與時區。日期在記錄用量時就決定，所以較早的日期可能是用別的時區算的。
@@ -53,6 +53,8 @@ const byHour = await api.usage.list({ grain: 'hour', from: Date.now() - 24 * 3_6
 `providers` 每個 Agent 一項，含 `windows`；上次讀取失敗時另有 `errorKind`（`not-signed-in`、`expired`、`timeout`、`rate-limited`、`unavailable`）。`stale: true` 表示 `windows` 是最後一次成功的結果，讀取時間是 `fetchedAt`。
 
 每個視窗有 `id`、`usedPercent`、`remainingPercent`，已知時另有 `resetsAt`、`windowMinutes`（視窗長度，例如 300 或 10080）與 `overage`。`id` 是 `session`、`weekly`，沒有公開名稱的視窗則是 `other-1`、`other-2`……。編號依這次結果的順序，請不要保存。
+
+`updatedAt` 是 App 上次讀取額度的時間。它和 `fetchedAt`、`resetsAt` 都是 ISO 8601 字串；`usage` 與 `turns` 的時間則是 epoch 毫秒。
 
 5 分鐘內的結果會直接回傳。不論有多少插件呼叫，插件造成的更新最多每 5 分鐘一次。
 
@@ -83,11 +85,12 @@ async function readNew() {
 Agent 不會回報所有事情，所以回合是可靠的參考，不是精確的紀錄：
 
 - Agent 停下來卻沒有回報時，該回合會在下一個提示到來時記為 `interrupted`，結束時間是最後一次看到它工作的時間。
-- agent 停下後自己接著做（例如 stop hook 要它繼續），回合仍以第一次停下為結束。
+- agent 停下後自己接著做（例如 stop hook 要它繼續），回合仍以第一次停下為結束。如果 App 在那個回合中途重啟過，接著做的部分可能另外多幾列。
+- OpenCode 還在處理上一個提示時送出的提示，會併入同一回合。App 沒收到提示的回合不會列出。
 
 ## 限制與同意
 
-- `usage.list`、`quota.get`、`turns.list` 各自最多每插件每分鐘 30 次，超過會以 `rate_limited` 拒絕。
+- `usage.list`、`quota.get`、`turns.list` 各自最多每插件每分鐘 30 次，超過會以 `rate_limited` 拒絕。參數錯誤而被拒絕的呼叫也算在內。
 - `host_unavailable` 表示目前無法讀取用量紀錄。
 - 和 `localPorts` 不同，這些權限可以與 `network`、`links` 一起宣告。這時安裝畫面會列出資料與可能送達的網站，使用者必須勾選「我已了解這些變更」；`net.requestHost` 的確認框也會列出資料。插件先前存下的資料也算在內。
 

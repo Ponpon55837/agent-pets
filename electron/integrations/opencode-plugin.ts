@@ -27,6 +27,7 @@ const permissionTokenPath = path.join(os.homedir(), '${DEPLOY_DIR_NAME}', '${DEP
 const MAX_SESSION_STATES = 200;
 const RESULT_REPEAT_MS = 4000;
 const sessionStates = new Map();
+const sessionPrompts = new Map();
 const MAX_CHILD_SESSIONS = 200;
 const childSessions = new Set();
 const activePermissions = new Map();
@@ -121,6 +122,32 @@ function setState(sessionId, state, toolName, originalEvent, projectPath) {
   if (sessionStates.size > MAX_SESSION_STATES) sessionStates.delete(sessionStates.keys().next().value);
   if (repeated) return;
   sendEvent(sessionId, state, toolName, originalEvent, projectPath);
+}
+
+function promptOf(sessionId) {
+  const key = sessionId || 'unknown';
+  const prompt = sessionPrompts.get(key) || { waiting: false, running: false };
+  sessionPrompts.delete(key);
+  sessionPrompts.set(key, prompt);
+  if (sessionPrompts.size > MAX_SESSION_STATES) sessionPrompts.delete(sessionPrompts.keys().next().value);
+  return prompt;
+}
+
+// A prompt message says nothing about the state: the session may be compacting, waiting for a
+// permission, or only storing context. The turn starts when the session is busy with the prompt.
+function setBusy(sessionId, originalEvent, projectPath) {
+  const prompt = promptOf(sessionId);
+  const starts = prompt.waiting && !prompt.running;
+  prompt.waiting = false;
+  if (!starts) return setState(sessionId, 'thinking', undefined, originalEvent, projectPath);
+  prompt.running = true;
+  sessionStates.delete(sessionId || 'unknown');
+  setState(sessionId, 'thinking', undefined, 'chat.message', projectPath);
+}
+
+function setStopped(sessionId, state, originalEvent, projectPath) {
+  promptOf(sessionId).running = false;
+  setState(sessionId, state, undefined, originalEvent, projectPath);
 }
 
 function permissionPost(pathname, value) {
@@ -248,7 +275,7 @@ const DesktopPetPlugin = async ({ client, project, directory }) => {
   const projectPath = project && (project.worktree || project.path) || directory;
   return {
   'chat.message': async (input) => {
-    setState(input && input.sessionID, 'thinking', undefined, 'chat.message', projectPath);
+    promptOf(input && input.sessionID).waiting = true;
   },
   'tool.execute.before': async (input) => {
     setState(input && input.sessionID, 'tool-running', input && input.tool, 'tool.execute.before', projectPath);
@@ -265,22 +292,22 @@ const DesktopPetPlugin = async ({ client, project, directory }) => {
         switch (event.properties.status.type) {
           case 'busy':
           case 'retry':
-            setState(sessionId, 'thinking', undefined, event.type, projectPath);
+            setBusy(sessionId, event.type, projectPath);
             break;
           case 'idle':
-            setState(sessionId, 'idle', undefined, event.type, projectPath);
+            setStopped(sessionId, 'idle', event.type, projectPath);
             break;
         }
         break;
       case 'session.idle':
-        setState(sessionId, 'idle', undefined, event.type, projectPath);
+        setStopped(sessionId, 'idle', event.type, projectPath);
         break;
       case 'session.error':
         // The user pressed stop: not a failure, and not a finished turn either.
         if (event.properties.error && event.properties.error.name === 'MessageAbortedError') {
-          setState(sessionId, 'idle', undefined, 'session.aborted', projectPath);
+          setStopped(sessionId, 'idle', 'session.aborted', projectPath);
         } else {
-          setState(sessionId, 'error', undefined, event.type, projectPath);
+          setStopped(sessionId, 'error', event.type, projectPath);
         }
         break;
       case 'session.created':

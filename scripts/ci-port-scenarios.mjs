@@ -139,16 +139,15 @@ async function systemdScenario(user) {
     return
   }
   check(`${label}（尚未啟動服務）`, '持有 socket 的是使用者的 systemd，不能提供結束（提示文案：不會結束系統程式）', before,
-    before.every(result => !result.offered))
+    before.length > 0 && before.every(result => result.name === 'systemd' && !result.offered))
   quiet(process.execPath, ['-e', `const s=require('node:net').connect(${port},'127.0.0.1',()=>s.end());s.on('error',()=>{})`])
   await run('systemctl', ['is-active', `${unit}.service`])
   const after = await inspect(port, found => found.length > 1)
   check(`${label}（服務已啟動）`, '可結束服務本身，但不能提供結束 systemd', after,
-    after.every(result => !(result.offered && result.name === 'systemd')))
+    after.some(result => result.offered) && after.every(result => result.offered === (result.name !== 'systemd')))
 }
 
 async function enableUserSystemd() {
-  requireDisposableMachine('this enables lingering for the current user')
   const { uid, username } = userInfo()
   await command('sudo', ['-n', 'loginctl', 'enable-linger', username])
   process.env.XDG_RUNTIME_DIR = `/run/user/${uid}`
@@ -256,16 +255,17 @@ const SCENARIOS = {
       check('系統服務的 port（Windows RPC 135）', '只顯示 port，不能結束', results, portOnly(results))
     },
   },
-  docker: { platforms: ['linux'], run: dockerScenario },
-  systemd: { platforms: ['linux'], run: () => systemdScenario(false) },
+  docker: { platforms: ['linux'], changesMachine: true, run: dockerScenario },
+  systemd: { platforms: ['linux'], changesMachine: true, run: () => systemdScenario(false) },
   'systemd-user': {
     platforms: ['linux'],
+    changesMachine: true,
     async run() {
       await enableUserSystemd()
       await systemdScenario(true)
     },
   },
-  wsl: { platforms: ['win32'], run: wslScenario },
+  wsl: { platforms: ['win32'], changesMachine: true, run: wslScenario },
 }
 
 const close = () => {
@@ -283,6 +283,7 @@ try {
   for (const name of selected) {
     if (!Object.hasOwn(SCENARIOS, name)) throw new Error(`unknown scenario "${name}"`)
     if (!SCENARIOS[name].platforms.includes(process.platform)) continue
+    if (SCENARIOS[name].changesMachine) requireDisposableMachine(`the ${name} scenario changes this machine`)
     try {
       await SCENARIOS[name].run()
     } catch (error) {

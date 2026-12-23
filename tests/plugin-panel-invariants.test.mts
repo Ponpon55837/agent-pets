@@ -28,6 +28,7 @@ test('seeded random open/close races keep one live view, one token and one proto
         webRequest: { onBeforeRequest: () => {} },
         setPermissionRequestHandler: () => {},
         setPermissionCheckHandler: () => {},
+        clearStorageData: async () => {},
         setProxy: async () => { if (random.chance(0.1)) throw new Error('proxy') },
         on: () => {},
       }),

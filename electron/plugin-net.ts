@@ -1,3 +1,4 @@
+import { coversHost } from '#shared/utils/plugin-hosts.ts'
 import { readClock } from './read-clock.ts'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
@@ -117,14 +118,7 @@ export function isPluginNetIpBlocked(value: unknown): boolean {
 
 export function isPluginNetHostAllowed(host: string, allowedHosts: readonly string[]): boolean {
   const normalizedHost = host.toLowerCase().replace(/\.$/, '')
-  return allowedHosts.some(candidate => {
-    const allowed = candidate.toLowerCase().replace(/\.$/, '')
-    if (allowed.startsWith('*.')) {
-      const suffix = allowed.slice(2)
-      return normalizedHost !== suffix && normalizedHost.endsWith(`.${suffix}`)
-    }
-    return normalizedHost === allowed
-  })
+  return allowedHosts.some(candidate => coversHost(candidate.toLowerCase().replace(/\.$/, ''), normalizedHost))
 }
 
 export function validatePluginNetUrl(value: unknown, allowedHosts: readonly string[]): URL | null {

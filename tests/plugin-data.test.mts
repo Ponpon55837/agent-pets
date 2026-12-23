@@ -21,7 +21,8 @@ function quota(respond: () => QuotaProvider) {
   const service = createQuotaService({ now: () => at, sources: [{ fetch: async () => { fetches += 1; return respond() } }] })
   const readings = createQuotaReadings({
     fetch: service.getUsage,
-    record: usage => { recorded.push(usage.updatedAt) },
+    record: usage => { recorded.push(usage.updatedAt); return true },
+    onRecorded: () => {},
     broadcast: () => { events.push('broadcast') },
     onFresh: () => { events.push('fresh') },
     logError: message => { events.push(message) },
@@ -81,12 +82,25 @@ test('clearing the history does not lose the current quota: the next cached read
   const store = new HistoryStore(path.join(tempDirectory(t, 'quota-history-'), 'history.sqlite'), { now: () => 1_700_000_000_000 })
   t.after(() => store.close())
   const service = createQuotaService({ now: () => 1_700_000_000_000, sources: [{ fetch: async () => ({ id: 'claude', name: 'Claude', windows: [{ id: 'session', ...window('Session') }] } as QuotaProvider) }] })
-  const readings = createQuotaReadings({ fetch: service.getUsage, record: usage => { store.recordQuotaSnapshot(usage) }, broadcast: () => {}, onFresh: () => {}, logError: assert.fail })
+  const readings = createQuotaReadings({ fetch: service.getUsage, record: usage => store.recordQuotaSnapshot(usage), onRecorded: () => {}, broadcast: () => {}, onFresh: () => {}, logError: assert.fail })
   await readings.read()
   store.clear()
   assert.equal(store.getSummary().quota, null)
   await readings.read()
   assert.equal(store.getSummary().quota?.providers.length, 1)
+})
+
+test('after the clock is set back, the quota written last is the current one and is written once', t => {
+  let now = 1_700_000_000_000
+  const store = new HistoryStore(path.join(tempDirectory(t, 'quota-history-'), 'history.sqlite'), { now: () => now })
+  t.after(() => store.close())
+  const record = (remainingPercent: number) => store.recordQuotaSnapshot({
+    updatedAt: new Date(now).toISOString(), providers: [{ id: 'claude', name: 'Claude', windows: [{ id: 'session', label: 'Session', remainingPercent }] }],
+  })
+  assert.equal(record(80), true)
+  now -= 8 * 3_600_000
+  assert.deepEqual([record(40), record(40)], [true, false])
+  assert.equal(store.getSummary().quota?.providers[0]?.windows[0]?.remainingPercent, 40)
 })
 
 test('a clock set back expires the cached quota instead of keeping it until the clock catches up', async () => {
@@ -106,7 +120,7 @@ test('a history failure is logged and does not lose the reading', async () => {
   const events: string[] = []
   const usage = { updatedAt: 'now', providers: [] }
   const readings = createQuotaReadings({
-    fetch: async () => usage, record: () => { throw new Error('locked') },
+    fetch: async () => usage, record: () => { throw new Error('locked') }, onRecorded: assert.fail,
     broadcast: () => { events.push('broadcast') }, onFresh: () => { events.push('fresh') }, logError: message => { events.push(message) },
   })
   assert.equal(await readings.read(), usage)

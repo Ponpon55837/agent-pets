@@ -352,6 +352,7 @@ export interface PluginQuotaWindow {
   overage?: boolean
 }
 
+/** All times are ISO 8601 strings. */
 export interface PluginQuotaResult {
   updatedAt: string
   providers: Array<{

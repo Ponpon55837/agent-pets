@@ -73,7 +73,6 @@ export interface PluginSuite {
 
 export interface PluginSuiteDeps {
   userDataDirectory: string
-  versionRoot(pluginId: string, version: string): string
   uiPreloadPath: string
   tokensCss: string
   electron: {
@@ -134,9 +133,10 @@ function createNetworkSession(deps: PluginSuiteDeps): Session {
 function createRootTokens(contexts: PluginContexts) {
   const roots = new Map<string, string>()
   return {
-    create(pluginId: string): string {
+    /** 面板說得出是哪一次安裝；等待期間已經換成別的安裝就不給。 */
+    create(pluginId: string, revision?: string): string {
       const root = contexts.root(pluginId)
-      if (!root) throw new Error('Plugin is unavailable')
+      if (!root || (revision !== undefined && revision !== contexts.revision(pluginId))) throw new Error('Plugin is unavailable')
       const token = randomUUID()
       roots.set(token, root)
       return token
@@ -306,7 +306,6 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
 
   const themes = new PanelThemeRuntime({
     userDataDirectory,
-    pluginRoot: deps.versionRoot,
     readRegularFileWithin,
     send: deps.send.panelTheme,
     rendererOrigin: deps.rendererOrigin,

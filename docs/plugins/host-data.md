@@ -40,7 +40,7 @@ const byHour = await api.usage.list({ grain: 'hour', from: Date.now() - 24 * 3_6
 ```
 
 - `day`: local dates, both ends included, at most 366 days. Each row has `date`.
-- `hour`: epoch milliseconds, at most 48 hours. You get every whole hour that overlaps `[from, to)`; `startAt` is the start of the hour and the numbers cover the full hour, so do not add a partial hour yourself.
+- `hour`: epoch milliseconds, at most 48 hours. You get every whole hour that overlaps `[from, to)`; `startAt` is the start of the hour, counted in UTC (in a zone with a half-hour offset it is not on the local hour), and the numbers cover the full hour, so do not add a partial hour yourself.
 - Every row has `agent`, `model`, `input`, `output`, `cacheRead` and `cacheWrite`. The four numbers do not overlap. Rows are sorted by time, agent and model; hours, days and models without usage are left out.
 - `model` is given only when the whole name is made of public words and version numbers. Anything else, such as a custom deployment name, is `other`; a missing name is `unknown`.
 - `today` and `timeZone` are the app's current local date and zone. Dates are stored when usage is recorded, so older days may have been counted in another zone.
@@ -53,6 +53,8 @@ const byHour = await api.usage.list({ grain: 'hour', from: Date.now() - 24 * 3_6
 `providers` has one entry per agent with `windows` and, when the last read failed, `errorKind` (`not-signed-in`, `expired`, `timeout`, `rate-limited`, `unavailable`). With `stale: true` the windows are the last good reading, taken at `fetchedAt`.
 
 Each window has `id`, `usedPercent`, `remainingPercent` and, when known, `resetsAt`, `windowMinutes` (the length of the window, such as 300 or 10080) and `overage`. `id` is `session`, `weekly`, or `other-1`, `other-2` … for windows without a public name. Those numbers follow the order of the current reading; do not store them.
+
+`updatedAt` is when the app last read the quota. It, `fetchedAt` and `resetsAt` are ISO 8601 strings; times in `usage` and `turns` are epoch milliseconds.
 
 A reading younger than 5 minutes is returned as is. No matter how many plugins ask, plugins cause at most one refresh every 5 minutes.
 
@@ -83,11 +85,12 @@ async function readNew() {
 Agents do not report everything, so treat turns as a good record rather than an exact one:
 
 - When an agent stops without saying so, the turn ends as `interrupted` once the next prompt arrives, at the time it was last seen working.
-- When an agent goes on by itself after it stopped, for example because of a stop hook, the turn keeps its first ending.
+- When an agent goes on by itself after it stopped, for example because of a stop hook, the turn keeps its first ending. If the app was restarted during that turn, the continued work can add rows of its own.
+- A prompt sent while OpenCode is still working on the previous one joins that turn. A turn whose prompt never reached the app is not listed.
 
 ## Limits and consent
 
-- Each of `usage.list`, `quota.get` and `turns.list` accepts 30 calls per plugin per minute, then rejects with `rate_limited`.
+- Each of `usage.list`, `quota.get` and `turns.list` accepts 30 calls per plugin per minute, then rejects with `rate_limited`. Calls rejected for wrong arguments count too.
 - `host_unavailable` means the usage history cannot be read right now.
 - Unlike `localPorts`, these permissions can be combined with `network` and `links`. The install sheet then names the data and the sites it could reach, and the user has to tick **I understand these changes**. `net.requestHost` dialogs name the data too. Data your plugin has already stored counts as well.
 

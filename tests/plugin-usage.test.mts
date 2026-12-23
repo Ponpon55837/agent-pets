@@ -327,13 +327,13 @@ test('only names made entirely of public vocabulary pass', () => {
   for (const name of [
     'claude-opus-4-1-20250805', 'gpt-5.1-codex-max', 'o4-mini', 'claude-sonnet-4-5', 'claude-3-5-haiku-latest',
     'claude-opus-4-5', 'claude-sonnet-4-5-20250929', 'claude-haiku-4-5', 'gpt-5', 'gpt-5-codex', 'gpt-5.1',
-    'gpt-5.1-codex', 'gemini-2.5-pro', 'opus', 'sonnet', 'gpt-4o-2024-08-06', 'gpt-4o-mini', 'chatgpt-4o-latest', 'gpt-5.3-codex-spark', 'gpt-oss-120b', 'o4-mini-deep-research',
+    'gpt-5.1-codex', 'gemini-2.5-pro', 'opus', 'sonnet', 'gpt-4o-2024-08-06', 'gpt-4o-mini', 'chatgpt-4o-latest', 'gpt-5.3-codex-spark', 'gpt-5.6-sol', 'gpt-6-terra', 'gpt-6.1-luna', 'claude-opus-5-fast', 'gpt-oss-120b', 'o4-mini-deep-research',
   ]) assert.equal(publicModel(name), name)
   for (const name of [
     'claude-opus-4-8005551234', 'acme-gpt-5', 'ft:gpt-4o:acme', 'gpt-5-alice', 'openai/gpt-5', 'claude@acme',
     'gpt 5', 'gpt-5-', '-gpt', 'gpt--5', 'GPT-5', 'gpt-123', 'gpt-1.2.3', 'gpt-20250230', 'gpt-2025-13-01',
     'gpt-20250101-20250102', 'gpt-12-34-56-78', '09.12-34.56-78.90',
-    'max', 'pro-12', 'max-2026-12-25', 'research-lite-3', 'claude-09.12-34.56-78.90-20250101', 'gpt-12-34-5', 'claude-19870412', '4-5', '20250101', `gpt${'-mini'.repeat(20)}`,
+    'max', 'luna', 'sol-5', 'pro-12', 'max-2026-12-25', 'research-lite-3', 'claude-09.12-34.56-78.90-20250101', 'gpt-12-34-5', 'claude-19870412', '4-5', '20250101', `gpt${'-mini'.repeat(20)}`,
   ]) assert.equal(publicModel(name), 'other', name)
   assert.equal(publicModel(''), 'unknown')
 })

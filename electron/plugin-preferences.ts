@@ -300,7 +300,8 @@ export class PluginPreferencesStore {
     return clonePluginPreferences(next)
   }
 
-  updatePlugin(pluginId: string, value: unknown): PluginPreferences {
+  /** `replaced` 是這次真的換掉的值：只有它能拿來還原，另外讀的可能是讀不到時的預設值。 */
+  updatePlugin(pluginId: string, value: unknown): { preferences: PluginPreferences, replaced: PluginInstancePreferences } {
     if (!isPluginId(pluginId)) throw new TypeError('Plugin id is invalid')
     const patch = parsePluginPatch(value)
     const stored = this.file.get()
@@ -319,7 +320,7 @@ export class PluginPreferencesStore {
       },
     }
     this.persist({ ...stored, preferences: next })
-    return clonePluginPreferences(next)
+    return { preferences: clonePluginPreferences(next), replaced: { ...existing, grantedHosts: [...existing.grantedHosts] } }
   }
 
   removePlugin(pluginId: string): PluginPreferences {

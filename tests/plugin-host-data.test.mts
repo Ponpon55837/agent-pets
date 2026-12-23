@@ -120,3 +120,14 @@ test('data an installed version may already have stored counts even before it re
     assert.deepEqual(plan(next, '2.0.0').dataEgress?.data, data, JSON.stringify({ previous, next }))
   }
 })
+
+test('a destination the previous version already covered is not new, a wider one is', () => {
+  const asked = (previous: Permissions, next: Permissions) => newDataEgress(units({ usage: true, ...next }), units({ usage: true, ...previous }), false)?.hosts ?? null
+  const network = (...hosts: string[]) => ({ network: { hosts } })
+  const links = (...hosts: string[]) => ({ links: { hosts } })
+  assert.equal(asked(network('*.a.com'), network('api.a.com')), null)
+  assert.equal(asked(network('*.a.com'), { ...network('*.a.com'), ...links('www.a.com') }), null)
+  assert.deepEqual(asked(network('*.a.com'), network('a.com')), ['a.com'])
+  assert.deepEqual(asked(network('api.a.com'), network('*.a.com')), ['*.a.com'])
+  assert.deepEqual(asked(links('a.com'), network('a.com')), ['a.com'])
+})

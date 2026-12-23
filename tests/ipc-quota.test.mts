@@ -22,7 +22,8 @@ test('quota IPC normalizes force, stores a snapshot, and broadcasts to live wind
   const destroyedWindow = fakeBrowserWindow({ isDestroyed: () => true, webContents: fakeWebContents({ send: () => assert.fail('destroyed window must not receive quota') }) })
   registerIpc(ipcMain, ipcWindows, { quota: createQuotaIpc(createQuotaReadings({
     fetch: async force => { calls.push(`force:${force}`); return usage },
-    record: value => { calls.push(value) },
+    record: value => { calls.push(value); return true },
+    onRecorded: () => { calls.push('history-updated') },
     broadcast: value => broadcast([liveWindow, destroyedWindow], IPC.quota.onQuotaUsageUpdated, value),
     onFresh: () => { calls.push('fresh') },
     logError: () => undefined,
@@ -30,6 +31,6 @@ test('quota IPC normalizes force, stores a snapshot, and broadcasts to live wind
   assert.deepEqual([...handlers.keys()], [IPC.quota.getQuotaUsage.channel])
   const result = await handlers.get(IPC.quota.getQuotaUsage.channel)?.(ipcEvent('panel'), 'true')
   assert.deepEqual(result, usage)
-  assert.deepEqual(calls, ['force:false', usage, 'fresh'])
+  assert.deepEqual(calls, ['force:false', usage, 'history-updated', 'fresh'])
   assert.deepEqual(sent, [[IPC.quota.onQuotaUsageUpdated.channel, usage]])
 })
