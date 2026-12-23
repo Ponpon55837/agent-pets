@@ -79,9 +79,7 @@ export class PluginFeedController {
       return { accepted: true, itemId: item.id, queued: this.queue.length, delivery: 'center' }
     }
 
-    const rate = this.readRateLimits(global, plugin)
-    if (!rate) return { accepted: false, error: 'disabled' }
-    const retryAfterMs = this.admission.retryAfter(pluginId, rate.plugin, rate.global, now)
+    const retryAfterMs = this.admission.retryAfter(pluginId, plugin.rateLimitPer10Min, global.rateLimitPer10Min, now)
     if (retryAfterMs !== null) {
       if (dedupeIdentity) this.admission.rememberDedupe(dedupeIdentity, now)
       this.center.add(item)
@@ -139,9 +137,7 @@ export class PluginFeedController {
     if (!global || !plugin || !global.pluginsEnabled || global.dndEnabled || !plugin.enabled) {
       return { allowed: false, error: 'disabled' }
     }
-    const limits = this.readRateLimits(global, plugin)
-    if (!limits) return { allowed: false, error: 'disabled' }
-    const retryAfterMs = this.admission.retryAfter(pluginId, limits.plugin, limits.global, now)
+    const retryAfterMs = this.admission.retryAfter(pluginId, plugin.rateLimitPer10Min, global.rateLimitPer10Min, now)
     if (retryAfterMs !== null) return { allowed: false, error: 'rate_limited', retryAfterMs }
     this.admission.record(pluginId, now)
     return { allowed: true }
@@ -211,7 +207,7 @@ export class PluginFeedController {
     try { return this.isPetVisible() === true } catch { return false }
   }
 
-  private readGlobalState(): PluginFeedGlobalState | null {
+  private readGlobalState(): Required<PluginFeedGlobalState> | null {
     try {
       const state = this.getGlobalState()
       if (!isRecord(state) || typeof state.pluginsEnabled !== 'boolean' || typeof state.dndEnabled !== 'boolean') return null
@@ -223,7 +219,7 @@ export class PluginFeedController {
     }
   }
 
-  private readPluginState(pluginId: string): PluginFeedPluginState | null {
+  private readPluginState(pluginId: string): Required<PluginFeedPluginState> | null {
     try {
       const state = this.getPluginState(pluginId)
       if (!isRecord(state) || typeof state.enabled !== 'boolean' || typeof state.muted !== 'boolean') return null
@@ -236,15 +232,6 @@ export class PluginFeedController {
     } catch {
       return null
     }
-  }
-
-  private readRateLimits(
-    global: PluginFeedGlobalState,
-    plugin: PluginFeedPluginState,
-  ): { global: number; plugin: number } | null {
-    const globalRate = safeRateLimit(global.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_GLOBAL_RATE, 10, 300)
-    const pluginRate = safeRateLimit(plugin.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_PLUGIN_RATE, 1, 30)
-    return globalRate === null || pluginRate === null ? null : { global: globalRate, plugin: pluginRate }
   }
 
   private createFeedItem(
