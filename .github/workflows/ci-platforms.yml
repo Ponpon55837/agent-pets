@@ -26,6 +26,8 @@ on:
       - 'electron/hook-*.ts'
       - 'integrations/**'
       - 'electron/plugin-local-ports*.ts'
+      - 'electron/plugin-registry.ts'
+      - 'electron/storage/**'
       - 'electron/plugin-storage-directory.ts'
       - 'electron/plugin-session-egress.ts'
       - 'electron/plugin-isolation.ts'
@@ -39,6 +41,8 @@ on:
       - 'tests/port-inventory*.test.mts'
       - 'tests/plugin-local-ports*.test.mts'
       - 'tests/plugin-storage-directory.test.mts'
+      - 'tests/plugin-skills.test.mts'
+      - 'tests/windows-file-lock.test.mts'
       - 'tests/plugin-session-egress.test.mts'
       - 'tests/plugin-panel-view.test.mts'
       - 'tests/plugin-host-assets.test.mts'
@@ -86,7 +90,7 @@ jobs:
       # 對話框掛載與權限泡泡版面：字型與捲軸寬度因平台而異
       - run: node scripts/e2e-ui-layout.mjs
 
-  # 以下 job 只在排程與手動觸發時跑（要打包、sudo、docker、WSL），不拖慢 pull request。
+  # 以下 job 只在排程與手動觸發時跑（要打包、sudo、docker、WSL、下載四個 CLI），不拖慢 pull request。
   packaged:
     name: packaged (${{ matrix.os }})
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '')
@@ -137,6 +141,12 @@ jobs:
         run: |
           pnpm exec electron-builder --win nsis --${{ matrix.arch }} --publish never
           node scripts/ci-packaged-smoke.mjs --nsis release/AgentPets-Setup-*.exe
+      - name: Launch the portable app
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          pnpm exec electron-builder --win portable --${{ matrix.arch }} --publish never
+          node scripts/ci-packaged-smoke.mjs --portable release/AgentPets-[0-9]*.exe
       - name: Launch the app copied out of the dmg
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
@@ -319,45 +329,24 @@ jobs:
           colima version; limactl --version
           colima start --cpu 2 --memory 4 || { cat ~/.colima/_lima/colima/*.log | tail -60; exit 1; }
           docker version
-      - if: matrix.only == 'wsl'
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $env:WSL_UTF8 = '1'
-          Invoke-WebRequest https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.0-x86_64.tar.gz -OutFile a.tgz
-          wsl --import probe "$env:RUNNER_TEMP\probe" a.tgz --version 2
-          Set-Content "$HOME\.wslconfig" "[wsl2]`nnetworkingMode=mirrored"
-          wsl --shutdown
-          $since = Get-Date
-          cmd /c "wsl -d probe -e true 2>&1"
-          echo "exit $LASTEXITCODE"
-          wsl -d probe -e wslinfo --networking-mode
-          wsl -d probe -e ip addr
-          wsl -d probe -e sh -c 'dmesg | tail -40'
-          Get-WinEvent -ListLog *Host-Network*,*Hyper-V*,*Lxss*,*WSL* -ErrorAction SilentlyContinue | Where-Object RecordCount -gt 0 | ForEach-Object { Get-WinEvent -FilterHashtable @{ LogName = $_.LogName; StartTime = $since } -ErrorAction SilentlyContinue } | Format-List LogName,Id,LevelDisplayName,Message
-          Get-WinEvent -FilterHashtable @{ LogName = 'Application','System'; StartTime = $since } -ErrorAction SilentlyContinue | Format-List ProviderName,Id,Message
-          Remove-Item "$HOME\.wslconfig"; wsl --shutdown; wsl --unregister probe
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci-port-scenarios.mjs --only ${{ matrix.only }}
       - if: ${{ !cancelled() && matrix.only == 'terminals' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'shots-${{ matrix.os }}', path: '${{ runner.temp }}/*.png', if-no-files-found: ignore }
 
-  file-lock:
-    name: file lock (windows)
-    if: github.event_name == 'workflow_dispatch' && contains(inputs.only, 'lock')
-    runs-on: windows-latest
-    timeout-minutes: 15
+  arm-wsl:
+    if: github.event_name == 'workflow_dispatch' && contains(inputs.only, 'armwsl')
+    runs-on: windows-11-arm
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/windows-file-lock.test.mts
+      - shell: pwsh
+        run: |
+          $env:WSL_UTF8 = '1'
+          [Environment]::OSVersion.Version; (Get-CimInstance Win32_OperatingSystem).Caption
+          (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
+          wsl --version; wsl --status
+          Invoke-WebRequest https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.0-aarch64.tar.gz -OutFile a.tgz
+          Set-Content "$HOME\.wslconfig" "[wsl2]`nnetworkingMode=mirrored"
+          cmd /c "wsl --import probe %RUNNER_TEMP%\probe a.tgz --version 2 2>&1"
+          cmd /c "wsl -d probe -e wslinfo --networking-mode 2>&1"
+          echo "exit $LASTEXITCODE"; exit 0

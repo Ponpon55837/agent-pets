@@ -310,24 +310,21 @@ async function wslServer() {
     const networking = (await command('wsl.exe', ['-d', WSL_DISTRO, '-e', 'wslinfo', '--networking-mode']).catch(error => `unknown (${error.message.split('\n')[0]})`)).trim()
     await sleep(3_000)
     const results = await inspectNow(port)
-    return { port, results, networking, reachable: await canConnect(port) }
+    return { results, networking, reachable: await canConnect(port) }
   } finally {
     server.kill('SIGKILL')
   }
 }
 
+// Mirrored 不在這裡：CI 的 Windows Server 不支援（HNS 回 0x803b0015），WSL 會退回沒有網路。
 const WSL_MODES = [
   {
-    name: 'NAT', config: null, networking: 'nat', expected: '由 wslrelay.exe 轉發：via=wsl、不能結束',
+    name: 'NAT', config: null, expected: '由 wslrelay.exe 轉發：via=wsl、不能結束',
     passed: (results, reachable) => reachable && results.length > 0 && results.every(r => r.via === 'wsl' && r.verdict === 'process_protected'),
   },
   {
-    name: 'NAT、localhostForwarding=false', config: 'localhostForwarding=false', networking: 'nat', expected: 'Windows 連不到，也不列出',
+    name: 'NAT、localhostForwarding=false', config: 'localhostForwarding=false', expected: 'Windows 連不到，也不列出',
     passed: (results, reachable) => !reachable && results.length === 0,
-  },
-  {
-    name: 'Mirrored', config: 'networkingMode=mirrored', networking: 'mirrored', expected: 'Windows 連得到；沒有 Windows 程序在監聽，所以不列出，有列出時不能結束',
-    passed: (results, reachable) => reachable && results.every(r => !r.offered),
   },
 ]
 
@@ -364,8 +361,7 @@ async function wslScenario() {
   }
   if (version === 1) {
     // 文件只描述轉發的情況；WSL1 沒有轉發程序，這裡只記錄觀察結果。
-    const { port, results } = await wslServer()
-    console.log(`WSL1 port ${port}`)
+    const { results } = await wslServer()
     record(`${WSL_SCENARIO}（WSL1）`, `文件未定義（WSL2 不可用：${failures.join('；')}）`, describe(results), 'INFO')
     return
   }
@@ -376,13 +372,10 @@ async function wslScenario() {
   for (const mode of WSL_MODES) {
     if (mode.config) writeFileSync(config, `[wsl2]\n${mode.config}\n`)
     await command('wsl.exe', ['--shutdown'])
-    // 模式不能用時 WSL 會改用別的模式，並在啟動時說明原因。
-    const start = await execute('wsl.exe', ['-d', WSL_DISTRO, '-e', 'true'], { encoding: 'utf16le', timeout: COMMAND_TIMEOUT_MS })
-    const notice = `${start.stdout}${start.stderr}`.replace(/\s+/g, ' ').trim()
     const { results, reachable, networking } = await wslServer()
     const scenario = `${WSL_SCENARIO}（WSL2 ${mode.name}）`
-    const actual = `${describe(results)}；Windows 連 127.0.0.1 ${reachable ? '成功' : '失敗'}；wslinfo=${networking}${notice ? `；${notice}` : ''}`
-    record(scenario, mode.expected, actual, networking !== mode.networking ? 'SKIP' : mode.passed(results, reachable) ? 'PASS' : 'FAIL')
+    const actual = `${describe(results)}；Windows 連 127.0.0.1 ${reachable ? '成功' : '失敗'}；wslinfo=${networking}`
+    record(scenario, mode.expected, actual, networking === 'nat' && mode.passed(results, reachable) ? 'PASS' : 'FAIL')
   }
 }
 
