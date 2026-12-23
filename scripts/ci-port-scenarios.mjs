@@ -141,17 +141,14 @@ const CONTAINER_SERVER = ['httpd', '-f', '-p', '8080']
 const forwarded = results => results.length > 0
   && results.every(r => r.verdict === 'process_protected' && (r.name === null ? r.via === null : r.via === 'container'))
 
-/** 發佈一個 port 並檢查；`holder` 是 root 看到的真正持有者，供報告對照。 */
+/** 發佈一個 port 並檢查；HOLDER 是 root 看到的真正持有者，供對照。 */
 async function publishedPort(label, tool, args, env = process.env) {
   const id = (await command(tool, ['run', '-d', '-p', '8080', ...args, CONTAINER_IMAGE, ...CONTAINER_SERVER], { env })).trim().split('\n').at(-1)
   try {
     const mapping = (await command(tool, ['port', id, '8080/tcp'], { env })).trim().split('\n')[0]
     const port = Number(mapping.slice(mapping.lastIndexOf(':') + 1))
     const results = await inspect(port)
-    const holder = process.platform === 'linux'
-      ? await command('sudo', ['-n', 'ss', '-Hltnp', `sport = :${port}`])
-      : await command('sudo', ['-n', '/usr/sbin/lsof', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'])
-    console.log(`HOLDER ${label}: ${holder.trim()}`)
+    console.log(`HOLDER ${label}: ${(await command('sudo', ['-n', 'ss', '-Hltnp', `sport = :${port}`])).trim()}`)
     check(label, '看得到名稱時 via=container，看不到時只顯示 port；都不能結束', results, forwarded(results))
   } finally {
     quiet(tool, ['rm', '-f', id], { env })
@@ -241,47 +238,6 @@ async function limaSshScenario() {
   const results = await inspect(port)
   check('Lima／colima 的 ssh 轉發', 'name=ssh、via=container、不能結束', results,
     results.length === 1 && results[0].name === 'ssh' && results[0].via === 'container' && results[0].verdict === 'process_protected')
-}
-
-async function colimaScenario() {
-  await publishedPort('Docker（colima）發佈的 port', 'docker', [])
-}
-
-async function terminalScenario() {
-  const directory = mkdtempSync(join(homedir(), 'agent-pets-terminal-'))
-  cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
-  for (const app of ['Terminal', 'iTerm']) {
-    const port = await freePort()
-    const pidFile = join(directory, `${app}.pid`)
-    const script = join(directory, `${app}.command`)
-    writeFileSync(join(directory, 'server.js'), "require('node:net').createServer().listen(Number(process.argv[2]),'127.0.0.1',()=>require('node:fs').writeFileSync(process.argv[3],String(process.pid)))")
-    writeFileSync(script, `#!/bin/zsh -l\n'${process.execPath}' '${directory}/server.js' ${port} '${pidFile}'\n`, { mode: 0o755 })
-    if (app === 'iTerm') {
-      const profiles = join(homedir(), 'Library/Application Support/iTerm2/DynamicProfiles')
-      mkdirSync(profiles, { recursive: true })
-      writeFileSync(join(profiles, 'ci.json'), JSON.stringify({ Profiles: [{ Name: 'ci', Guid: 'agent-pets-ci', 'Custom Command': 'Yes', Command: script }] }))
-      for (const setting of [['Default Bookmark Guid', '-string', 'agent-pets-ci'], ['SUEnableAutomaticChecks', '-bool', 'false'], ['NoSyncOnboardingWindowHasBeenShown', '-bool', 'true']]) {
-        await command('defaults', ['write', 'com.googlecode.iterm2', ...setting])
-      }
-    }
-    const opened = spawnSync('open', app === 'Terminal' ? ['-a', app, script] : ['-a', app], { encoding: 'utf8', timeout: 60_000 })
-    console.log(`${app}: ${opened.status} ${opened.stdout}${opened.stderr}`)
-    const deadline = Date.now() + WAIT_MS
-    while (!existsSync(pidFile) && Date.now() < deadline) await sleep(500)
-    if (!existsSync(pidFile)) { console.log(spawnSync('sh', ['-c', 'ps -axo pid,ppid,user,command | grep -i iterm; defaults read com.googlecode.iterm2 | head -60'], { encoding: 'utf8', timeout: 20_000 }).stdout); record(`${app} 裡啟動的 server`, '情境可以建立', '終端機沒有執行腳本', 'FAIL'); continue }
-    const pid = Number(readFileSync(pidFile, 'utf8'))
-    const chain = []
-    for (let current = pid; current > 1;) {
-      const [, parent, name] = /^\s*(\d+)\s+(.*)$/.exec((await command('ps', ['-o', 'ppid=,comm=', '-p', String(current)])).trim())
-      chain.push(name)
-      current = Number(parent)
-    }
-    console.log(`${app} process chain: ${chain.join(' <- ')}`)
-    const results = await inspect(port)
-    record(`${app} 裡啟動的 server`, 'name=node、pid 正確、owned、可以結束', `${describe(results)}；pid ${results[0]?.pid === pid ? '相符' : '不符'}；來源 ${chain.at(-1)}`,
-      results.length === 1 && results[0].name === 'node' && results[0].pid === pid && results[0].owned && results[0].offered && chain.some(name => name.includes(app)) ? 'PASS' : 'FAIL')
-    process.kill(pid, 'SIGKILL')
-  }
 }
 
 async function systemdScenario(user) {
@@ -480,8 +436,6 @@ const SCENARIOS = {
   'docker-rootless': { platforms: ['linux'], changesMachine: true, run: rootlessDockerScenario },
   'podman-rootless': { platforms: ['linux'], changesMachine: true, run: rootlessPodmanScenario },
   'lima-ssh': { platforms: ['linux', 'darwin'], changesMachine: true, run: limaSshScenario },
-  terminals: { platforms: ['darwin'], changesMachine: true, explicit: true, run: terminalScenario },
-  colima: { platforms: ['darwin'], changesMachine: true, explicit: true, run: colimaScenario },
   wsl: { platforms: ['win32'], changesMachine: true, run: wslScenario },
 }
 
@@ -493,7 +447,7 @@ const close = () => {
 const disarm = guard(close, { watchdogMs: 12 * 60_000, onWatchdog: () => console.error('SCENARIOS FAIL: watchdog fired') })
 
 const onlyIndex = process.argv.indexOf('--only')
-const selected = onlyIndex >= 0 ? process.argv[onlyIndex + 1].split(',') : Object.keys(SCENARIOS).filter(name => !SCENARIOS[name].explicit)
+const selected = onlyIndex >= 0 ? process.argv[onlyIndex + 1].split(',') : Object.keys(SCENARIOS)
 
 try {
   console.log(`SCENARIOS: ${process.platform}/${process.arch}`)

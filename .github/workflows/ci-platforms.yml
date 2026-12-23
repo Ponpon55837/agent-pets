@@ -6,10 +6,6 @@ on:
   schedule:
     - cron: '0 3 * * 1'
   workflow_dispatch:
-    inputs:
-      only:
-        type: string
-        default: ''
   # 只在改到這個 workflow、冒煙腳本、埠清單或安裝器與 hook（都有平台專屬行為）時才跑；一般 PR 仍不觸發矩陣
   pull_request:
     paths:
@@ -53,7 +49,6 @@ permissions:
 jobs:
   check:
     name: check (${{ matrix.os }})
-    if: github.event_name != 'workflow_dispatch' || inputs.only == ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -93,7 +88,7 @@ jobs:
   # 以下 job 只在排程與手動觸發時跑（要打包、sudo、docker、WSL、下載四個 CLI），不拖慢 pull request。
   packaged:
     name: packaged (${{ matrix.os }})
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '')
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -159,7 +154,7 @@ jobs:
 
   pidfd:
     name: pidfd (${{ matrix.os }})
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '')
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -198,7 +193,7 @@ jobs:
 
   port-scenarios:
     name: port scenarios (${{ matrix.os }})
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '')
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -222,13 +217,13 @@ jobs:
 
   skills:
     name: skills (${{ matrix.os }})
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.only == '' || contains(inputs.only, 'skills')))
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(contains(inputs.only, 'nomac') && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04","macos-latest","windows-latest"]') }}
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,82 +247,3 @@ jobs:
           pnpm add @anthropic-ai/claude-code @openai/codex @google/gemini-cli opencode-ai
       - shell: bash
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci-skill-readers.mjs --cli "$RUNNER_TEMP/clis"
-
-  # TEMP: 一次性驗證
-  released:
-    name: released (${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch' && contains(inputs.only, 'released')
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          check-latest: true
-      - name: Download and verify
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v1.15.3 --repo "$GITHUB_REPOSITORY" --dir released
-          cd released && cat SHA256SUMS.txt && ls -l
-          if command -v sha256sum; then sha256sum -c SHA256SUMS.txt; else shasum -a 256 -c SHA256SUMS.txt; fi
-          test "$(grep -c . SHA256SUMS.txt)" = "$(ls | grep -vc SHA256SUMS)"
-      - if: ${{ !cancelled() && runner.os == 'Windows' }}
-        shell: pwsh
-        run: Get-AuthenticodeSignature released/*.exe | Format-List Path,Status,StatusMessage
-      - if: ${{ !cancelled() && runner.os == 'Windows' }}
-        shell: bash
-        run: node scripts/ci-packaged-smoke.mjs --nsis released/AgentPets-Setup-1.15.3.exe
-      - if: ${{ !cancelled() && runner.os == 'Windows' }}
-        shell: bash
-        run: node scripts/ci-packaged-smoke.mjs --portable released/AgentPets-1.15.3.exe
-      - if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: node scripts/ci-packaged-smoke.mjs --dmg "released/AgentPets-1.15.3-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64).dmg" --tolerate-quit-hang
-      - name: Signature and Gatekeeper
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: |
-          mkdir mnt && hdiutil attach -nobrowse -readonly -mountpoint mnt "released/AgentPets-1.15.3-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64).dmg"
-          codesign --verify --deep --strict --verbose=2 "mnt/Agent Pets.app"; echo "codesign exit $?"
-          codesign -dv "mnt/Agent Pets.app" 2>&1 | head; lipo -archs "mnt/Agent Pets.app/Contents/MacOS/Agent Pets"
-          spctl --status; spctl --assess --type execute -vv "mnt/Agent Pets.app" || echo "spctl exit $?"
-
-  ports-extra:
-    name: ports extra (${{ matrix.os }} ${{ matrix.only }})
-    if: github.event_name == 'workflow_dispatch' && contains(inputs.only, 'ports')
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15-intel, only: terminals }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - if: matrix.only == 'terminals'
-        run: brew install --cask iterm2 && xattr -dr com.apple.quarantine /Applications/iTerm.app
-      - if: matrix.only == 'colima'
-        run: |
-          brew install colima docker
-          colima version; limactl --version
-          colima start --cpu 2 --memory 4 || { cat ~/.colima/_lima/colima/*.log | tail -60; exit 1; }
-          docker version
-      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci-port-scenarios.mjs --only ${{ matrix.only }}
