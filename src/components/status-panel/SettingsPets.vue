@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -68,7 +69,7 @@ async function acceptConfirm(): Promise<void> {
 async function importPet(): Promise<void> {
   importing.value = true
   const id = `custom-${Date.now()}`
-  const fileUrl = await window.electronAPI?.importPetSprite(id, t('customPet'))
+  const fileUrl = await backend()?.importPetSprite(id, t('customPet'))
   if (fileUrl) {
     await store.loadPets()
     void store.refreshProjectPets()
@@ -81,7 +82,7 @@ async function importPetZip(): Promise<void> {
   importingZip.value = true
   importZipError.value = ''
   try {
-    const result = await window.electronAPI?.prepareImportPetZip()
+    const result = await backend()?.prepareImportPetZip()
     if (result?.ok) {
       importDialogError.value = ''
       importPreview.value = result.preview
@@ -99,7 +100,7 @@ async function commitImport(decision: PetImportDecision): Promise<void> {
   importCommitting.value = true
   importDialogError.value = ''
   try {
-    const result = await window.electronAPI?.commitImportPetZip(preview.token, decision, preview.expectedState)
+    const result = await backend()?.commitImportPetZip(preview.token, decision, preview.expectedState)
     if (!result) return
     if (result.ok) {
       importPreview.value = null
@@ -124,14 +125,14 @@ function cancelImport(): void {
   const preview = importPreview.value
   if (importCommitting.value) return
   importPreview.value = null
-  if (preview) void window.electronAPI?.cancelImportPetZip(preview.token)
+  if (preview) void backend()?.cancelImportPetZip(preview.token)
 }
 
 onUnmounted(() => {
   const preview = importPreview.value
   importPreview.value = null
   store.setPanelModalLock('pets-import', false)
-  if (preview) void window.electronAPI?.cancelImportPetZip(preview.token)
+  if (preview) void backend()?.cancelImportPetZip(preview.token)
 })
 
 function startRename(pet: { id: string; displayName: string }): void {

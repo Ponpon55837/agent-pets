@@ -2,10 +2,12 @@ import { createApp, h } from 'vue'
 import { createPinia } from 'pinia'
 import '#shared/styles/tokens.css'
 import '#src/styles/base.css'
+import { backend, installWindowBackend } from '#src/backend.ts'
 import App from '#src/App.vue'
 import RendererErrorBoundary from '#src/components/RendererErrorBoundary.vue'
 import { initTheme } from '#src/composables/useTheme.ts'
 
+installWindowBackend()
 initTheme(window.location.hash === '#panel' ? 'panel' : 'pet')
 if (import.meta.env.MODE === 'gpu-safe') document.documentElement.dataset.gpuSafe = ''
 
@@ -15,7 +17,7 @@ function reportError(kind: ErrorKind, error: unknown): void {
   try {
     const message = error instanceof Error ? error.message : String(error)
     const stack = error instanceof Error ? error.stack : undefined
-    window.electronAPI?.reportRendererError?.({ kind, message, stack })
+    backend()?.reportRendererError?.({ kind, message, stack })
   } catch {
     // Reporting must never throw back into the failing code path.
   }

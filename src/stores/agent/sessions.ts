@@ -3,6 +3,7 @@ import { AGENT_STATE_POLICY, isAgentState, isQuotaCapableSource } from '#shared/
 import { isHostAppId, type AgentHost } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
 import type { SoundCue } from '#shared/types/sound.ts'
+import { backend } from '#src/backend.ts'
 import { AgentSessionIndex } from '#src/utils/agent-session-index.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
 import { SESSION_REMOVE_MS, sessionLifecycleAction } from '#shared/utils/session-lifecycle.ts'
@@ -216,7 +217,7 @@ export function useSessions(deps: SessionsDeps) {
   /** The main process holds the path and app id. */
   async function runSessionJump(key: string, action: SessionJumpAction): Promise<SessionJumpResult> {
     const session = sessionIndex.get(key)
-    const run = window.electronAPI?.runSessionJump
+    const run = backend()?.runSessionJump
     if (!session || !run) return { ok: false, error: 'unknown_session' }
     try {
       return await run({ action, source: session.source, sessionId: session.sessionId })

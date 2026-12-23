@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onErrorCaptured, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import Button from '#src/components/ui/Button.vue'
 import Icon from '#src/components/ui/Icon.vue'
@@ -13,7 +14,7 @@ onErrorCaptured(() => {
 })
 
 function reload() {
-  if (window.electronAPI?.reloadRenderer) window.electronAPI.reloadRenderer()
+  if (backend()?.reloadRenderer) backend()!.reloadRenderer()
   else window.location.reload()
 }
 </script>

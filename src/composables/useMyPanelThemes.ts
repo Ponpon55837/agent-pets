@@ -1,4 +1,5 @@
 import { ref, shallowRef } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import type { PanelThemeRef } from '#shared/types/panel-theme.ts'
@@ -11,7 +12,7 @@ let refreshInFlight: Promise<void> | null = null
 export function refreshUserPanelThemes(): Promise<void> {
   refreshInFlight ??= (async () => {
     try {
-      const result = await window.electronAPI?.listUserPanelThemes()
+      const result = await backend()?.listUserPanelThemes()
       if (result?.ok) userPanelThemes.value = result.value.themes
     } catch {
       // 下一次操作的回應仍會帶回最新清單。

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { useAppUpdateStore } from '#src/stores/appUpdateStore.ts'
@@ -37,7 +38,7 @@ const updateStatus = computed(() => {
 })
 
 function restartApp(): void {
-  window.electronAPI?.restartApp()
+  backend()?.restartApp()
 }
 
 const diagnosticsMessage = ref('')
@@ -45,7 +46,7 @@ const diagnosticsMessage = ref('')
 async function exportDiagnostics(): Promise<void> {
   diagnosticsMessage.value = ''
   try {
-    const result = await window.electronAPI?.exportDiagnostics()
+    const result = await backend()?.exportDiagnostics()
     if (result?.ok) diagnosticsMessage.value = t('reliability.diagnostics.saved')
     else if (!result?.canceled) diagnosticsMessage.value = t('reliability.diagnostics.failed')
   } catch {
@@ -54,7 +55,7 @@ async function exportDiagnostics(): Promise<void> {
 }
 
 function quitApp(): void {
-  window.electronAPI?.quitApp()
+  backend()?.quitApp()
 }
 </script>
 

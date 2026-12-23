@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { resolvedTheme } from '#src/composables/useTheme.ts'
 import { isPanelThemeFit, isPanelThemePosition, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition, type PanelThemeState } from '#shared/types/panel-theme.ts'
 import {
@@ -34,7 +35,7 @@ let refreshInFlight: Promise<void> | null = null
 export function refreshPanelThemeState(): Promise<void> {
   refreshInFlight ??= (async () => {
     try {
-      const result = await window.electronAPI?.getPanelThemeState()
+      const result = await backend()?.getPanelThemeState()
       if (result?.ok) panelThemeState.value = result.value
     } catch {
       // 即時廣播（onPanelThemeChanged）之後仍會更新狀態。
@@ -89,7 +90,7 @@ export function panelThemePreviewBackdrop(entry: PanelThemeCatalogEntry | null, 
 function logRejected(names: string[]): void {
   if (names.length === 0) return
   try {
-    window.electronAPI?.reportRendererError?.({ message: `panel theme values rejected: ${names.slice(0, 8).join(', ')}`, kind: 'error' })
+    backend()?.reportRendererError?.({ message: `panel theme values rejected: ${names.slice(0, 8).join(', ')}`, kind: 'error' })
   } catch {}
 }
 
@@ -189,7 +190,7 @@ export function usePanelTheme() {
   watch(
     [mode, () => panelThemeMedia.value.forcedColors],
     ([currentMode, forcedColors]) => {
-      try { window.electronAPI?.setPanelThemeAppearance?.({ mode: currentMode, forcedColors }) } catch {}
+      try { backend()?.setPanelThemeAppearance?.({ mode: currentMode, forcedColors }) } catch {}
     },
     { immediate: true },
   )
@@ -202,7 +203,7 @@ export function usePanelTheme() {
       list.addEventListener('change', readMedia)
       queries.push([list, readMedia])
     }
-    unsubscribe = window.electronAPI?.onPanelThemeChanged?.(state => setPanelThemeState(state)) ?? null
+    unsubscribe = backend()?.onPanelThemeChanged?.(state => setPanelThemeState(state)) ?? null
     void refreshPanelThemeState()
   })
 

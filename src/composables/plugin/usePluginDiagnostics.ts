@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import type { PluginBrokerDiagnostic, PluginBrokerLogEntry } from '#shared/types/plugin.ts'
@@ -32,7 +33,7 @@ export function usePluginDiagnostics(deps: PluginDiagnosticsDeps) {
     diagnostics.value = []
     if (!pluginId) return
     try {
-      const result = await window.electronAPI?.getPluginDiagnostics(pluginId)
+      const result = await backend()?.getPluginDiagnostics(pluginId)
       if (!diagnosticsLoad.isCurrent(request)) return
       if (result?.ok) {
         logs.value = result.value.logs

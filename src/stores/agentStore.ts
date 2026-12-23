@@ -5,6 +5,7 @@ import { AGENT_FAMILY_REGISTRY, isAgentFamilyKey } from '#shared/types/agent.ts'
 import type { PetWindowMode, PetWindowModeState } from '#shared/types/pet-window.ts'
 import { normalizePetWindowModeState } from '#shared/types/pet-window.ts'
 import type { PresentationStatusUpdate } from '#shared/types/presentation.ts'
+import { backend } from '#src/backend.ts'
 import { DEFAULT_PET_ID } from '#src/utils/storage-keys.ts'
 import { useDesktopPreferences } from '#src/stores/agent/desktop-preferences.ts'
 import { moodLabel, usePetMood } from '#src/stores/agent/mood.ts'
@@ -95,7 +96,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   async function setPetMode(mode: PetWindowMode): Promise<void> {
     try {
-      const state = await window.electronAPI?.setPetWindowMode(mode)
+      const state = await backend()?.setPetWindowMode(mode)
       if (state) setPetWindowModeState(state)
     } catch {
       // Main remains authoritative; the next mode broadcast restores state.
@@ -104,7 +105,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   async function initializePetWindowMode(): Promise<void> {
     try {
-      const state = await window.electronAPI?.initializePetWindowMode()
+      const state = await backend()?.initializePetWindowMode()
       if (state) setPetWindowModeState(state)
     } catch {
       petWindowMode.value = { mode: 'normal' }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t, tPlural } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
@@ -169,7 +170,7 @@ async function refreshHistory(): Promise<void> {
   historyLoading.value = true
   historyError.value = ''
   try {
-    const summary = await window.electronAPI?.getHistorySummary(historyProjectFilter.value || undefined, historyRange.value)
+    const summary = await backend()?.getHistorySummary(historyProjectFilter.value || undefined, historyRange.value)
     // Keep the previous numbers on screen if a refresh comes back empty.
     if (summary) historySummary.value = summary
     else if (!historySummary.value) historyError.value = t('historyDataUnavailable')
@@ -202,7 +203,7 @@ async function exportHistory(format: 'json' | 'csv'): Promise<void> {
   dismissAction()
   historyExporting.value = true
   try {
-    const result = await window.electronAPI?.exportHistory({
+    const result = await backend()?.exportHistory({
       format,
       rangeDays: historyRange.value,
       ...(historyProjectFilter.value ? { projectId: historyProjectFilter.value } : {}),
@@ -220,7 +221,7 @@ async function exportHistory(format: 'json' | 'csv'): Promise<void> {
 }
 
 async function revealExport(): Promise<void> {
-  try { await window.electronAPI?.revealHistoryExport() } catch { /* nothing to reveal */ }
+  try { await backend()?.revealHistoryExport() } catch { /* nothing to reveal */ }
 }
 
 const confirmClear = ref(false)
@@ -229,7 +230,7 @@ async function performClearHistory(): Promise<void> {
   confirmClear.value = false
   dismissAction()
   try {
-    const result = await window.electronAPI?.clearHistory()
+    const result = await backend()?.clearHistory()
     if (result?.ok) {
       announce(t('historyCleared'))
       await refreshHistory()
@@ -257,7 +258,7 @@ function refreshWhenDayChanges(): void {
 
 onMounted(() => {
   dayWatchTimer = setInterval(refreshWhenDayChanges, 60_000)
-  cleanupHistoryUpdated = window.electronAPI?.onHistoryUpdated(() => {
+  cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
     if (!props.active) return
     if (historyRefreshTimer) clearTimeout(historyRefreshTimer)
     historyRefreshTimer = setTimeout(() => { historyRefreshTimer = null; void refreshHistory() }, HISTORY_REFRESH_DEBOUNCE_MS)

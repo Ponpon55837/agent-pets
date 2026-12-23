@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import type { DbMaintenanceResult, DbMaintenanceSuccess, GrowthResetResult } from '#shared/types/growth-maintenance.ts'
@@ -35,9 +36,9 @@ async function performReset(): Promise<void> {
   resetMessage.value = ''
   try {
     // 確認後才向主程序申請一次性 token。
-    const armed = await window.electronAPI?.armGrowthReset()
+    const armed = await backend()?.armGrowthReset()
     const result: GrowthResetResult | undefined = armed?.ok
-      ? await window.electronAPI?.resetGrowth(armed.token)
+      ? await backend()?.resetGrowth(armed.token)
       : armed
     resetFailed.value = !result?.ok
     resetMessage.value = result?.ok
@@ -57,7 +58,7 @@ async function compactDatabases(): Promise<void> {
   compactResult.value = null
   compactMessage.value = ''
   try {
-    const result: DbMaintenanceResult | undefined = await window.electronAPI?.runDbMaintenance()
+    const result: DbMaintenanceResult | undefined = await backend()?.runDbMaintenance()
     if (result?.ok) compactResult.value = result
     else if (result?.error === 'insufficient_space') {
       compactMessage.value = t('growth.compactInsufficientSpace', {

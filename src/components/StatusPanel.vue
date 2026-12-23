@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
@@ -230,11 +231,11 @@ onMounted(() => {
   document.addEventListener('visibilitychange', syncTickTimer)
   window.addEventListener('keydown', onGlobalKeydown)
   syncTickTimer()
-  removePanelSettingsListener = window.electronAPI?.onPanelOpenSettings(() => {
+  removePanelSettingsListener = backend()?.onPanelOpenSettings(() => {
     requestedPluginViewId.value = ''
     pluginViewRequestNonce.value += 1
   }) ?? null
-  removePluginViewRequestListener = window.electronAPI?.onPanelOpenPluginView(pluginId => {
+  removePluginViewRequestListener = backend()?.onPanelOpenPluginView(pluginId => {
     settingsGroup.value = 'plugins'
     requestedPluginViewId.value = pluginId
     pluginViewRequestNonce.value += 1
@@ -242,12 +243,12 @@ onMounted(() => {
   store.loadPets()
   void store.refreshProjectPets()
   void store.refreshQuota()
-  if (window.electronAPI?.onPluginEventSourceChanged) {
-    cleanupPluginEventSourceChanged = window.electronAPI.onPluginEventSourceChanged(statuses => {
+  if (backend()?.onPluginEventSourceChanged) {
+    cleanupPluginEventSourceChanged = backend()!.onPluginEventSourceChanged(statuses => {
       pluginEventSourceStatuses.value = statuses
     })
   }
-  void window.electronAPI?.getPluginEventSourceStatuses().then(statuses => {
+  void backend()?.getPluginEventSourceStatuses().then(statuses => {
     pluginEventSourceStatuses.value = statuses
   }).catch(() => {})
 })

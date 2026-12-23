@@ -1,4 +1,6 @@
 import { computed, ref, shallowRef } from 'vue'
+import type { ElectronAPI } from '#shared/ipc/contract.ts'
+import { backend } from '#src/backend.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
 import { isQuotaFamilyKey } from '#shared/types/agent.ts'
 import { forecastQuota, recordQuotaSample, type QuotaForecast, type QuotaSeries } from '#src/utils/quota-forecast.ts'
@@ -12,7 +14,7 @@ export const QUOTA_SETTLE_MIN_INTERVAL_MS = 45_000
 const MAX_QUOTA_WINDOWS = 32
 const MAX_QUOTA_TEXT_LENGTH = 96
 
-type QuotaUsage = Awaited<ReturnType<NonNullable<Window['electronAPI']>['getQuotaUsage']>>
+type QuotaUsage = Awaited<ReturnType<ElectronAPI['getQuotaUsage']>>
 type QuotaProviderErrorKind = NonNullable<QuotaUsage['providers'][number]['errorKind']>
 const QUOTA_ERROR_KINDS = new Set<string>(['not-signed-in', 'expired', 'timeout', 'rate-limited', 'unavailable'])
 
@@ -140,7 +142,7 @@ export function useQuota() {
   }
 
   async function refreshQuota(force = false) {
-    if (!window.electronAPI?.getQuotaUsage || quotaLoading.value) return quotaUsage.value
+    if (!backend()?.getQuotaUsage || quotaLoading.value) return quotaUsage.value
     const now = Date.now()
     if (!force && quotaUsage.value && now - quotaRequestedAt < QUOTA_REFRESH_MS) return quotaUsage.value
     quotaLoading.value = true
@@ -148,7 +150,7 @@ export function useQuota() {
     quotaThrottleSec.value = null
     quotaRequestedAt = now
     try {
-      const usage = await window.electronAPI.getQuotaUsage(force)
+      const usage = await backend()!.getQuotaUsage(force)
       const throttled = (usage as { throttled?: { retryInSec?: unknown } } | null)?.throttled?.retryInSec
       if (typeof throttled === 'number' && Number.isFinite(throttled)) quotaThrottleSec.value = Math.max(1, Math.round(throttled))
       if (!setQuotaUsage(usage)) {

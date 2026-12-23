@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -13,7 +14,7 @@ import MyPanelThemes from '#src/components/panel-theme/MyPanelThemes.vue'
 import { type PetThemePreference, PET_THEME_PREFERENCES, THEME_PREFERENCES, petThemePreference, setPetThemePreference, setThemePreference, themePreference } from '#src/composables/useTheme.ts'
 
 const store = useAgentStore()
-const resetPanelSize = () => window.electronAPI?.resetPanelSize?.()
+const resetPanelSize = () => backend()?.resetPanelSize?.()
 const PET_LABEL: Record<PetThemePreference, TranslationKey> = { light: 'design.theme.petLight', follow: 'design.theme.petFollow', dark: 'design.theme.petDark' }
 const petLabel = (option: PetThemePreference) => t(PET_LABEL[option])
 const SCALES = [

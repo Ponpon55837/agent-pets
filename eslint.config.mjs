@@ -9,6 +9,17 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 const vueFiles = ['src/**/*.vue']
 const tsFiles = ['shared/**/*.ts', 'src/**/*.ts', 'electron/**/*.ts', 'tests/**/*.mts', 'vite.config.mts']
 
+const typeEscapeRestrictions = [
+  { selector: 'TSAsExpression > TSNeverKeyword.typeAnnotation', message: '不要用 `as never` 跳過型別檢查：測試假物件用 tests/support 的 helper，刻意的非法輸入用 `invalid<T>()`。' },
+  { selector: 'TSTypeAssertion > TSNeverKeyword.typeAnnotation', message: '不要用 `<never>` 跳過型別檢查。' },
+]
+const backendMessage = '畫面端只由 src/backend.ts 讀取 electronAPI，其他地方用 `backend()`。'
+const backendRestrictions = [
+  { selector: 'MemberExpression[property.name="electronAPI"]', message: backendMessage },
+  { selector: 'MemberExpression[property.value="electronAPI"]', message: backendMessage },
+  { selector: 'ObjectPattern > Property[key.name="electronAPI"]', message: backendMessage },
+]
+
 export default tseslint.config(
   { ignores: ['dist/**', 'dist-electron/**', 'release/**', 'node_modules/**', 'tests/fixtures/**', 'docs/plugins/examples/**', 'public/**', '.claude/**', '.playwright-mcp/**'] },
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
@@ -44,10 +55,7 @@ export default tseslint.config(
       // `<Transition>` 以 key 切換子節點（v-else-if 在 Transition 本身），不是子節點上的 v-if/v-show。
       'vue/require-toggle-inside-transition': 'off',
       '@typescript-eslint/no-explicit-any': 'error',
-      'no-restricted-syntax': ['error',
-        { selector: 'TSAsExpression > TSNeverKeyword.typeAnnotation', message: '不要用 `as never` 跳過型別檢查：測試假物件用 tests/support 的 helper，刻意的非法輸入用 `invalid<T>()`。' },
-        { selector: 'TSTypeAssertion > TSNeverKeyword.typeAnnotation', message: '不要用 `<never>` 跳過型別檢查。' },
-      ],
+      'no-restricted-syntax': ['error', ...typeEscapeRestrictions],
     },
   },
 
@@ -55,6 +63,12 @@ export default tseslint.config(
   {
     files: ['src/env.d.ts'],
     rules: { '@typescript-eslint/no-empty-object-type': 'off', '@typescript-eslint/no-explicit-any': 'off' },
+  },
+
+  {
+    files: ['src/**/*.ts', 'src/**/*.vue'],
+    ignores: ['src/backend.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...typeEscapeRestrictions, ...backendRestrictions] },
   },
 
   {

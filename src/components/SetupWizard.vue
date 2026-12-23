@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, useId } from 'vue'
+import { backend } from '#src/backend.ts'
 import { useDialogA11y } from '#src/composables/useDialogA11y.ts'
 import type { InstallOutcome } from '#shared/types/agent-adapter.ts'
 import type { AgentAdapterId } from '#shared/types/agent.ts'
@@ -35,7 +36,7 @@ const INTRO_CARDS = [
 // An early exit is remembered as a skip; replays never downgrade a completed state.
 function finish() {
   const action = anyReady.value ? 'completed' : 'skipped'
-  if (props.firstRun || anyReady.value) void window.electronAPI?.updateOnboardingState(action)
+  if (props.firstRun || anyReady.value) void backend()?.updateOnboardingState(action)
   emit('close')
 }
 
@@ -76,7 +77,7 @@ async function detectTools() {
   if (firstLoad) startElapsedTimer()
   try {
     const status = await Promise.race([
-      window.electronAPI?.checkIntegration() ?? Promise.resolve(null),
+      backend()?.checkIntegration() ?? Promise.resolve(null),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
     ])
     if (status) {
@@ -121,7 +122,7 @@ async function install(target?: AgentAdapterId) {
         tool.outcome = undefined
       }
       try {
-        const result = await window.electronAPI?.installAdapter(adapterId)
+        const result = await backend()?.installAdapter(adapterId)
         const outcome: InstallOutcome = result?.outcome ?? {
           adapterId,
           action: result?.ok ? 'installed' : 'failed',
@@ -165,8 +166,8 @@ async function confirmRemoval() {
   removalNotice.value = ''
   try {
     const result = target === 'all'
-      ? await window.electronAPI?.uninstallIntegrations('all')
-      : await window.electronAPI?.uninstallAdapter(target)
+      ? await backend()?.uninstallIntegrations('all')
+      : await backend()?.uninstallAdapter(target)
     if (result && !result.ok) {
       installError.value = translateBackendError(result.error || t('onboarding.removeFailed'))
     } else {
@@ -195,7 +196,7 @@ async function testIntegration(tool: ToolStatus) {
   testing.value = tool.testSource
   tool.testError = undefined
   try {
-    const result = await window.electronAPI?.testIntegration(tool.testSource)
+    const result = await backend()?.testIntegration(tool.testSource)
     if (result?.ok && result.verifiedAt) {
       tool.verifiedAt = result.verifiedAt
     } else {
@@ -211,7 +212,7 @@ async function diagnoseAdapter(tool: ToolStatus) {
   diagnosing.value = tool.id
   tool.testError = undefined
   try {
-    const result = await window.electronAPI?.diagnoseAdapter(tool.id)
+    const result = await backend()?.diagnoseAdapter(tool.id)
     if (result?.ok && result.report) {
       tool.diagnosis = result.report
     } else {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
 import { useQuotaFormat } from '#src/composables/useQuotaFormat.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -45,7 +46,7 @@ async function refreshBlocks(): Promise<void> {
   if (blocksInFlight) return
   blocksInFlight = true
   try {
-    const blocks = await window.electronAPI?.getUsageBlocks()
+    const blocks = await backend()?.getUsageBlocks()
     if (Array.isArray(blocks)) usageBlocks.value = blocks
   } catch { /* blocks are supplementary; keep the last reading */ } finally {
     blocksInFlight = false
@@ -142,7 +143,7 @@ function syncPolling(): void {
 
 watch(() => props.active, syncPolling, { immediate: true })
 onMounted(() => {
-  cleanupHistoryUpdated = window.electronAPI?.onHistoryUpdated(() => {
+  cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
     if (!props.active) return
     if (blockRefreshTimer) clearTimeout(blockRefreshTimer)
     blockRefreshTimer = setTimeout(() => { blockRefreshTimer = null; void refreshBlocks() }, BLOCK_REFRESH_DEBOUNCE_MS)

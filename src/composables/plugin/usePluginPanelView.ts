@@ -6,6 +6,7 @@ import {
   pluginPanelViewCloseError,
   shouldResetPluginPanelMaximized,
 } from '#src/utils/plugin-panel-view.ts'
+import { backend } from '#src/backend.ts'
 import { createLatestRequest } from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginPanelViewDeps {
@@ -50,7 +51,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     const openToken = panelViewOpenToken.value
     const bounds = readPluginPanelViewBounds()
     if (!openToken || !bounds) return
-    window.electronAPI?.setPluginPanelViewBounds(
+    backend()?.setPluginPanelViewBounds(
       openToken,
       toBounds(bounds.frame),
       toBounds(bounds.content),
@@ -71,7 +72,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     panelViewMaximized.value = false
     const previousSize = panelViewWindowSizeBeforeMaximize
     panelViewWindowSizeBeforeMaximize = null
-    if (restoreWindowSize && previousSize) window.electronAPI?.resizePanel({ release: true })
+    if (restoreWindowSize && previousSize) backend()?.resizePanel({ release: true })
     const scrollContainer = panelViewScrollContainer
     const scrollTop = panelViewScrollTop
     panelViewScrollContainer = null
@@ -93,7 +94,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     const target = maximizedPluginPanelWindowSize(current, { width: window.screen.availWidth, height: window.screen.availHeight })
     if (target.width !== current.width || target.height !== current.height) {
       panelViewWindowSizeBeforeMaximize = current
-      window.electronAPI?.resizePanel({ height: target.height, width: target.width })
+      backend()?.resizePanel({ height: target.height, width: target.width })
     }
     panelViewMaximized.value = true
     void nextTick(() => sendPluginPanelViewBounds())
@@ -123,7 +124,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     panelViewError.value = ''
     const previousOpenToken = panelViewOpenToken.value
     panelViewOpenToken.value = 0
-    if (previousOpenToken) window.electronAPI?.closePluginPanelView(previousOpenToken)
+    if (previousOpenToken) backend()?.closePluginPanelView(previousOpenToken)
     if (panelViewMaximized.value) await restorePluginPanelViewMaximized(true)
     if (!openRequest.isCurrent(request)) return
     selectPlugin(pluginId)
@@ -137,9 +138,9 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
       return
     }
     try {
-      const result = await window.electronAPI?.openPluginPanelView(pluginId, toBounds(bounds.frame), toBounds(bounds.content))
+      const result = await backend()?.openPluginPanelView(pluginId, toBounds(bounds.frame), toBounds(bounds.content))
       if (!openRequest.isCurrent(request)) {
-        if (result?.ok) window.electronAPI?.closePluginPanelView(result.value.openToken)
+        if (result?.ok) backend()?.closePluginPanelView(result.value.openToken)
         return
       }
       if (!result?.ok) {
@@ -162,7 +163,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     panelViewOpenToken.value = 0
     panelViewPluginId.value = ''
     panelViewError.value = ''
-    if (openToken) window.electronAPI?.closePluginPanelView(openToken)
+    if (openToken) backend()?.closePluginPanelView(openToken)
     const returnTo = panelViewReturnFocus
     panelViewReturnFocus = null
     void nextTick(() => {
@@ -211,7 +212,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
 
   onMounted(() => {
     window.addEventListener('keydown', onPluginPanelViewKeydown, true)
-    removePanelClosedListener = window.electronAPI?.onPluginPanelViewClosed(handlePluginPanelViewClosed) ?? null
+    removePanelClosedListener = backend()?.onPluginPanelViewClosed(handlePluginPanelViewClosed) ?? null
   })
 
   onUnmounted(() => {
@@ -220,7 +221,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     removePanelClosedListener = null
     stopWatchingBounds()
     openRequest.invalidate()
-    if (panelViewOpenToken.value) window.electronAPI?.closePluginPanelView(panelViewOpenToken.value)
+    if (panelViewOpenToken.value) backend()?.closePluginPanelView(panelViewOpenToken.value)
   })
 
   return {

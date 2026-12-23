@@ -1,5 +1,6 @@
 // 主程序是桌面偏好的唯一真相（Tray 與兩個視窗才會一致）；renderer 只保存鏡像。
 import { computed, ref, type Ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { setLocale as applyLocale } from '#src/i18n.ts'
 import type { AgentSession } from '#shared/types/agent.ts'
 import type { DesktopPreferences, DesktopPreferencesPatch, LaunchAtStartupStatus } from '#shared/types/desktop.ts'
@@ -120,13 +121,13 @@ export function useDesktopPreferences(deps: DesktopPreferencesDeps) {
   }
 
   async function initializeDesktopPreferences() {
-    if (!window.electronAPI?.initializeDesktopPreferences) {
+    if (!backend()?.initializeDesktopPreferences) {
       desktopPreferencesReady.value = true
       return
     }
     try {
       applyDesktopPreferences(
-        await window.electronAPI.initializeDesktopPreferences(soundEnabled.value),
+        await backend()!.initializeDesktopPreferences(soundEnabled.value),
       )
     } catch {
       console.error('Failed to initialize desktop preferences')
@@ -134,8 +135,8 @@ export function useDesktopPreferences(deps: DesktopPreferencesDeps) {
   }
 
   function updateDesktopPreferences(patch: DesktopPreferencesPatch) {
-    if (!window.electronAPI?.setDesktopPreferences) return
-    void window.electronAPI.setDesktopPreferences(patch)
+    if (!backend()?.setDesktopPreferences) return
+    void backend()!.setDesktopPreferences(patch)
       .then(applyDesktopPreferences)
       .catch(() => {
         console.error('Failed to update desktop preferences')
@@ -238,7 +239,7 @@ export function useDesktopPreferences(deps: DesktopPreferencesDeps) {
   }
 
   function openLoginItemsSettings() {
-    void window.electronAPI?.openLoginItemsSettings?.().catch(() => {})
+    void backend()?.openLoginItemsSettings?.().catch(() => {})
   }
 
   return {

@@ -2,6 +2,7 @@
 import { onUnmounted, ref } from 'vue'
 import type { AgentAdapterId } from '#shared/types/agent.ts'
 import type { AgentSource } from '#shared/types/agent.ts'
+import { backend } from '#src/backend.ts'
 
 export const REAL_EVENT_WAIT_MS = 30_000
 
@@ -37,7 +38,7 @@ export function useRealEventWait() {
         cancel()
       }
     }, 250)
-    const unsubscribe = window.electronAPI?.onAgentStatusEvent((event) => {
+    const unsubscribe = backend()?.onAgentStatusEvent((event) => {
       if (!tool.sources.includes(event.source)) return
       if (event.originalEvent === 'AgentPetsIntegrationTest' || event.sessionId?.startsWith('agent-pets-test-')) return
       tool.realEvent = { source: event.source, at: Date.now() }

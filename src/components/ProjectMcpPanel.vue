@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { useDialogA11y } from '#src/composables/useDialogA11y.ts'
 import type {
   ProjectMcpClientId,
@@ -38,7 +39,7 @@ async function refreshProjects(): Promise<void> {
   loadingProjects.value = true
   listError.value = ''
   try {
-    const result = await window.electronAPI?.listProjectMcp()
+    const result = await backend()?.listProjectMcp()
     if (!result?.ok) {
       listError.value = translateBackendError(result?.error || t('mcpListFailed'))
       return
@@ -64,7 +65,7 @@ async function chooseProject(): Promise<void> {
   setupError.value = ''
   setupResult.value = null
   try {
-    const result = await window.electronAPI?.setupProjectMcp()
+    const result = await backend()?.setupProjectMcp()
     if (result?.cancelled) return
     if (!result?.ok || !result.clients) {
       setupError.value = translateBackendError(result?.error || t('mcpSetupFailed'))
@@ -102,7 +103,7 @@ async function applySetup(): Promise<void> {
   settingUp.value = true
   setupError.value = ''
   try {
-    const result = await window.electronAPI?.applyProjectMcp({
+    const result = await backend()?.applyProjectMcp({
       projectPath: current.projectPath,
       clients: [...selected.value],
       localOnly: localOnly.value,
@@ -185,7 +186,7 @@ async function updateStaleClient(project: ProjectMcpProjectRecord, client: Proje
   repairingClient.value = `${project.projectPath}:${client}`
   listError.value = ''
   try {
-    const result = await window.electronAPI?.applyProjectMcp({
+    const result = await backend()?.applyProjectMcp({
       projectPath: project.projectPath,
       clients: [client],
       localOnly: false,
@@ -277,7 +278,7 @@ async function removeProject(project: ProjectMcpProjectRecord): Promise<void> {
   removingProject.value = project.projectPath
   listError.value = ''
   try {
-    const result = await window.electronAPI?.removeProjectMcp(project.projectPath)
+    const result = await backend()?.removeProjectMcp(project.projectPath)
     if (!result?.ok) {
       listError.value = translateBackendError(
         result?.error || removalSummaryLabel(result?.results.map(item => item.status) ?? []),
@@ -296,7 +297,7 @@ async function forgetProject(project: ProjectMcpProjectRecord): Promise<void> {
   removingProject.value = project.projectPath
   listError.value = ''
   try {
-    const result = await window.electronAPI?.forgetProjectMcp(project.projectPath)
+    const result = await backend()?.forgetProjectMcp(project.projectPath)
     if (result && !result.ok) listError.value = translateBackendError(result.error || t('mcpRemoveFailed'))
     await refreshProjects()
   } catch {

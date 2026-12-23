@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -83,7 +84,7 @@ function sendBounds(): void {
   const key = `${token}|${JSON.stringify(next)}`
   if (key === lastSentKey) return
   lastSentKey = key
-  window.electronAPI?.setPluginPanelViewBounds(token, next.frame, next.content, next.viewport)
+  backend()?.setPluginPanelViewBounds(token, next.frame, next.content, next.viewport)
 }
 
 // Scroll / resize / ResizeObserver can fire many times per frame; send at most once per frame.
@@ -121,7 +122,7 @@ function closeView(): void {
   const token = openToken.value
   openToken.value = 0
   opening.value = false
-  if (token) window.electronAPI?.closePluginPanelView(token)
+  if (token) backend()?.closePluginPanelView(token)
 }
 
 async function openView(): Promise<void> {
@@ -131,15 +132,15 @@ async function openView(): Promise<void> {
   opening.value = true
   const previous = openToken.value
   openToken.value = 0
-  if (previous) window.electronAPI?.closePluginPanelView(previous)
+  if (previous) backend()?.closePluginPanelView(previous)
   await nextTick()
   if (mySequence !== sequence) return
   const bounds = readBounds()
   if (!bounds) { opening.value = false; viewError.value = 'panel_unavailable'; return }
   try {
-    const result = await window.electronAPI?.openPluginPanelView(props.tab.pluginId, rect(bounds.frame), rect(bounds.content))
+    const result = await backend()?.openPluginPanelView(props.tab.pluginId, rect(bounds.frame), rect(bounds.content))
     if (mySequence !== sequence) {
-      if (result?.ok) window.electronAPI?.closePluginPanelView(result.value.openToken)
+      if (result?.ok) backend()?.closePluginPanelView(result.value.openToken)
       return
     }
     opening.value = false
@@ -175,7 +176,7 @@ async function runCommand(commandId: string, title: string): Promise<void> {
   if (invoking.value) return
   invoking.value = commandId
   try {
-    const result = await window.electronAPI?.invokePluginCommand(props.tab.pluginId, commandId)
+    const result = await backend()?.invokePluginCommand(props.tab.pluginId, commandId)
     if (result?.ok) toast.push({ tone: 'success', message: t('plugins.commandSentNamed', { command: title, name: props.tab.label }) })
     else toast.push({ tone: 'danger', message: localizedError(result && !result.ok ? result.error : 'plugin_service_unavailable') })
   } catch {
@@ -195,7 +196,7 @@ watch(() => store.panelOpenCount, () => {
 })
 
 onMounted(() => {
-  removeClosedListener = window.electronAPI?.onPluginPanelViewClosed(onViewClosed) ?? null
+  removeClosedListener = backend()?.onPluginPanelViewClosed(onViewClosed) ?? null
 })
 onBeforeUnmount(() => {
   closeView()

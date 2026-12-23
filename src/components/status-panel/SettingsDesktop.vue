@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import {
@@ -48,7 +49,7 @@ const confirmClearAudit = ref(false)
 
 async function loadAudit(): Promise<void> {
   try {
-    auditEntries.value = (await window.electronAPI?.listPermissionAudit?.() ?? []).slice().reverse()
+    auditEntries.value = (await backend()?.listPermissionAudit?.() ?? []).slice().reverse()
   } catch {
     auditEntries.value = []
   }
@@ -56,7 +57,7 @@ async function loadAudit(): Promise<void> {
 
 async function clearAudit(): Promise<void> {
   confirmClearAudit.value = false
-  try { await window.electronAPI?.clearPermissionAudit?.() } catch { /* nothing to clear */ }
+  try { await backend()?.clearPermissionAudit?.() } catch { /* nothing to clear */ }
   await loadAudit()
 }
 

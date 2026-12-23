@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { te, type ThemeEditorKey } from '#src/utils/theme-editor-i18n.ts'
@@ -123,7 +124,7 @@ async function runValidation(seq: number): Promise<void> {
   const key = currentKey.value
   let result: PanelThemeValidateIpcResult | undefined
   try {
-    result = await window.electronAPI?.validatePanelTheme(structuredClone(draft.value.definition))
+    result = await backend()?.validatePanelTheme(structuredClone(draft.value.definition))
   } catch {
     result = undefined
   }
@@ -321,8 +322,8 @@ async function save(): Promise<string | null> {
   const id = draft.value.id
   // 名稱與內容在同一個 IPC 寫入，避免只改了名稱、內容卻存失敗。
   const result = id === null
-    ? await userActions.run(() => window.electronAPI?.createUserPanelTheme(saved.name, saved.definition), t('design.themeEditor.saved'))
-    : await userActions.run(() => window.electronAPI?.updateUserPanelTheme(id, saved.definition, saved.name !== draft.value.baseline.name ? saved.name : undefined), t('design.themeEditor.saved'))
+    ? await userActions.run(() => backend()?.createUserPanelTheme(saved.name, saved.definition), t('design.themeEditor.saved'))
+    : await userActions.run(() => backend()?.updateUserPanelTheme(id, saved.definition, saved.name !== draft.value.baseline.name ? saved.name : undefined), t('design.themeEditor.saved'))
   if (!result?.ok) return null
   const savedId = result.value.id ?? id
   if (!savedId) return null
@@ -357,7 +358,7 @@ async function chooseImage(): Promise<void> {
 
 function exportTheme(): void {
   const id = draft.value.id
-  if (id && !isDirty(draft.value)) void userActions.run(() => window.electronAPI?.exportUserPanelTheme(id), t('design.themeEditor.exported'))
+  if (id && !isDirty(draft.value)) void userActions.run(() => backend()?.exportUserPanelTheme(id), t('design.themeEditor.exported'))
 }
 
 function undo(): void {

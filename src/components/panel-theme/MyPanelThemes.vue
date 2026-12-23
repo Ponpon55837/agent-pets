@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import ActionMenu, { type ActionMenuItem } from '#src/components/ui/ActionMenu.vue'
 import Button from '#src/components/ui/Button.vue'
@@ -49,14 +50,14 @@ type MenuId = ReturnType<typeof menuItems>[number]['id']
 
 const MENU_ACTIONS = {
   duplicate: record => {
-    void userActions.run(() => window.electronAPI?.duplicateUserPanelTheme(record.id, copyName(record.name)), t('design.themeEditor.duplicated'))
+    void userActions.run(() => backend()?.duplicateUserPanelTheme(record.id, copyName(record.name)), t('design.themeEditor.duplicated'))
   },
   rename: record => {
     renameValue.value = record.name
     renaming.value = record
   },
   export: record => {
-    void userActions.run(() => window.electronAPI?.exportUserPanelTheme(record.id), t('design.themeEditor.exported'))
+    void userActions.run(() => backend()?.exportUserPanelTheme(record.id), t('design.themeEditor.exported'))
   },
   delete: record => { deleting.value = record },
 } satisfies Record<MenuId, (record: UserPanelThemeRecord) => void>
@@ -71,18 +72,18 @@ function copyName(name: string): string {
 async function confirmRename(): Promise<void> {
   const record = renaming.value
   if (!record || renameError.value) return
-  const result = await userActions.run(() => window.electronAPI?.renameUserPanelTheme(record.id, renameValue.value.trim()), t('design.themeEditor.renamed'))
+  const result = await userActions.run(() => backend()?.renameUserPanelTheme(record.id, renameValue.value.trim()), t('design.themeEditor.renamed'))
   if (result?.ok) renaming.value = null
 }
 
 async function confirmDelete(): Promise<void> {
   const record = deleting.value
   deleting.value = null
-  if (record) await userActions.run(() => window.electronAPI?.deleteUserPanelTheme(record.id), t('design.themeEditor.deleted'))
+  if (record) await userActions.run(() => backend()?.deleteUserPanelTheme(record.id), t('design.themeEditor.deleted'))
 }
 
 function importTheme(): void {
-  void userActions.run(() => window.electronAPI?.importUserPanelTheme(), t('design.themeEditor.imported'))
+  void userActions.run(() => backend()?.importUserPanelTheme(), t('design.themeEditor.imported'))
 }
 
 onMounted(() => {

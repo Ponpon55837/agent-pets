@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { isAgentState } from '#shared/types/agent.ts'
@@ -46,7 +47,7 @@ async function load(id: string, silent = false): Promise<void> {
     loading.value = true
   }
   try {
-    const result = await window.electronAPI?.getHistorySessionDetail(id)
+    const result = await backend()?.getHistorySessionDetail(id)
     if (seq !== requestSeq) return
     if (result) {
       detail.value = result
@@ -80,7 +81,7 @@ watch(() => props.session?.id, id => {
 
 let cleanupHistoryUpdated: (() => void) | null = null
 onMounted(() => {
-  cleanupHistoryUpdated = window.electronAPI?.onHistoryUpdated(() => {
+  cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
     if (!props.session?.id) return
     cancelRefresh()
     refreshTimer = setTimeout(() => {

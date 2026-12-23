@@ -32,6 +32,7 @@ const globals = globalThis as unknown as Globals
 globals.window = globalThis
 
 const { useAgentStore } = await import('../../src/stores/agentStore.ts')
+const { installWindowBackend } = await import('../../src/backend.ts')
 
 export type AgentStore = ReturnType<typeof useAgentStore>
 
@@ -89,6 +90,7 @@ export function createAgentStoreHarness(options: {
     })
   }
 
+  installWindowBackend()
   const pinia = createPinia()
   setActivePinia(pinia)
   const store = useAgentStore()
@@ -107,6 +109,7 @@ export function createAgentStoreHarness(options: {
       store.$dispose()
       mock.timers.reset()
       globals.electronAPI = undefined
+      installWindowBackend()
       globals.localStorage = undefined
     },
   }

@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
 import type { ProjectPetView } from '#shared/types/project-pet.ts'
 
@@ -10,18 +11,18 @@ export function useProjectPets() {
 
   // Project-pet IPC is panel-only (main rejects other senders), so panel callers refresh explicitly.
   async function refreshProjectPets(): Promise<ProjectPetView[]> {
-    if (window.electronAPI?.getProjectPetsEnabled) {
+    if (backend()?.getProjectPetsEnabled) {
       try {
-        projectPetsEnabled.value = await window.electronAPI.getProjectPetsEnabled()
+        projectPetsEnabled.value = await backend()!.getProjectPetsEnabled()
       } catch {
         projectPetsEnabled.value = false
       }
     }
-    if (!window.electronAPI?.listProjectPets || !projectPetsEnabled.value) return projectPets.value
+    if (!backend()?.listProjectPets || !projectPetsEnabled.value) return projectPets.value
     projectPetsLoading.value = true
     projectPetsError.value = ''
     try {
-      const list = await window.electronAPI.listProjectPets()
+      const list = await backend()!.listProjectPets()
       projectPets.value = Array.isArray(list) ? list : []
     } catch (error) {
       projectPetsError.value = translateBackendError(error instanceof Error ? error.message : t('projectPetsUnavailable'))
@@ -32,9 +33,9 @@ export function useProjectPets() {
   }
 
   async function setProjectPetsEnabled(enabled: boolean): Promise<boolean> {
-    if (!window.electronAPI?.setProjectPetsEnabled) return false
+    if (!backend()?.setProjectPetsEnabled) return false
     try {
-      projectPetsEnabled.value = await window.electronAPI.setProjectPetsEnabled(enabled)
+      projectPetsEnabled.value = await backend()!.setProjectPetsEnabled(enabled)
     } catch {
       return false
     }
@@ -44,10 +45,10 @@ export function useProjectPets() {
   }
 
   async function addProjectPet(): Promise<boolean> {
-    if (!window.electronAPI?.pickProjectPet) return false
+    if (!backend()?.pickProjectPet) return false
     projectPetsError.value = ''
     try {
-      const result = await window.electronAPI.pickProjectPet()
+      const result = await backend()!.pickProjectPet()
       if (!result.ok) {
         if (result.error !== 'cancelled') projectPetsError.value = t('projectPetsUnavailable')
         return false
@@ -63,10 +64,10 @@ export function useProjectPets() {
   }
 
   async function setProjectPetBinding(projectId: string, petId: string | null): Promise<boolean> {
-    if (!window.electronAPI?.setProjectPetBinding) return false
+    if (!backend()?.setProjectPetBinding) return false
     projectPetsError.value = ''
     try {
-      const result = await window.electronAPI.setProjectPetBinding(projectId, petId)
+      const result = await backend()!.setProjectPetBinding(projectId, petId)
       if (!result.ok) {
         projectPetsError.value = t('projectPetsUnavailable')
         return false
@@ -81,10 +82,10 @@ export function useProjectPets() {
   }
 
   async function removeProjectPet(projectId: string): Promise<boolean> {
-    if (!window.electronAPI?.archiveProjectPet) return false
+    if (!backend()?.archiveProjectPet) return false
     projectPetsError.value = ''
     try {
-      const result = await window.electronAPI.archiveProjectPet(projectId)
+      const result = await backend()!.archiveProjectPet(projectId)
       if (!result.ok) {
         projectPetsError.value = t('projectPetsUnavailable')
         return false

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { backend } from '#src/backend.ts'
 import { t, tPlural } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
@@ -101,7 +102,7 @@ async function reload(): Promise<void> {
   loadMoreFailed.value = false
   pageQuery = currentQuery()
   try {
-    const page = await window.electronAPI?.listHistorySessions(pageQuery)
+    const page = await backend()?.listHistorySessions(pageQuery)
     if (seq !== requestSeq) return
     items.value = page?.items ?? []
     nextCursor.value = page?.nextCursor ?? null
@@ -120,7 +121,7 @@ async function loadMore(): Promise<void> {
   loadingMore.value = true
   loadMoreFailed.value = false
   try {
-    const page = await window.electronAPI?.listHistorySessions({ ...pageQuery, cursor })
+    const page = await backend()?.listHistorySessions({ ...pageQuery, cursor })
     // A filter change while this page was in flight makes it stale.
     if (seq !== requestSeq || !page) return
     const known = new Set(items.value.map(item => item.id))
@@ -184,7 +185,7 @@ function closeDetail(): void {
 
 let cleanupHistoryUpdated: (() => void) | null = null
 onMounted(() => {
-  cleanupHistoryUpdated = window.electronAPI?.onHistoryUpdated(() => {
+  cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
     // Only the first page refreshes on its own, so a reader who loaded more keeps their place.
     if (!props.active || items.value.length > HISTORY_SESSION_PAGE_DEFAULT) return
     if (selected.value) { missedRefresh = true; return }
