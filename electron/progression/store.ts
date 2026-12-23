@@ -17,14 +17,14 @@ import {
   type StreakState,
 } from './rules.ts'
 
-export interface ProgressRow extends StreakState {
+interface ProgressRow extends StreakState {
   petId: string
   totalXp: number
   longestStreak: number
   updatedAt: number
 }
 
-export interface ProgressionTablesOptions {
+interface ProgressionTablesOptions {
   now: () => number
   localDate: (timestamp: number) => string
 }

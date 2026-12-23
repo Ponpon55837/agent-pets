@@ -25,7 +25,7 @@ const LOCAL_TOKEN_TOTAL_KEY = 'local_token_total'
 const GROWTH_RESET_AT_KEY = 'growth_reset_at'
 const LOCAL_TOKEN_COMPACT_BATCH = 5_000
 
-export interface AchievementTablesOptions extends Calendar {
+interface AchievementTablesOptions extends Calendar {
   now: () => number
 }
 

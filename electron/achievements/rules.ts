@@ -67,7 +67,7 @@ export interface TokenFact {
   quality: Exclude<AchievementTokenQuality, 'none'>
 }
 
-export interface LocalUsageFact {
+interface LocalUsageFact {
   key: string
   adapterId: string
   occurredAt: number
@@ -113,7 +113,7 @@ function safeToken(value: unknown): number {
     : 0
 }
 
-export function safeQuality(value: unknown): TokenFact['quality'] | null {
+function safeQuality(value: unknown): TokenFact['quality'] | null {
   return value === 'exact' || value === 'estimated' ? value : null
 }
 
