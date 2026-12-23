@@ -61,7 +61,7 @@ A reading younger than 5 minutes is returned as is. No matter how many plugins a
 
 ## `turns.list(cursor?)`
 
-A turn is one prompt and the work that follows it. A row is added when the turn ends:
+A turn is one prompt and the work that follows it. A prompt sent while the agent is still working joins the running turn. A row is added when the turn ends:
 
 ```js
 { seq: 12, agent: 'claude', outcome: 'success', startedAt: 1798008186400, endedAt: 1798008190000 }
