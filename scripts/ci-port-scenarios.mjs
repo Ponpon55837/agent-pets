@@ -138,8 +138,9 @@ async function systemdScenario(user) {
     check(`${label}（尚未啟動服務）`, '只顯示 port（socket 由 root 的 pid 1 持有），不能結束', before, portOnly(before))
     return
   }
-  check(`${label}（尚未啟動服務）`, '持有 socket 的是使用者的 systemd，不能提供結束（提示文案：不會結束系統程式）', before,
-    before.length > 0 && before.every(result => result.name === 'systemd' && !result.offered))
+  // 使用者的 systemd 帶有額外的 capability 時，同一個使用者也讀不到它的 /proc/<pid>/fd，名稱就會是 null。
+  check(`${label}（尚未啟動服務）`, '列出 port，持有者是使用者的 systemd 或查不到，不能提供結束', before,
+    before.length > 0 && before.every(result => ['systemd', null].includes(result.name) && !result.offered))
   quiet(process.execPath, ['-e', `const s=require('node:net').connect(${port},'127.0.0.1',()=>s.end());s.on('error',()=>{})`])
   await run('systemctl', ['is-active', `${unit}.service`])
   const after = await inspect(port, found => found.length > 1)
