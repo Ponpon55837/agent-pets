@@ -598,7 +598,9 @@ export function parseIncrementalLocalUsageChunk(
   }
 
   const remainingBytes = bytes.length - cursor
-  if (remainingBytes > maxLineBytes) {
+  // 結尾的 \r 可能是 CRLF 的前半，不算行長；否則剛好等於上限的行會因切點而被丟掉。
+  const lineLength = remainingBytes - (bytes[bytes.length - 1] === 0x0d ? 1 : 0)
+  if (lineLength > maxLineBytes) {
     state.discardingLongLine = true
     state.readOffset = chunkStartOffset + bytes.length
   } else {
