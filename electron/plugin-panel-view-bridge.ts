@@ -15,7 +15,7 @@ interface PanelMethodRow {
 /** 面板能呼叫的方法只列在這裡；preload、主程序的檢查與派送都由它推導。 */
 export const PLUGIN_PANEL_API = {
   'feed.notify': {}, 'pet.status': {}, 'settings.get': {}, 'net.fetch': {}, 'theme.get': {},
-  'usage.list': {}, 'quota.get': {}, 'turns.list': {}, 'locale.get': {},
+  'usage.list': {}, 'quota.get': {}, 'turns.list': {}, 'skills.list': {}, 'locale.get': {},
   'storage.get': {}, 'storage.set': {}, 'storage.remove': {},
   'log.info': {}, 'log.warn': {}, 'log.error': {},
   'ports.list': { args: 0 },
@@ -53,6 +53,7 @@ export interface PluginPanelPublicApi {
   usage: { list: (query: unknown) => Promise<unknown>; onChange: (callback: () => void) => Unsubscribe }
   quota: { get: () => Promise<unknown>; onChange: (callback: () => void) => Unsubscribe }
   turns: { list: (cursor?: unknown) => Promise<unknown>; onChange: (callback: () => void) => Unsubscribe }
+  skills: { list: () => Promise<unknown> }
   locale: { get: () => Promise<unknown>; onDidChange: (callback: (locale: AppLocale) => void) => Unsubscribe }
   feed: { notify: (item: unknown) => Promise<unknown> }
   pet: { status: () => Promise<unknown> }
@@ -114,6 +115,7 @@ export function createPluginPanelPublicApi(transport: PluginPanelApiTransport): 
       list: (cursor?: unknown) => invoke('turns.list', cursor === undefined ? [] : [cursor]),
       onChange: onDataChange('turns'),
     }),
+    skills: Object.freeze({ list: () => invoke('skills.list', []) }),
     locale: Object.freeze({
       get: () => invoke('locale.get', []),
       onDidChange: (callback: (locale: AppLocale) => void) => {

@@ -1,4 +1,4 @@
-# Reading usage, quota, turns and language
+# Reading usage, quota, turns, skills and language
 
 Available from Agent Pets 1.15.2, in the Worker and on the panel page. The Worker and the page of one plugin share the same limits.
 
@@ -7,9 +7,10 @@ Available from Agent Pets 1.15.2, in the Worker and on the panel page. The Worke
 | `usage.list(query)` | `usage: true` | Token totals per day or per hour, by agent and public model name |
 | `quota.get()` | `quota: true` | Codex and Claude quota percentages and reset times |
 | `turns.list(cursor?)` | `turns: true` | When the most recent turns started and ended, and how they ended |
+| `skills.list()` | `skills: true` | Name, description and location of the skills installed for AI tools |
 | `locale.get()` | none | The app language, `zh-TW` or `en-US` |
 
-None of them contains a project name, path, session id, prompt, reply, account or plan name.
+None of them contains a session id, prompt, reply, account or plan name. Project names and paths are left out too, except that a skill's name and description are free text and can mention anything.
 
 Older apps reject a manifest with a permission they do not know (`invalid_permissions`), and have no `api.locale`. Set `"minAppVersion": "1.15.2"` in the [catalog entry](publishing.md) of every version that uses any of these.
 
@@ -88,10 +89,48 @@ Agents do not report everything, so treat turns as a good record rather than an 
 - When an agent goes on by itself after it stopped, for example because of a stop hook, the turn keeps its first ending. If the app was restarted during that turn, the continued work can add rows of its own.
 - A prompt sent while OpenCode is still working on the previous one joins that turn. A turn whose prompt never reached the app is not listed.
 
+## `skills.list()`
+
+A skill is a folder with a `SKILL.md` file. This lists the ones in the user's own skill folders:
+
+```js
+{
+  skills: [{
+    name: 'pdf-tools',
+    description: 'Read and split PDF files.',
+    locations: [
+      { directory: '~/.agents/skills', path: 'pdf-tools', agents: [{ agent: 'codex', name: 'pdf-tools' }, { agent: 'gemini', name: 'pdf-tools' }, { agent: 'opencode', name: 'pdf-tools' }] },
+      { directory: '~/.claude/skills', path: 'pdf', agents: [{ agent: 'opencode', name: 'pdf-tools' }, { agent: 'claude', name: 'pdf' }] },
+    ],
+  }],
+  unread: [{ directory: '~/.codex/skills', path: 'broken' }],
+  truncated: false,
+}
+```
+
+| Directory | Read by |
+|---|---|
+| `~/.agents/skills` | Codex, Gemini CLI, OpenCode |
+| `~/.claude/skills` | Claude Code, OpenCode |
+| `~/.codex/skills` | Codex |
+| `~/.gemini/skills` | Gemini CLI |
+| `~/.config/opencode/skill`, `~/.config/opencode/skills` | OpenCode |
+
+When `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME` is set, `directory` names the variable instead, for example `$CODEX_HOME/skills`.
+
+- A link and its target are one skill with several `locations`. Two copies are two skills. `name` can repeat, so do not use it as an identifier.
+- `agents` says which tools list a skill with this place and format, and under which name: Claude Code uses the folder name, the others the name in the file. It does not say that the tool is installed or the skill is enabled, and it can be empty, for example when the description is missing. More agents may be added; ignore the ones you do not know.
+- `unread` has the skills that could not be read, or whose header the tools do not all read the same way. An empty `path` means the whole directory.
+- `truncated: true` means a scan limit was reached and the list is incomplete.
+- Skills of a project, from a tool's own plugins, built into a tool or synced from an account are not included. Neither is anything in `SKILL.md` after its header.
+- Names are cut to 128 characters and descriptions to 1024. They were written by someone else: show them as text, never as HTML.
+- There is no change event. Read when your panel opens or the user asks.
+
 ## Limits and consent
 
-- Each of `usage.list`, `quota.get` and `turns.list` accepts 30 calls per plugin per minute, then rejects with `rate_limited`. Calls rejected for wrong arguments count too.
-- `host_unavailable` means the usage history cannot be read right now.
-- Unlike `localPorts`, these permissions can be combined with `network` and `links`. The install sheet then names the data and the sites it could reach, and the user has to tick **I understand these changes**. `net.requestHost` dialogs name the data too. Data your plugin has already stored counts as well.
+- Each of `usage.list`, `quota.get`, `turns.list` and `skills.list` accepts 30 calls per plugin per minute, then rejects with `rate_limited`. Calls rejected for wrong arguments count too.
+- `host_unavailable` means the usage history or the skill folders cannot be read right now.
+- `skills` cannot be combined with `network` or `links`, like `localPorts`. A plugin that starts or stops using either of them starts with empty storage, because what it wrote before stays with the other kind of version.
+- `usage`, `quota` and `turns` can be combined with `network` and `links`. The install sheet then names the data and the sites it could reach, and the user has to tick **I understand these changes**. `net.requestHost` dialogs name the data too. Data your plugin has already stored counts as well.
 
 See [usage-card](examples/usage-card/) for a complete plugin.

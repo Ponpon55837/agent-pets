@@ -1,7 +1,7 @@
 // RPC 派送：封包驗證、能力 handler、storage 與紀錄各在 plugin-broker/。
 import { enabledContext } from './plugin-active-context.ts'
 import { isPluginErrorCode, type PluginErrorCode } from '#shared/types/plugin-errors.ts'
-import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
+import { PLUGIN_DATA_READS, type PluginDataRead } from '#shared/types/plugin-data.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import { createBrokerHandlers, type BrokerMethodHandler } from './plugin-broker/handlers.ts'
 import { PluginBrokerRecords } from './plugin-broker/records.ts'
@@ -21,7 +21,7 @@ export class PluginBroker {
   private readonly getContext: PluginBrokerOptions['getContext']
   private readonly records: PluginBrokerRecords
   private readonly storage: PluginStorageStore
-  private readonly dataReads: Readonly<Record<PluginDataTopic, KeyedLimiter>>
+  private readonly dataReads: Readonly<Record<PluginDataRead, KeyedLimiter>>
   private readonly handlers: Readonly<Record<string, BrokerMethodHandler>>
 
   constructor(options: PluginBrokerOptions) {
@@ -31,11 +31,8 @@ export class PluginBroker {
       userDataDirectory: options.userDataDirectory,
       diagnose: (pluginId, code, method) => this.records.diagnose(pluginId, code, method),
     })
-    this.dataReads = {
-      usage: new KeyedLimiter(60_000, PLUGIN_DATA_READS_PER_MINUTE),
-      quota: new KeyedLimiter(60_000, PLUGIN_DATA_READS_PER_MINUTE),
-      turns: new KeyedLimiter(60_000, PLUGIN_DATA_READS_PER_MINUTE),
-    }
+    this.dataReads = Object.fromEntries(PLUGIN_DATA_READS
+      .map(kind => [kind, new KeyedLimiter(60_000, PLUGIN_DATA_READS_PER_MINUTE)])) as Record<PluginDataRead, KeyedLimiter>
     this.handlers = createBrokerHandlers(options, this.storage, this.records, this.dataReads)
   }
 

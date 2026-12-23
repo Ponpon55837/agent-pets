@@ -6,6 +6,7 @@ Treat every plugin as untrusted code. Request only the hosts, secrets, and API p
 - Do not log Authorization headers, API tokens, or private user data. Logs remain in the local diagnostics panel.
 - Network access must use `api.net.fetch`. Direct Web API connections are unavailable. Every redirect (up to three) rechecks HTTPS, the granted host, and public DNS. `requestHost` requires user consent; dynamic grants can be revoked in the panel.
 - A plugin that declares `localPorts` cannot declare `network` or `links`, so the process list it can read stays on the device.
+- The same goes for `skills`: skill descriptions can name customers, projects or internal systems.
 - `usage`, `quota` and `turns` may be combined with `network`; the user is told which data could reach which site. Send only what your feature needs, and say so in your description.
 - A panel may open only exact HTTPS hosts declared in `permissions.links`, through `links.openExternal`, after a current trusted user activation. It never receives `shell`, navigation, or arbitrary IPC access.
 - Plugin network requests do not send or store cookies. Use an `authorization` header and a declared secret for APIs that require authentication. Secret values are never included in `settings.onChange` events; call `api.secrets.get` from the callback when needed.

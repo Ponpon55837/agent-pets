@@ -11,7 +11,7 @@ The manifest root accepts only the fields below; unknown fields make installatio
 | `author` | Yes | 1–64 characters. |
 | `entry` | Conditional | Safe relative `.js` path, required for regular plugins. It may be omitted only when `permissions` is `{}` and every contribution is a workerless one (`skins`, `panelThemes`) with at least one item. |
 | `icon` | No | Relative `.png` or `.webp` path with a valid PNG/WebP signature. |
-| `permissions` | Yes | Object containing any of `network`, `links`, `secrets`, `schedule`, `storage`, `agentStatus`, `usage`, `quota`, `turns`, `localPorts`. |
+| `permissions` | Yes | Object containing any of `network`, `links`, `secrets`, `schedule`, `storage`, `agentStatus`, `usage`, `quota`, `turns`, `skills`, `localPorts`. |
 | `contributes` | Yes | Object containing any of `feed`, `reaction`, `settings`, `panelView`, `commands`, `tray`, `badge`, `skins`, `eventSource`, `panelThemes`. |
 
 `network.hosts` has 1–20 unique DNS names and may use `*.example.com` for subdomains. `links.hosts` has 1–20 exact DNS names and does not accept wildcards. IPs, localhost, and internal domains are not accepted. Optional `network.userGranted` is boolean. `secrets` has up to 10 unique keys: an ASCII letter followed by letters, digits, or underscores, up to 32 characters. `schedule.minIntervalSec` is an integer from 30 to 3600. `usage`, `quota` and `turns` are booleans and need Agent Pets 1.15.2 (see [Reading host data](host-data.md)). `localPorts` is `{ "list": true, "openInBrowser"?: boolean, "terminate"?: boolean }`: `list` must be `true`, no other key is accepted, and the package is rejected with `invalid_permissions` when `localPorts` is combined with `network` or `links`.

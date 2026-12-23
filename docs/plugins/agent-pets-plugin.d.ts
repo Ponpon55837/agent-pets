@@ -387,7 +387,36 @@ export interface PluginTurnResult {
   rows: PluginTurn[]
 }
 
-/** The same four groups are available in the Worker and on the panel page, `usage.list`, `quota.get` and `turns.list` each accept 30 calls per minute, counted across both. */
+/** More agents may be added; ignore the ones you do not know. */
+export type PluginSkillAgent = 'claude' | 'codex' | 'gemini' | 'opencode'
+
+export interface PluginSkillPlace {
+  /** A label such as `~/.agents/skills` or `$CODEX_HOME/skills`, not a path you can open. */
+  directory: string
+  /** Where the skill folder is below `directory`, always with `/`; empty for `directory` itself. */
+  path: string
+}
+
+export interface PluginSkill {
+  /** A title. Not unique and not an identifier. */
+  name: string
+  description: string | null
+  /** At least one. A link and its target are one skill with two locations. */
+  locations: Array<PluginSkillPlace & {
+    /** Agents that list a skill with this place and format, and the name they use. Not proof that the agent is installed or the skill is enabled. Can be empty. */
+    agents: Array<{ agent: PluginSkillAgent; name: string }>
+  }>
+}
+
+export interface PluginSkillResult {
+  skills: PluginSkill[]
+  /** Skills that exist but could not be read or understood; an empty `path` means the whole directory. */
+  unread: PluginSkillPlace[]
+  /** A scan limit was reached, so the list is incomplete. */
+  truncated: boolean
+}
+
+/** The same five groups are available in the Worker and on the panel page. `usage.list`, `quota.get`, `turns.list` and `skills.list` each accept 30 calls per minute, counted across both. */
 export interface PluginHostDataApi {
   usage: {
     /**
@@ -420,6 +449,15 @@ export interface PluginHostDataApi {
     list(cursor?: PluginTurnCursor): Promise<PluginTurnResult>
     /** Like `usage.onChange`, at most once per second. */
     onChange(callback: () => void): () => void
+  }
+  skills: {
+    /**
+     * List the skills in the user's skill folders. Requires permissions.skills, which cannot be combined with network or links.
+     * Read again when you need it; there is no change event.
+     * Rejects: invalid_request, rate_limited, host_unavailable, disabled, not_permitted.
+     * Example: `const { skills } = await api.skills.list()`
+     */
+    list(): Promise<PluginSkillResult>
   }
   locale: {
     /** The app language. No permission required. Rejects: invalid_request, disabled. */
@@ -590,6 +628,7 @@ export interface AgentPetsPluginApi {
   usage: PluginHostDataApi['usage']
   quota: PluginHostDataApi['quota']
   turns: PluginHostDataApi['turns']
+  skills: PluginHostDataApi['skills']
   locale: PluginHostDataApi['locale']
 }
 
@@ -644,6 +683,7 @@ export interface AgentPetsPluginPanelApi {
   usage: PluginHostDataApi['usage']
   quota: PluginHostDataApi['quota']
   turns: PluginHostDataApi['turns']
+  skills: PluginHostDataApi['skills']
   locale: PluginHostDataApi['locale']
 }
 

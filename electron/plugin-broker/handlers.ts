@@ -1,6 +1,6 @@
 // 能力 handler 表：每個 RPC 方法一筆，權限與參數檢查都在各自的條目裡。
 import { PRESENTATION_REACTIONS, type PresentationReaction } from '#shared/types/presentation.ts'
-import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
+import type { PluginDataRead } from '#shared/types/plugin-data.ts'
 import { clonePluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
@@ -39,7 +39,7 @@ export function createBrokerHandlers(
   deps: PluginBrokerOptions,
   storage: PluginStorageStore,
   records: PluginBrokerRecords,
-  dataReads: Readonly<Record<PluginDataTopic, KeyedLimiter>>,
+  dataReads: Readonly<Record<PluginDataRead, KeyedLimiter>>,
 ): Readonly<Record<string, BrokerMethodHandler>> {
   const log: BrokerMethodHandler = (pluginId, _context, args, method) => {
     if (args.length !== 1 || !Array.isArray(args[0]) || args[0].length > 32) return { ok: false, error: 'invalid_request' }
@@ -48,7 +48,7 @@ export function createBrokerHandlers(
   }
   // 同一個插件的 Worker 與面板共用額度。
   const now = deps.now ?? Date.now
-  const data = (topic: PluginDataTopic, args: { min: number; max: number }): BrokerMethodHandler => {
+  const data = (topic: PluginDataRead, args: { min: number; max: number }): BrokerMethodHandler => {
     return (pluginId, context, given) => {
       if (context.manifest.permissions[topic] !== true) return { ok: false, error: 'not_permitted' }
       if (given.length < args.min || given.length > args.max) return { ok: false, error: 'invalid_request' }
@@ -61,6 +61,7 @@ export function createBrokerHandlers(
     'usage.list': data('usage', { min: 1, max: 1 }),
     'quota.get': data('quota', { min: 0, max: 0 }),
     'turns.list': data('turns', { min: 0, max: 1 }),
+    'skills.list': data('skills', { min: 0, max: 0 }),
     'locale.get': (_pluginId, _context, args) => {
       if (args.length !== 0) return { ok: false, error: 'invalid_request' }
       return deps.onLocaleGet?.() ?? { ok: false, error: 'disabled' }

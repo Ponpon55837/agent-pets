@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// 在隔離的真實 Electron 裡安裝 docs/plugins/examples/usage-card，驗證用量、額度、回合與語言從主程序一路送到面板與 Worker，
+// 在隔離的真實 Electron 裡安裝 docs/plugins/examples/usage-card，驗證用量、額度、回合、技能與語言從主程序一路送到面板與 Worker，
 // 並確認沒宣告權限的插件讀不到也收不到。
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { CdpClient, evaluateIn, listTargets } from './lib/cdp.mjs'
 import { createIsolatedApp, freePort, guard, sleep } from './lib/isolated-app.mjs'
 
@@ -74,6 +75,7 @@ export async function probe(api) {
   await attempt('usage.invalid', () => api.usage.list({ grain: 'hour', from: 0, to: Date.now() }))
   await attempt('quota.get', () => api.quota.get())
   await attempt('turns.list', () => api.turns.list())
+  await attempt('skills.list', () => api.skills.list())
   await attempt('locale.get', () => api.locale.get())
   return log
 }
@@ -120,6 +122,11 @@ async function main() {
   check('the example has no way to send data out, so no notice is needed', example.dataEgress === undefined)
   await install(probePlugin('probe-all', { usage: true, quota: true, turns: true }))
   await install(probePlugin('probe-none', {}))
+  writeFiles(home, {
+    '.claude/skills/folder-name/SKILL.md': '---\nname: file-name\ndescription: for: everyone\n---\nBODY-TEXT\n',
+    '.agents/skills/broken/SKILL.md': '---\nname: [\n---\n',
+  })
+  await install(probePlugin('probe-skills', { skills: true }))
 
   const online = writeFiles(join(app.root, 'probes', 'online'), {
     'plugin.json': manifest('probe-online', { usage: true, network: { hosts: ['api.example.com'] } }),
@@ -132,10 +139,21 @@ async function main() {
   const none = await openView('probe-none')
   const refused = await waitFor('panel without permissions', () => none.evaluate('window.panelLog'))
   for (const [side, log] of [['panel', refused], ['worker', await workerLog(none)]]) {
-    check(`${side} without permissions is refused every reading`, ['usage.list', 'quota.get', 'turns.list'].every(name => log.calls[name].code === 'not_permitted'), JSON.stringify(log.calls))
+    check(`${side} without permissions is refused every reading`, ['usage.list', 'quota.get', 'turns.list', 'skills.list'].every(name => log.calls[name].code === 'not_permitted'), JSON.stringify(log.calls))
     check(`${side} without permissions still knows the locale`, typeof log.calls['locale.get'].ok === 'string')
   }
   none.close()
+
+  const skills = await openView('probe-skills')
+  const expected = {
+    skills: [{ name: 'file-name', description: 'for: everyone', locations: [{ directory: '~/.claude/skills', path: 'folder-name', agents: [{ agent: 'opencode', name: 'file-name' }, { agent: 'claude', name: 'folder-name' }] }] }],
+    unread: [{ directory: '~/.agents/skills', path: 'broken' }], truncated: false,
+  }
+  const skillPanel = await waitFor('panel with the skills permission', () => skills.evaluate('window.panelLog'))
+  for (const [side, log] of [['panel', skillPanel], ['worker', await workerLog(skills)]]) {
+    check(`${side} lists the installed skills and nothing else`, isDeepStrictEqual(log.calls['skills.list'].ok, expected) && log.calls['usage.list'].code === 'not_permitted', JSON.stringify(log.calls['skills.list']))
+  }
+  skills.close()
 
   const all = await openView('probe-all')
   const first = await waitFor('panel with permissions', () => all.evaluate('window.panelLog'))

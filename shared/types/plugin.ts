@@ -214,6 +214,7 @@ export interface PluginManifest {
     usage?: boolean
     quota?: boolean
     turns?: boolean
+    skills?: boolean
     localPorts?: PluginLocalPortsPermission
   }
   contributes: PluginContributions

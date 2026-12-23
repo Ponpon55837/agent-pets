@@ -32,11 +32,12 @@ Successful calls return the values listed below directly. A failure rejects an `
 | `usage.list(query)` | `permissions.usage`; `{today,timeZone,hourSince,rows}` (Worker and panel page) | `invalid_request`, `rate_limited`, `host_unavailable`, `disabled`, `not_permitted`. `await api.usage.list({grain:'day',from:'2026-12-01',to:'2026-12-23'})` |
 | `quota.get()` | `permissions.quota`; `{updatedAt,providers}` (Worker and panel page) | `invalid_request`, `rate_limited`, `disabled`, `not_permitted`. `const { providers } = await api.quota.get()` |
 | `turns.list(cursor?)` | `permissions.turns`; `{epoch,oldestSeq,latestSeq,rows}` (Worker and panel page) | `invalid_request`, `rate_limited`, `disabled`, `not_permitted`. `const { rows } = await api.turns.list()` |
+| `skills.list()` | `permissions.skills`; `{skills,unread,truncated}` (Worker and panel page) | `invalid_request`, `rate_limited`, `host_unavailable`, `disabled`, `not_permitted`. `const { skills } = await api.skills.list()` |
 | `usage.onChange(fn)`, `quota.onChange(fn)`, `turns.onChange(fn)` | Same permission; unsubscribe function | Throws `invalid_request` immediately, and in the Worker `not_permitted`. The callback receives no data. `api.usage.onChange(refresh)` |
 | `locale.get()` | No permission (Worker and panel page); `'zh-TW'\|'en-US'` | `invalid_request`, `disabled`. `const locale = await api.locale.get()` |
 | `locale.onDidChange(fn)` | No permission (Worker and panel page); unsubscribe function | Throws `invalid_request` immediately. `const off = api.locale.onDidChange(locale => api.log.info(locale))` |
 
-`usage`, `quota`, `turns` and `locale` need Agent Pets 1.15.2; [Reading usage, quota, turns and language](host-data.md) describes every field.
+`usage`, `quota`, `turns`, `skills` and `locale` need Agent Pets 1.15.2; [Reading usage, quota, turns, skills and language](host-data.md) describes every field.
 
 `net.fetch` methods are `GET`, `POST`, `PUT`, `DELETE`, and `PATCH`. Allowed request headers are `accept`, `authorization`, `content-type`, `if-modified-since`, `if-none-match`, and `x-api-key`; request bodies are at most 256 KB. Only `content-type`, `etag`, `last-modified`, and `retry-after` response headers are returned. Binary bodies are base64 strings with `isBase64Encoded: true`. A `requestHost` reason is 1–120 characters.
 

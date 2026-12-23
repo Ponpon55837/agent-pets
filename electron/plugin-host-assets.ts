@@ -105,6 +105,7 @@ const api = Object.freeze({
     list: (cursor) => rpc('turns.list', cursor === undefined ? [] : [cursor]),
     onChange: onDataChange('turns'),
   }),
+  skills: Object.freeze({ list: () => rpc('skills.list', []) }),
   locale: Object.freeze({
     get: () => rpc('locale.get', []),
     onDidChange: (callback) => {

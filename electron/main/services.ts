@@ -1,8 +1,9 @@
 import { broadcast } from '../ipc/emit.ts'
 import { IPC } from '#shared/ipc/contract.ts'
-import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
+import type { PluginDataRead } from '#shared/types/plugin-data.ts'
 import { readPluginQuota } from '../plugin-data/quota.ts'
 import { createPluginDataSignals } from '../plugin-data/signals.ts'
+import { createPluginSkillReader, scanSkills, skillRoots } from '../plugin-data/skills.ts'
 import { createTurnLedger } from '../plugin-data/turns.ts'
 import { createPluginUsageReader } from '../plugin-data/usage.ts'
 import { quotaService } from '../quota.ts'
@@ -18,7 +19,7 @@ import { initialPetWindowSize } from '#shared/utils/pet-window-size.ts'
 import { AchievementStore } from '../achievements.ts'
 import { createAgentAdapterOperations } from '../agent-adapter-operations.ts'
 import { createAgentAdapterRegistry } from '../agent-adapter.ts'
-import { currentAgentConfigDirs } from '../agent-config-dirs.ts'
+import { agentConfigEnvReady, currentAgentConfigDirs } from '../agent-config-dirs.ts'
 import { withAnswerableClaudeNotice } from '../claude-permission-notice.ts'
 import { DesktopNotificationService } from '../desktop-notifications.ts'
 import { DesktopPreferencesStore } from '../desktop-preferences.ts'
@@ -47,6 +48,7 @@ import { createProjectMcpService } from '../project-mcp-service.ts'
 import { installProjectMcp, planProjectMcp, removeProjectMcp } from '../project-mcp-setup.ts'
 import { ProjectRoutingStore } from '../project-routing.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
+import { setupEnvironment } from '../setup-environment.ts'
 import { takeSessionJumpContext, withSessionJumpContext } from '../session-jump-context.ts'
 import { familyHasTranscript, locateTranscript, probeTranscript } from '../transcript-turn-end.ts'
 import { readWindowState, writeWindowState } from '../window-state.ts'
@@ -348,10 +350,18 @@ export function createMainServices(options: MainServicesOptions) {
   const pluginSignals = createPluginDataSignals(topic => plugins.suite()?.announceData(topic))
   const turns = createTurnLedger({ now: Date.now, onChanged: () => pluginSignals.changed('turns') })
   const usage = createPluginUsageReader({ history: () => history.store(), logError })
-  const readPluginData: Record<PluginDataTopic, (query: unknown) => unknown> = {
+  const skills = createPluginSkillReader({
+    scan: async () => {
+      await agentConfigEnvReady()
+      return scanSkills(skillRoots(setupEnvironment().homeDir(), currentAgentConfigDirs()))
+    },
+    logError,
+  })
+  const readPluginData: Record<PluginDataRead, (query: unknown) => unknown> = {
     usage: usage.query,
     quota: () => readPluginQuota({ latest: quotaService.latest, read: quota.read, now: Date.now }),
     turns: turns.list,
+    skills: skills.list,
   }
 
   const plugins = createPluginService({

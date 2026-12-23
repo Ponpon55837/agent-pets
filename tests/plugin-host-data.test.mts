@@ -20,7 +20,7 @@ const MANIFEST = { id: 'sample-plugin', name: { 'zh-TW': 'x', 'en-US': 'x' }, ve
 const parse = (permissions: unknown) => parsePluginManifest({ ...MANIFEST, permissions })
 
 test('data permissions are plain booleans', () => {
-  for (const key of ['usage', 'quota', 'turns']) {
+  for (const key of ['usage', 'quota', 'turns', 'skills']) {
     assert.equal(parse({ [key]: true }).ok, true, key)
     for (const value of ['true', 1, {}, null]) assert.deepEqual(parse({ [key]: value }), { ok: false, error: 'invalid_permissions' }, key)
   }

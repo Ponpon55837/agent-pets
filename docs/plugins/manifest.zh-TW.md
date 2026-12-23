@@ -11,7 +11,7 @@ Manifest 根物件只接受下列欄位；未知欄位會拒絕安裝。JSON Sch
 | `author` | 是 | 1–64 字元。 |
 | `entry` | 條件式 | 一般插件必填，為安全相對 `.js` 路徑；只有在 `permissions` 為 `{}`，且所有貢獻都是免 Worker 的類型（`skins`、`panelThemes`）並至少有一項時才可省略。 |
 | `icon` | 否 | 相對 `.png`／`.webp` 路徑；PNG／WebP 簽章必須有效。 |
-| `permissions` | 是 | 物件；可含 `network`、`links`、`secrets`、`schedule`、`storage`、`agentStatus`、`usage`、`quota`、`turns`、`localPorts`。 |
+| `permissions` | 是 | 物件；可含 `network`、`links`、`secrets`、`schedule`、`storage`、`agentStatus`、`usage`、`quota`、`turns`、`skills`、`localPorts`。 |
 | `contributes` | 是 | 物件；可含 `feed`、`reaction`、`settings`、`panelView`、`commands`、`tray`、`badge`、`skins`、`eventSource`、`panelThemes`。 |
 
 `network.hosts` 需 1–20 個唯一 DNS 名稱，可用 `*.example.com` 子網域萬用字元；`links.hosts` 需 1–20 個精確 DNS 名稱，不接受萬用字元。兩者都不可填 IP、localhost 或內部網域。`network.userGranted` 是可選布林值。`secrets` 最多 10 個唯一 key，格式為英文字母開頭，後接英數或底線，最多 32 字元。`schedule.minIntervalSec` 為整數 30–3600。`usage`、`quota`、`turns` 是布林值，需要 Agent Pets 1.15.2（見[讀取宿主資料](host-data.zh-TW.md)）。`localPorts` 為 `{ "list": true, "openInBrowser"?: boolean, "terminate"?: boolean }`：`list` 必須是 `true`，不接受其他鍵；與 `network` 或 `links` 同時宣告時，整個套件以 `invalid_permissions` 拒絕。

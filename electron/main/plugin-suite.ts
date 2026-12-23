@@ -1,6 +1,6 @@
 import { egressSourcesOf, hostDataNames } from '#shared/utils/plugin-host-data.ts'
 import { grantedPermissionUnits } from '#shared/utils/plugin-permission-units.ts'
-import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
+import type { PluginDataRead, PluginDataTopic } from '#shared/types/plugin-data.ts'
 import { e2eFixtures } from '../e2e-fixtures.ts'
 import { randomUUID } from 'node:crypto'
 import type { App, BrowserWindow, MessageBoxOptions, MessageBoxReturnValue, NativeTheme, SafeStorage, Session, Shell, WebContentsView } from 'electron'
@@ -97,7 +97,7 @@ export interface PluginSuiteDeps {
   locale: { readonly value: AppLocale }
   log(level: LogLevel, channel: string, message: string, detail?: unknown): void
   /** 插件讀取宿主資料；權限與次數已由 broker 檢查，`query` 尚未驗證。 */
-  readData(topic: PluginDataTopic, query: unknown): Promise<unknown> | unknown
+  readData(kind: PluginDataRead, query: unknown): Promise<unknown> | unknown
   ownPorts(): number[]
   dndEnabled(): boolean
   isFeedVisible(): boolean

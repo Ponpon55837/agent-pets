@@ -20,7 +20,7 @@ const current = await recordPluginContract(modules, fixtureRoot)
 
 /** 發行後新增的 API。新成員不影響舊插件，但要明確列出，才不會不小心多開或改掉已發行的成員。 */
 const ADDED_MEMBERS: readonly string[] = [
-  'usage.list', 'usage.onChange', 'quota.get', 'quota.onChange', 'turns.list', 'turns.onChange', 'locale.get', 'locale.onDidChange',
+  'usage.list', 'usage.onChange', 'quota.get', 'quota.onChange', 'turns.list', 'turns.onChange', 'skills.list', 'locale.get', 'locale.onDidChange',
 ]
 
 function releasedMembers(members: Record<string, unknown>): Record<string, unknown> {

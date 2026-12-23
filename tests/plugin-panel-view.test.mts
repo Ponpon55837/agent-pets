@@ -579,7 +579,7 @@ test('plugin panel preload bridge exposes only the approved API subset and unwra
     },
     onMessage: listener => { messages.add(listener); return () => messages.delete(listener) },
   })
-  assert.deepEqual(Object.keys(api).sort(), ['feed', 'links', 'locale', 'log', 'net', 'pet', 'ports', 'quota', 'settings', 'storage', 'theme', 'turns', 'ui', 'usage'])
+  assert.deepEqual(Object.keys(api).sort(), ['feed', 'links', 'locale', 'log', 'net', 'pet', 'ports', 'quota', 'settings', 'skills', 'storage', 'theme', 'turns', 'ui', 'usage'])
   assert.equal('secrets' in api, false)
   assert.equal('requestHost' in api.net, false)
   assert.deepEqual(await api.feed.notify({ title: 'test' }), { itemId: 'item-1' })

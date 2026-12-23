@@ -350,7 +350,7 @@ function parseManifest(value: unknown): PluginManifest {
   if (value.icon !== undefined && !icon) reject('invalid_path')
 
   if (!isRecord(value.permissions) || !hasOnlyKeys(value.permissions, [
-    'network', 'links', 'secrets', 'schedule', 'storage', 'agentStatus', 'usage', 'quota', 'turns', 'localPorts',
+    'network', 'links', 'secrets', 'schedule', 'storage', 'agentStatus', 'usage', 'quota', 'turns', 'skills', 'localPorts',
   ])) reject('invalid_permissions')
   const permissions: PluginManifest['permissions'] = {}
   if (value.permissions.network !== undefined) {
@@ -389,7 +389,7 @@ function parseManifest(value: unknown): PluginManifest {
       || !isWithinBounds(schedule.minIntervalSec, PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds)) reject('invalid_permissions')
     permissions.schedule = { minIntervalSec: schedule.minIntervalSec as number }
   }
-  for (const key of ['storage', 'agentStatus', 'usage', 'quota', 'turns'] as const) {
+  for (const key of ['storage', 'agentStatus', 'usage', 'quota', 'turns', 'skills'] as const) {
     const permission = value.permissions[key]
     if (permission !== undefined) {
       if (typeof permission !== 'boolean') reject('invalid_permissions')

@@ -1,4 +1,4 @@
-# 讀取用量、額度、回合與語言
+# 讀取用量、額度、回合、技能與語言
 
 Agent Pets 1.15.2 起可用，Worker 與面板頁都有。同一個插件的 Worker 與面板頁共用限制。
 
@@ -7,9 +7,10 @@ Agent Pets 1.15.2 起可用，Worker 與面板頁都有。同一個插件的 Wor
 | `usage.list(query)` | `usage: true` | 每天或每小時的 token 合計，依 Agent 與公開型號分開 |
 | `quota.get()` | `quota: true` | Codex 與 Claude 的額度百分比與重置時間 |
 | `turns.list(cursor?)` | `turns: true` | 最近幾個回合的開始時間、結束時間與結果 |
+| `skills.list()` | `skills: true` | 為 AI 工具安裝的技能名稱、說明與位置 |
 | `locale.get()` | 不需要 | App 語言，`zh-TW` 或 `en-US` |
 
-以上都不含專案名稱、路徑、session id、提示、回覆、帳號或方案名稱。
+以上都不含 session id、提示、回覆、帳號或方案名稱，也不含專案名稱與路徑；唯一的例外是技能的名稱與說明，那是別人寫的文字，可能提到任何內容。
 
 舊版 App 會拒絕含有未知權限的 manifest（`invalid_permissions`），也沒有 `api.locale`。用到其中任何一項的版本，請在[目錄項目](publishing.zh-TW.md)設定 `"minAppVersion": "1.15.2"`。
 
@@ -88,10 +89,48 @@ Agent 不會回報所有事情，所以回合是可靠的參考，不是精確�
 - agent 停下後自己接著做（例如 stop hook 要它繼續），回合仍以第一次停下為結束。如果 App 在那個回合中途重啟過，接著做的部分可能另外多幾列。
 - OpenCode 還在處理上一個提示時送出的提示，會併入同一回合。App 沒收到提示的回合不會列出。
 
+## `skills.list()`
+
+技能是含有 `SKILL.md` 的資料夾。這裡列出使用者自己的技能資料夾裡有哪些：
+
+```js
+{
+  skills: [{
+    name: 'pdf-tools',
+    description: 'Read and split PDF files.',
+    locations: [
+      { directory: '~/.agents/skills', path: 'pdf-tools', agents: [{ agent: 'codex', name: 'pdf-tools' }, { agent: 'gemini', name: 'pdf-tools' }, { agent: 'opencode', name: 'pdf-tools' }] },
+      { directory: '~/.claude/skills', path: 'pdf', agents: [{ agent: 'opencode', name: 'pdf-tools' }, { agent: 'claude', name: 'pdf' }] },
+    ],
+  }],
+  unread: [{ directory: '~/.codex/skills', path: 'broken' }],
+  truncated: false,
+}
+```
+
+| 目錄 | 會讀的工具 |
+|---|---|
+| `~/.agents/skills` | Codex、Gemini CLI、OpenCode |
+| `~/.claude/skills` | Claude Code、OpenCode |
+| `~/.codex/skills` | Codex |
+| `~/.gemini/skills` | Gemini CLI |
+| `~/.config/opencode/skill`、`~/.config/opencode/skills` | OpenCode |
+
+設了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `XDG_CONFIG_HOME` 時，`directory` 會改以變數表示，例如 `$CODEX_HOME/skills`。
+
+- 連結和它的目標是同一個技能，會有多筆 `locations`；複製出來的兩份是兩個技能。`name` 可能重複，不要當識別碼。
+- `agents` 是依位置與格式會列出這個技能的工具，以及它在該工具裡的名稱：Claude Code 用資料夾名稱，其他工具用檔案裡寫的名稱。它不代表工具已安裝或技能已啟用，也可能是空的，例如沒有寫說明時。之後可能增加其他工具，請忽略不認得的值。
+- `unread` 是讀不到的技能，或開頭的寫法讓各工具讀法不一致的技能；`path` 是空字串時代表整個目錄。
+- `truncated: true` 表示碰到掃描上限，清單不完整。
+- 不含專案裡的技能、工具自己的插件提供的技能、工具內建的技能與從帳號同步的技能，也不含 `SKILL.md` 開頭欄位以後的內容。
+- 名稱最多 128 字、說明最多 1024 字，超過會截斷。內容是別人寫的，請當純文字顯示，不要當成 HTML。
+- 沒有變更通知。請在面板開啟或使用者要求時讀取。
+
 ## 限制與同意
 
-- `usage.list`、`quota.get`、`turns.list` 各自最多每插件每分鐘 30 次，超過會以 `rate_limited` 拒絕。參數錯誤而被拒絕的呼叫也算在內。
-- `host_unavailable` 表示目前無法讀取用量紀錄。
-- 和 `localPorts` 不同，這些權限可以與 `network`、`links` 一起宣告。這時安裝畫面會列出資料與可能送達的網站，使用者必須勾選「我已了解這些變更」；`net.requestHost` 的確認框也會列出資料。插件先前存下的資料也算在內。
+- `usage.list`、`quota.get`、`turns.list`、`skills.list` 各自最多每插件每分鐘 30 次，超過會以 `rate_limited` 拒絕。參數錯誤而被拒絕的呼叫也算在內。
+- `host_unavailable` 表示目前無法讀取用量紀錄或技能資料夾。
+- `skills` 和 `localPorts` 一樣，不能與 `network`、`links` 一起宣告。插件開始或不再使用這兩者時，儲存空間會從空的開始，因為先前寫下的資料只留給同一類的版本。
+- `usage`、`quota`、`turns` 可以與 `network`、`links` 一起宣告。這時安裝畫面會列出資料與可能送達的網站，使用者必須勾選「我已了解這些變更」；`net.requestHost` 的確認框也會列出資料。插件先前存下的資料也算在內。
 
 完整插件請看 [usage-card](examples/usage-card/)。

@@ -12,6 +12,8 @@ export const PLUGIN_HOST_DATA = {
   usage: { isolated: false },
   quota: { isolated: false },
   turns: { isolated: false },
+  // 說明文字是使用者或第三方寫的，常含客戶、專案或內部系統的名稱。
+  skills: { isolated: true },
   localPorts: { isolated: true },
 } as const satisfies Record<string, { isolated: boolean }>
 
@@ -56,6 +58,7 @@ const DATA_NAMES: Readonly<Record<PluginEgressSource, TranslationKey>> = {
   usage: 'plugins.dataUsage',
   quota: 'plugins.dataQuota',
   turns: 'plugins.dataTurns',
+  skills: 'plugins.dataSkills',
   localPorts: 'plugins.dataLocalPorts',
   stored: 'plugins.dataStored',
 }

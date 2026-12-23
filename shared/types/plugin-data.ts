@@ -1,4 +1,4 @@
-// 宿主提供給插件讀取的資料。這裡的欄位就是公開契約：不含專案名、對話內容、路徑、帳號、方案名或 session id。
+// 宿主提供給插件讀取的資料。這裡的欄位就是公開契約：不含對話內容、絕對路徑、帳號、方案名或 session id。
 import type { AgentFamilyKey, QuotaFamilyKey } from './agent.ts'
 import type { QuotaErrorKind } from './quota.ts'
 
@@ -9,6 +9,10 @@ export type PluginDataTopic = typeof PLUGIN_DATA_TOPICS[number]
 export function isPluginDataTopic(value: unknown): value is PluginDataTopic {
   return PLUGIN_DATA_TOPICS.includes(value as PluginDataTopic)
 }
+
+/** 插件能讀的宿主資料；名稱同時是權限鍵。`skills` 沒有變更通知。 */
+export const PLUGIN_DATA_READS = [...PLUGIN_DATA_TOPICS, 'skills'] as const
+export type PluginDataRead = typeof PLUGIN_DATA_READS[number]
 
 export const PLUGIN_USAGE_MAX_DAYS = 366
 /** 每小時資料逐筆加總，範圍越大主程序停得越久；更長的範圍請分次查。 */
@@ -82,4 +86,32 @@ export interface PluginTurnResult {
   oldestSeq: number
   latestSeq: number
   rows: PluginTurn[]
+}
+
+export type PluginSkillAgent = AgentFamilyKey | 'gemini'
+
+export interface PluginSkillPlace {
+  /** 顯示用標籤，例如 `~/.agents/skills` 或 `$CODEX_HOME/skills`；不是可用的路徑。 */
+  directory: string
+  /** 技能資料夾在 directory 之下的位置，一律用 `/`；空字串是 directory 本身。 */
+  path: string
+}
+
+export interface PluginSkill {
+  /** 當標題用；可能重複，不是識別碼。 */
+  name: string
+  description: string | null
+  /** 至少一筆；連結和它的目標是同一個技能。 */
+  locations: Array<PluginSkillPlace & {
+    /** 依位置與格式會列出這個技能的工具，以及它在該工具裡的名稱；不代表工具已安裝或技能已啟用。 */
+    agents: Array<{ agent: PluginSkillAgent, name: string }>
+  }>
+}
+
+export interface PluginSkillResult {
+  skills: PluginSkill[]
+  /** 存在但讀不到或看不懂的技能；path 是空字串時代表整個目錄。 */
+  unread: PluginSkillPlace[]
+  /** 碰到掃描上限，清單不完整。 */
+  truncated: boolean
 }

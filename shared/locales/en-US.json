@@ -405,6 +405,7 @@
   "pluginPermissionUsage": "Read token usage totals",
   "pluginPermissionQuota": "Read agent quota percentages",
   "pluginPermissionTurns": "Know when each turn starts and ends",
+  "pluginPermissionSkills": "See the names and descriptions of the skills you installed for AI tools",
   "pluginPermissionSchedule": "Run on a schedule",
   "pluginPermissionSecret": "Read the secret setting “{name}”",
   "pluginPermissionFeed": "Show notifications in the pet status bubble",

@@ -35,6 +35,7 @@ const KIND_COPY = {
   usage: { label: 'pluginPermissionUsage', hint: 'plugins.hintUsage' },
   quota: { label: 'pluginPermissionQuota', hint: 'plugins.hintQuota' },
   turns: { label: 'pluginPermissionTurns', hint: 'plugins.hintTurns' },
+  skills: { label: 'pluginPermissionSkills', hint: 'plugins.hintSkills' },
   schedule: { label: 'pluginPermissionSchedule', hint: 'plugins.hintSchedule' },
   secrets: { label: 'pluginPermissionSecret', hint: 'plugins.hintSecrets', params: name => ({ name }) },
 } as const satisfies Record<string, PermissionCopy>

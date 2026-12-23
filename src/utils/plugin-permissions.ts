@@ -36,6 +36,7 @@ const PERMISSION_UNIT_CLASSES: ReadonlyMap<string, { group: PermissionGroupId; r
   ['usage', { group: 'data', risk: 'medium' }],
   ['quota', { group: 'data', risk: 'medium' }],
   ['turns', { group: 'data', risk: 'medium' }],
+  ['skills', { group: 'data', risk: 'high' }],
 ])
 const KNOWN_CONTRIBUTIONS = new Set(['feed', 'reaction', 'panelView', 'commands', 'tray', 'badge', 'eventSource'])
 
