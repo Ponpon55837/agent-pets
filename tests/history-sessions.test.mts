@@ -4,15 +4,14 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { HistoryStore } from '../electron/history.ts'
+import { SESSION_TIMELINE_STORED_MAX } from '../electron/history/recorder.ts'
 import {
   SESSION_ACTIVE_WINDOW_MS,
-  SESSION_TIMELINE_STORED_MAX,
   buildSessionListQuery,
   isHistorySessionId,
   normalizeSessionQuery,
-  sanitizeProjectLabel,
-  sanitizeToolName,
-} from '../electron/history-sessions.ts'
+} from '../electron/history/session-query.ts'
+import { sanitizeProjectLabel, sanitizeToolName } from '../electron/history/values.ts'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
