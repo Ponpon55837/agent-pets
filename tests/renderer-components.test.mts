@@ -6,7 +6,7 @@ import { FakeStorage } from './support/agent-store-harness.mts'
 import { findAll, fire, mountComponent, textOf } from './support/sfc-mount.mts'
 import { installBackend } from '../src/backend.ts'
 import type { ElectronAPI } from '#shared/ipc/contract.ts'
-import { PLUGIN_PANEL_CONTROLLER } from '../src/composables/plugin/context.ts'
+import { PLUGIN_PANEL_CONTROLLER, type PluginPanelController } from '../src/composables/plugin/context.ts'
 
 const { useAgentStore } = await import('../src/stores/agentStore.ts')
 const { default: SettingsPets } = await import('../src/components/status-panel/SettingsPets.vue')
@@ -28,7 +28,8 @@ test('the inbox falls back to all plugins when the filtered plugin is cleared', 
       cleared.push(pluginId)
       records.value = records.value.filter(entry => pluginId && entry.item.pluginId !== pluginId)
     },
-  } as never))
+  // 只提供收件匣用到的成員。
+  } as unknown as PluginPanelController))
   const [select] = findAll(root, node => node.type === 'select')
   for (const option of select.options) option.selected = option.props.value === 'alpha'
   fire(select, 'change')
@@ -61,9 +62,10 @@ const settle = async () => {
 test('closing pet settings releases every modal lock it took', async () => {
   let modal = false
   const { root, unmount, store } = mountSettingsPets({ setPanelBlurLock: (lock: { modal?: boolean }) => { modal = lock.modal ?? modal } })
-  store.pets.push({ id: 'extra', displayName: 'Extra', builtIn: false } as never)
+  // 只提供寵物清單用到的欄位。
+  store.pets.push({ id: 'extra', displayName: 'Extra', builtIn: false } as unknown as (typeof store.pets)[number])
   await settle()
-  const remove = findAll(root, node => node.type === 'button' && /Extra/.test(node.props['aria-label'] ?? '')).at(-1)!
+  const remove = findAll(root, node => node.type === 'button' && /Extra/.test(String(node.props['aria-label'] ?? ''))).at(-1)!
   fire(remove, 'click')
   await settle()
   assert.equal(modal, true)

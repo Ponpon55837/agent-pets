@@ -16,6 +16,7 @@ import { useProjectMcp } from '../src/composables/useProjectMcp.ts'
 import { useSetupTools } from '../src/composables/useSetupTools.ts'
 import { useUsagePolling } from '../src/composables/useUsagePolling.ts'
 import type { ElectronAPI } from '#shared/ipc/contract.ts'
+import type { PanelThemeCatalogEntry } from '#shared/types/panel-theme.ts'
 
 const { createApp } = createRenderer<object, object>({
   patchProp: () => {}, insert: () => {}, remove: () => {},
@@ -338,7 +339,8 @@ test('the preview backdrop falls back to the theme image like the applied theme 
         background: { type: 'image', url, fit: 'cover', position: 'center', opacity: 1, blur: 0, overlay: { color: 'rgb(255 255 255 / 1)', opacity: 0.8 } },
       },
     },
-  } as never
+    // 只提供背景挑選用到的欄位。
+  } as unknown as PanelThemeCatalogEntry
   assert.equal(panelThemePreviewBackdrop(entry, 'light', false)?.url, url)
   assert.equal(panelThemePreviewBackdrop(entry, 'light', true), null)
 })

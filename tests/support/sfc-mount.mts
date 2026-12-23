@@ -34,15 +34,18 @@ registerHooks({
 export interface FakeNode {
   type: string
   text: string
-  props: Record<string, any>
+  props: Record<string, unknown>
   children: FakeNode[]
   parent: FakeNode | null
   listeners: Map<string, ((event: unknown) => void)[]>
-  [key: string]: any
+  value: unknown
+  style: Record<string, string>
+  readonly options: (FakeNode & { selected?: boolean })[]
 }
 
+// 其餘 DOM 成員只在執行時給 Vue 用，型別上不列出。
 function node(type: string, text = ''): FakeNode {
-  const self: FakeNode = {
+  const members = {
     type, text, props: {}, children: [], parent: null, listeners: new Map(),
     value: '', style: {},
     addEventListener(name: string, listener: (event: unknown) => void) {
@@ -58,6 +61,7 @@ function node(type: string, text = ''): FakeNode {
     getRootNode: () => ({ activeElement: null }),
     get options() { return findAll(self, child => child.type === 'option') },
   }
+  const self: FakeNode = members
   return self
 }
 
@@ -97,7 +101,7 @@ export function textOf(root: FakeNode): string {
 
 export function fire(target: FakeNode, name: string, event: Record<string, unknown> = {}): void {
   const payload = { target, currentTarget: target, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...event }
-  const handler = target.props[`on${name[0].toUpperCase()}${name.slice(1)}`]
+  const handler = target.props[`on${name[0].toUpperCase()}${name.slice(1)}`] as ((event: unknown) => void) | ((event: unknown) => void)[] | undefined
   for (const listener of [...(target.listeners.get(name) ?? []), ...(Array.isArray(handler) ? handler : handler ? [handler] : [])]) listener(payload)
 }
 
