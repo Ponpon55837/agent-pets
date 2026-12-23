@@ -10,31 +10,30 @@ import { fileURLToPath } from 'node:url'
 import { configureSetupEnvironment } from '../electron/setup-environment.ts'
 import { AgentConfigDirError } from '../electron/agent-config-dirs.ts'
 import type { AgentConfigEnv } from '../electron/setup-environment.ts'
+import { claudeCodeSettingsPath, CLAUDE_CODE_HOOK_EVENTS, CLAUDE_CODE_UPGRADE_EVENTS } from '../electron/integrations/claude.ts'
+import { codexConfigPath, codexHooksPath, CODEX_HOOK_EVENTS } from '../electron/integrations/codex.ts'
+import { codexHookCommand, isCodexHooksFeatureEnabled } from '../electron/integrations/codex-config.ts'
+import { syncClaudePermissionRespondOptIn } from '../electron/integrations/hook-script.ts'
+import { openCodeCliPluginPath } from '../electron/integrations/opencode.ts'
+import {
+  claudeHooksUpgradeMarkerPath,
+  claudePermissionRespondPath,
+  eventTokenPath,
+  hookScriptDeployPath,
+  hookScriptPath,
+} from '../electron/integrations/paths.ts'
 import {
   agentConfigDirStatus,
   agentPresence,
-  claudeCodeSettingsPath,
-  claudePermissionRespondPath,
-  syncClaudePermissionRespondOptIn,
+  installIntegration,
+  refreshInstalledIntegrationScriptsAsync,
+  serializeInstaller,
+  uninstallIntegration,
   upgradeClaudeCodeHooks,
   upgradeClaudeCodeHooksOnce,
-  claudeHooksUpgradeMarkerPath,
-  codexConfigPath,
-  codexHooksPath,
-  ensureEventToken,
-  eventTokenPath,
-  serializeInstaller,
-  CLAUDE_CODE_HOOK_EVENTS,
-  CLAUDE_CODE_UPGRADE_EVENTS,
-  CODEX_HOOK_EVENTS,
-  hookScriptDeployPath,
-  hookScriptPath,
-  installIntegration,
-  openCodeCliPluginPath,
-  refreshInstalledIntegrationScriptsAsync,
-  uninstallIntegration,
-} from '../electron/setup.ts'
-import { codexHookCommand, fileHasAgentPetsHooksAsync, isCodexHooksFeatureEnabled } from '../electron/hook-config.ts'
+} from '../electron/integrations/registry.ts'
+import { ensureEventToken } from '../electron/integrations/tokens.ts'
+import { fileHasAgentPetsHooksAsync } from '../electron/hook-config.ts'
 import { DEPLOY_FILES } from '#shared/types/local-wire.ts'
 import { ConfigRefusedError } from '../electron/safe-config-write.ts'
 import { removeTempTree } from './support/temp-dir.mts'

@@ -5,9 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import {
-  disableCodexHooksFeatureText,
   ensureAgentPetsHookEntries,
-  enableCodexHooksFeatureText,
   fileHasAgentPetsHooksAsync,
   isAgentPetsHook,
   isLegacyElectronHook,
@@ -17,6 +15,7 @@ import {
   setJsonKeyFile,
 } from '../electron/hook-config.ts'
 import type { HookMatcherEntry } from '../electron/hook-config.ts'
+import { disableCodexHooksFeatureText, enableCodexHooksFeatureText } from '../electron/integrations/codex-config.ts'
 import {
   BACKUP_MARKER,
   ConfigRefusedError,
@@ -279,7 +278,8 @@ test('removing Codex hooks leaves Claude Code hooks (shared script) intact', asy
   } finally { removeTempTree(dir) }
 })
 
-import { configuredHookExecutableFromRoot, isCodexHooksFeatureEnabled, leadingExecutable, nodeExecutableFromHookWrapper } from '../electron/hook-config.ts'
+import { configuredHookExecutableFromRoot, leadingExecutable, nodeExecutableFromHookWrapper } from '../electron/hook-config.ts'
+import { isCodexHooksFeatureEnabled } from '../electron/integrations/codex-config.ts'
 
 test('codex hooks feature requires an explicit hooks = true under [features]', () => {
   assert.equal(isCodexHooksFeatureEnabled(null), false)
@@ -297,7 +297,8 @@ test('configured hook executable is read from exec-form and shell-form hooks', (
   assert.equal(leadingExecutable('node /x/.desktop-pet/agent-hook.mjs codex'), 'node')
 })
 
-import { codexHookCommand, escapeCmdQuotedPath } from '../electron/hook-config.ts'
+import { escapeCmdQuotedPath } from '../electron/hook-config.ts'
+import { codexHookCommand } from '../electron/integrations/codex-config.ts'
 
 test('Windows Codex hook commands never start with a quoted path (PowerShell parse error)', () => {
   const winCommand = (home: string) => codexHookCommand({ isWindows: true, nodeBin: '', hookScript: `${home}\\.desktop-pet\\agent-hook.mjs`, wrapper: `${home}\\.desktop-pet\\agent-hook.cmd` })

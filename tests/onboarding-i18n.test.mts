@@ -48,6 +48,7 @@ test('every diagnostic check code emitted by the backend has localized text', ()
 test('onboarding backend modules contain no natural-language CJK strings', () => {
   const files = [
     ...readdirSync(join(root, 'electron')).filter(name => /^(agent-adapter|project-mcp|install-outcome|node-resolver|hook-config|safe-config-write|git-tracking|onboarding-state|setup)/.test(name)).map(name => `electron/${name}`),
+    ...readdirSync(join(root, 'electron/integrations'), { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.ts')).map(name => `electron/integrations/${name}`),
     'electron/ipc/adapters.ts', 'electron/ipc/integrations.ts', 'electron/ipc/onboarding.ts',
   ]
   const offenders: string[] = []
