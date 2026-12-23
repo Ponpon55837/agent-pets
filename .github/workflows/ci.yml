@@ -98,6 +98,9 @@ jobs:
       - name: Plugin data access in a real Electron
         run: xvfb-run -a node scripts/e2e-plugin-data.mjs
 
+      - name: Panel dialogs and permission bubble layout in a real Electron
+        run: xvfb-run -a node scripts/e2e-ui-layout.mjs
+
       # 原本只在 release 才檢查；提早在 PR 失敗，避免 release 建置到一半才發現
       - name: Check renderer bundle size budget
         run: pnpm check:bundle-size

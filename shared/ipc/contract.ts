@@ -208,6 +208,7 @@ export const IPC = {
         status?: PermissionRequestStatus
         error?: 'not_found' | 'invalid_decision' | 'conflict'
       }, [{ requestId: string; decision: PermissionDecisionValue }]>('permission-decide', 'app', (requestId, decision) => [{ requestId, decision }]),
+    reportShownPermission: send<(requestId: string | null) => void>('permission-shown', 'pet'),
     listPermissionAudit: invoke<() => PermissionAuditEntry[]>('permission-audit-list', 'panel'),
     clearPermissionAudit: invoke<() => { ok: boolean }>('permission-audit-clear', 'panel'),
   },

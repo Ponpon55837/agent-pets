@@ -114,6 +114,7 @@
   "reportContentHeight": ["send","pet-content-height","pet"],
   "reportInstalledPluginIssue": ["invoke","plugin-report-issue","panel"],
   "reportRendererError": ["send","renderer-error-report","app"],
+  "reportShownPermission": ["send","permission-shown","pet"],
   "requestPetHide": ["send","pet-hide-request","pet"],
   "resetGrowth": ["invoke","growth-reset","panel"],
   "resetPanelSize": ["send","panel-reset-size","panel"],
