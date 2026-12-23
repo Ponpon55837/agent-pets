@@ -2,8 +2,9 @@
 // issue #57 可在 CI 重現的連接埠情境，一律經過插件實際呼叫的 PluginLocalPortsController。
 // 會用 sudo、docker、systemd 與 WSL 建立環境，只在用完即丟的 CI runner 上跑（--only 可挑情境）。
 import { execFile, spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -57,9 +58,18 @@ async function waitEntries(port, accept = found => found.length > 0) {
   }
 }
 
-/** 確認框一律取消：`cancelled` 代表通過保護規則、使用者按確定就會結束它。 */
 async function inspect(port, accept) {
-  const { ports, found } = await waitEntries(port, accept)
+  return verdicts(await waitEntries(port, accept))
+}
+
+/** 不等它出現：用在預期可能不列出的情境。 */
+async function inspectNow(port) {
+  const ports = controller()
+  return verdicts({ ports, found: await entriesFor(ports, port) })
+}
+
+/** 確認框一律取消：`cancelled` 代表通過保護規則、使用者按確定就會結束它。 */
+async function verdicts({ ports, found }) {
   const results = []
   for (const entry of found) {
     const attempt = await ports.terminate(PLUGIN, entry.id, true)
@@ -125,27 +135,152 @@ async function dockerScenario() {
   check('docker 容器發佈的 port（rootful）', '只顯示 port（docker-proxy 屬於 root，via 無法判斷），不能結束', results, portOnly(results))
 }
 
+const CONTAINER_IMAGE = 'docker.io/library/busybox:latest'
+const CONTAINER_SERVER = ['httpd', '-f', '-p', '8080']
+const forwarded = results => results.length > 0
+  && results.every(r => r.verdict === 'process_protected' && (r.name === null ? r.via === null : r.via === 'container'))
+
+/** 發佈一個 port 並檢查；`holder` 是 root 看到的真正持有者，供報告對照。 */
+async function publishedPort(label, tool, args, env = process.env) {
+  const id = (await command(tool, ['run', '-d', '-p', '8080', ...args, CONTAINER_IMAGE, ...CONTAINER_SERVER], { env })).trim().split('\n').at(-1)
+  try {
+    const mapping = (await command(tool, ['port', id, '8080/tcp'], { env })).trim().split('\n')[0]
+    const port = Number(mapping.slice(mapping.lastIndexOf(':') + 1))
+    const results = await inspect(port)
+    const holder = process.platform === 'linux'
+      ? await command('sudo', ['-n', 'ss', '-Hltnp', `sport = :${port}`])
+      : await command('sudo', ['-n', '/usr/sbin/lsof', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'])
+    console.log(`HOLDER ${label}: ${holder.trim()}`)
+    check(label, '看得到名稱時 via=container，看不到時只顯示 port；都不能結束', results, forwarded(results))
+  } finally {
+    quiet(tool, ['rm', '-f', id], { env })
+  }
+}
+
+async function allowUserNamespaces() {
+  // 理由見 docs/dev/e2e-without-keychain.md。
+  await command('sudo', ['-n', 'sysctl', '-w', 'kernel.apparmor_restrict_unprivileged_userns=0'])
+}
+
+async function rootlessDockerScenario() {
+  await allowUserNamespaces()
+  await enableUserSystemd()
+  const version = (await command('docker', ['version', '--format', '{{.Server.Version}}'])).trim()
+  const directory = mkdtempSync(join(tmpdir(), 'agent-pets-rootless-'))
+  cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
+  const archive = join(directory, 'extras.tgz')
+  await command('curl', ['-fsSL', '-o', archive, `https://download.docker.com/linux/static/stable/x86_64/docker-rootless-extras-${version}.tgz`])
+  await command('tar', ['-xzf', archive, '-C', directory, '--strip-components=1'])
+  for (const [network, driver] of [['slirp4netns', 'builtin'], ['slirp4netns', 'slirp4netns'], ['pasta', 'implicit']]) {
+    const env = {
+      ...process.env, PATH: `${directory}:${process.env.PATH}`, HOME: join(directory, `home-${driver}`),
+      DOCKERD_ROOTLESS_ROOTLESSKIT_NET: network, DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER: driver,
+      XDG_RUNTIME_DIR: join(directory, `run-${driver}`),
+    }
+    mkdirSync(env.HOME)
+    mkdirSync(env.XDG_RUNTIME_DIR, { mode: 0o700 })
+    const daemon = spawn(join(directory, 'dockerd-rootless.sh'), [], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    let log = ''
+    for (const stream of [daemon.stdout, daemon.stderr]) stream.on('data', chunk => { log += chunk })
+    const stop = () => { try { process.kill(-daemon.pid, 'SIGTERM') } catch {} }
+    cleanups.push(stop)
+    const client = { ...env, DOCKER_HOST: `unix://${env.XDG_RUNTIME_DIR}/docker.sock` }
+    const label = `rootless Docker 發佈的 port（${network}＋${driver}）`
+    try {
+      const deadline = Date.now() + WAIT_MS
+      while (quiet('docker', ['info'], { env: client }).status !== 0) {
+        if (Date.now() > deadline) throw new Error(`the rootless daemon did not start: ${log.slice(-1500)}`)
+        await sleep(500)
+      }
+      await publishedPort(label, 'docker', [], client)
+    } catch (error) {
+      record(label, '情境可以建立', `錯誤：${error.message.slice(0, 1800)}`, 'FAIL')
+    } finally {
+      stop()
+    }
+  }
+}
+
+async function rootlessPodmanScenario() {
+  await allowUserNamespaces()
+  console.log(await command('podman', ['--version']))
+  for (const network of [null, 'bridge', 'slirp4netns', 'slirp4netns:port_handler=slirp4netns', 'pasta']) {
+    const label = `rootless Podman 發佈的 port（${network ?? '預設網路'}）`
+    try {
+      await publishedPort(label, 'podman', network ? ['--network', network] : [])
+    } catch (error) {
+      record(label, '情境可以建立', `錯誤：${error.message.slice(0, 1000)}`, 'FAIL')
+    }
+  }
+}
+
+async function colimaScenario() {
+  await publishedPort('Docker（colima）發佈的 port', 'docker', [])
+}
+
+async function terminalScenario() {
+  const directory = mkdtempSync(join(homedir(), 'agent-pets-terminal-'))
+  cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
+  for (const app of ['Terminal', 'iTerm']) {
+    const port = await freePort()
+    const pidFile = join(directory, `${app}.pid`)
+    const script = join(directory, `${app}.command`)
+    writeFileSync(join(directory, 'server.js'), "require('node:net').createServer().listen(Number(process.argv[2]),'127.0.0.1',()=>require('node:fs').writeFileSync(process.argv[3],String(process.pid)))")
+    writeFileSync(script, `#!/bin/zsh -l\n'${process.execPath}' '${directory}/server.js' ${port} '${pidFile}'\n`, { mode: 0o755 })
+    const opened = app === 'Terminal'
+      ? spawnSync('open', ['-a', app, script], { encoding: 'utf8' })
+      : spawnSync('osascript', ['-e', `tell application "iTerm" to create window with default profile command "${script}"`], { encoding: 'utf8', timeout: 60_000 })
+    console.log(`${app}: ${opened.status} ${opened.stdout}${opened.stderr}`)
+    const deadline = Date.now() + WAIT_MS
+    while (!existsSync(pidFile) && Date.now() < deadline) await sleep(500)
+    if (!existsSync(pidFile)) { spawnSync('screencapture', ['-x', join(process.env.RUNNER_TEMP ?? directory, `${app}.png`)]); record(`${app} 裡啟動的 server`, '情境可以建立', '終端機沒有執行腳本', 'FAIL'); continue }
+    const pid = Number(readFileSync(pidFile, 'utf8'))
+    const chain = []
+    for (let current = pid; current > 1;) {
+      const [, parent, name] = /^\s*(\d+)\s+(.*)$/.exec((await command('ps', ['-o', 'ppid=,comm=', '-p', String(current)])).trim())
+      chain.push(name)
+      current = Number(parent)
+    }
+    console.log(`${app} process chain: ${chain.join(' <- ')}`)
+    const results = await inspect(port)
+    record(`${app} 裡啟動的 server`, 'name=node、pid 正確、owned、可以結束', `${describe(results)}；pid ${results[0]?.pid === pid ? '相符' : '不符'}；來源 ${chain.at(-1)}`,
+      results.length === 1 && results[0].name === 'node' && results[0].pid === pid && results[0].owned && results[0].offered && chain.some(name => name.includes(app)) ? 'PASS' : 'FAIL')
+    process.kill(pid, 'SIGKILL')
+  }
+}
+
 async function systemdScenario(user) {
   const unit = `agent-pets-ci-${user ? 'user' : 'system'}`
   const port = await freePort()
   const scope = user ? ['--user'] : []
   const run = (tool, args) => user ? command(tool, [...scope, ...args]) : command('sudo', ['-n', tool, ...args])
   cleanups.push(() => quiet(user ? 'systemctl' : 'sudo', [...(user ? scope : ['-n', 'systemctl']), 'stop', `${unit}.socket`, `${unit}.service`]))
-  await run('systemd-run', [`--unit=${unit}`, `--socket-property=ListenStream=127.0.0.1:${port}`, '/bin/sleep', '600'])
+  const trigger = async () => {
+    await canConnect(port)
+    await run('systemctl', ['is-active', `${unit}.service`])
+  }
+  await run('systemd-run', [...(user ? [] : [`--uid=${userInfo().uid}`]), `--unit=${unit}`, `--socket-property=ListenStream=127.0.0.1:${port}`, '/bin/sleep', '600'])
   const before = await inspect(port)
   const label = user ? 'systemd --user 的 socket activation' : 'systemd 系統層 socket activation'
   if (!user) {
     check(`${label}（尚未啟動服務）`, '只顯示 port（socket 由 root 的 pid 1 持有），不能結束', before, portOnly(before))
+    await trigger()
+    const after = await inspect(port)
+    check(`${label}（服務以目前使用者執行）`, '只顯示 port（socket 仍屬於 root），不能結束', after, portOnly(after))
     return
   }
   // 使用者的 systemd 帶有額外的 capability 時，同一個使用者也讀不到它的 /proc/<pid>/fd，名稱就會是 null。
   check(`${label}（尚未啟動服務）`, '列出 port，持有者是使用者的 systemd 或查不到，不能提供結束', before,
     before.length > 0 && before.every(result => ['systemd', null].includes(result.name) && !result.offered))
-  quiet(process.execPath, ['-e', `const s=require('node:net').connect(${port},'127.0.0.1',()=>s.end());s.on('error',()=>{})`])
-  await run('systemctl', ['is-active', `${unit}.service`])
+  await trigger()
   const after = await inspect(port, found => found.length > 1)
   check(`${label}（服務已啟動）`, '可結束服務本身，但不能提供結束 systemd', after,
     after.some(result => result.offered) && after.every(result => result.offered === (result.name !== 'systemd')))
+  const ports = controller(createProcessControl(), async () => true)
+  const service = (await entriesFor(ports, port)).find(entry => entry.processName === 'sleep')
+  const ended = await ports.terminate(PLUGIN, service.id, true)
+  record(`${label}（結束服務）`, 'still_listening：程序結束，但 systemd 仍開著 port', `結束→${ended.ok ? ended.value.result : ended.error}`,
+    ended.ok && ended.value.result === 'still_listening' ? 'PASS' : 'FAIL')
 }
 
 async function enableUserSystemd() {
@@ -158,6 +293,42 @@ async function enableUserSystemd() {
     await sleep(500)
   }
 }
+
+const canConnect = port => new Promise(done => {
+  const socket = connect({ port, host: '127.0.0.1', timeout: 3_000 })
+  socket.once('connect', () => { socket.destroy(); done(true) })
+  for (const event of ['error', 'timeout']) socket.once(event, () => { socket.destroy(); done(false) })
+})
+
+async function wslServer() {
+  const port = await freePort()
+  const server = spawn('wsl.exe', ['-d', WSL_DISTRO, '--', 'sh', '-c', `while true; do nc -l -p ${port}; done`], { stdio: 'ignore' })
+  try {
+    const listening = `for i in $(seq 100); do netstat -ltn | grep -q ':${port} ' && exit 0; sleep 0.2; done; exit 1`
+    await command('wsl.exe', ['-d', WSL_DISTRO, '--', 'sh', '-c', listening])
+    const networking = (await command('wsl.exe', ['-d', WSL_DISTRO, '--', 'sh', '-c', 'wslinfo --networking-mode']).catch(error => `unknown (${error.message.split('\n')[0]})`)).trim()
+    await sleep(3_000)
+    const results = await inspectNow(port)
+    return { port, results, networking, reachable: await canConnect(port) }
+  } finally {
+    server.kill('SIGKILL')
+  }
+}
+
+const WSL_MODES = [
+  {
+    name: 'NAT', config: null, networking: 'nat', expected: '由 wslrelay.exe 轉發：via=wsl、不能結束',
+    passed: (results, reachable) => reachable && results.length > 0 && results.every(r => r.via === 'wsl' && r.verdict === 'process_protected'),
+  },
+  {
+    name: 'NAT、localhostForwarding=false', config: 'localhostForwarding=false', networking: 'nat', expected: 'Windows 連不到，也不列出',
+    passed: (results, reachable) => !reachable && results.length === 0,
+  },
+  {
+    name: 'Mirrored', config: 'networkingMode=mirrored', networking: 'mirrored', expected: 'Windows 連得到；沒有 Windows 程序在監聽，所以不列出，有列出時不能結束',
+    passed: (results, reachable) => reachable && results.every(r => !r.offered),
+  },
+]
 
 const WSL_DISTRO = 'agentpetsci'
 const ALPINE_ROOTFS = 'https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.0-x86_64.tar.gz'
@@ -190,16 +361,24 @@ async function wslScenario() {
     record(WSL_SCENARIO, 'via=wsl、不能結束', `沒有驗證：${failures.join('；')}`, 'SKIP')
     return
   }
-  const port = await freePort()
-  const server = spawn('wsl.exe', ['-d', WSL_DISTRO, '--', 'sh', '-c', `while true; do nc -l -p ${port}; done`], { stdio: 'ignore' })
-  cleanups.push(() => server.kill('SIGKILL'))
-  const results = await inspect(port)
-  if (version === 2) {
-    check(`${WSL_SCENARIO}（WSL2 NAT）`, '由 wslrelay.exe 轉發：via=wsl、不能結束', results,
-      results.length > 0 && results.every(r => r.via === 'wsl' && r.verdict === 'process_protected'))
-  } else {
+  if (version === 1) {
     // 文件只描述轉發的情況；WSL1 沒有轉發程序，這裡只記錄觀察結果。
+    const { port, results } = await wslServer()
+    console.log(`WSL1 port ${port}`)
     record(`${WSL_SCENARIO}（WSL1）`, `文件未定義（WSL2 不可用：${failures.join('；')}）`, describe(results), 'INFO')
+    return
+  }
+  console.log((await command('wsl.exe', ['--version'], { encoding: 'utf16le' }).catch(error => String(error))).trim())
+  const config = join(homedir(), '.wslconfig')
+  if (existsSync(config)) throw new Error(`${config} already exists`)
+  cleanups.push(() => rmSync(config, { force: true }))
+  for (const mode of WSL_MODES) {
+    if (mode.config) writeFileSync(config, `[wsl2]\n${mode.config}\n`)
+    await command('wsl.exe', ['--shutdown'])
+    const { results, reachable, networking } = await wslServer()
+    const scenario = `${WSL_SCENARIO}（WSL2 ${mode.name}）`
+    const actual = `${describe(results)}；Windows 連 127.0.0.1 ${reachable ? '成功' : '失敗'}；wslinfo=${networking}`
+    record(scenario, mode.expected, actual, networking !== mode.networking ? 'SKIP' : mode.passed(results, reachable) ? 'PASS' : 'FAIL')
   }
 }
 
@@ -266,6 +445,10 @@ const SCENARIOS = {
       await systemdScenario(true)
     },
   },
+  'docker-rootless': { platforms: ['linux'], changesMachine: true, run: rootlessDockerScenario },
+  'podman-rootless': { platforms: ['linux'], changesMachine: true, run: rootlessPodmanScenario },
+  terminals: { platforms: ['darwin'], changesMachine: true, explicit: true, run: terminalScenario },
+  colima: { platforms: ['darwin'], changesMachine: true, explicit: true, run: colimaScenario },
   wsl: { platforms: ['win32'], changesMachine: true, run: wslScenario },
 }
 
@@ -277,7 +460,7 @@ const close = () => {
 const disarm = guard(close, { watchdogMs: 12 * 60_000, onWatchdog: () => console.error('SCENARIOS FAIL: watchdog fired') })
 
 const onlyIndex = process.argv.indexOf('--only')
-const selected = onlyIndex >= 0 ? process.argv[onlyIndex + 1].split(',') : Object.keys(SCENARIOS)
+const selected = onlyIndex >= 0 ? process.argv[onlyIndex + 1].split(',') : Object.keys(SCENARIOS).filter(name => !SCENARIOS[name].explicit)
 
 try {
   console.log(`SCENARIOS: ${process.platform}/${process.arch}`)
