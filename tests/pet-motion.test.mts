@@ -173,14 +173,41 @@ test('resizing stays inside the work area and applies at once while hidden', t =
   assert.deepEqual(h.bounds(), { x: 0, y: 0, width: 600, height: 1_600 })
 })
 
-test('a mini or docked pet only remembers the new size', t => {
+test('a mini or docked pet only remembers the new size, standing where it stood', t => {
   const h = setup(t)
   h.placement.setMode('mini')
   const mini = h.bounds()
   h.motion.resize({ width: 400, height: 500 })
   t.mock.timers.tick(208)
   assert.deepEqual(h.bounds(), mini)
-  assert.deepEqual(h.placement.normalBounds(), { ...start, width: 400, height: 500 })
+  assert.deepEqual(h.placement.normalBounds(), { x: 730, y: 350, width: 400, height: 500 })
+  h.placement.setMode('normal')
+  assert.deepEqual(bottomCentre(h.bounds()), bottomCentre(start))
+})
+
+test('a display change during a walk or resize is not undone by the running animation', t => {
+  for (const move of ['walk', 'resize'] as const) {
+    const h = setup(t)
+    if (move === 'walk') h.motion.walk(24)
+    else h.motion.resize({ width: 400, height: 500 })
+    t.mock.timers.tick(32)
+    h.placement.rehomeForDisplayChange()
+    const rehomed = h.bounds()
+    assert.deepEqual(rehomed, h.placement.normalBounds())
+    const moves = h.count('bounds')
+    t.mock.timers.tick(1_000)
+    assert.deepEqual(h.bounds(), rehomed)
+    assert.equal(h.count('bounds'), moves)
+    t.mock.timers.reset()
+  }
+})
+
+test('the pet does not start walking while it is being resized', t => {
+  const h = setup(t)
+  h.motion.resize({ width: 400, height: 500 })
+  h.motion.walk(24)
+  t.mock.timers.tick(1_000)
+  assert.deepEqual(h.bounds(), { x: 730, y: 350, width: 400, height: 500 })
 })
 
 test('shrinking to mini during a resize is not undone by the running animation', t => {

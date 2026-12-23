@@ -15,6 +15,12 @@ export function useSetupTools() {
   const local = ref<Partial<Record<AgentAdapterId, ToolLocalState>>>({})
   const tools = computed<ToolStatus[]>(() => adapters.value.map(adapter => ({ ...adapter, ...local.value[adapter.id] })))
 
+  // 測試、診斷與真實事件都是針對當時的設定；設定一改就不再成立。
+  function forgetResults(target: AgentAdapterId | 'all') {
+    if (target === 'all') local.value = {}
+    else delete local.value[target]
+  }
+
   function patch(id: AgentAdapterId, state: ToolLocalState) {
     local.value[id] = { ...local.value[id], ...state }
   }
@@ -82,7 +88,7 @@ export function useSetupTools() {
       ? [target]
       : tools.value.filter(tool => tool.installable).map(tool => tool.id)
     for (const adapterId of targets) {
-      patch(adapterId, { verifiedAt: undefined, testError: undefined, outcome: undefined })
+      forgetResults(adapterId)
       try {
         const result = await backend()?.installAdapter(adapterId)
         const outcome: InstallOutcome = result?.outcome ?? {
@@ -124,6 +130,7 @@ export function useSetupTools() {
       if (result && !result.ok) {
         installError.value = translateBackendError(result.error || t('onboarding.removeFailed'))
       } else {
+        forgetResults(target)
         removalNotice.value = t(target === 'all' ? 'onboarding.cleanupDone' : 'onboarding.removeDone')
       }
     } catch {

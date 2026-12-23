@@ -120,6 +120,24 @@ test('losing focus hides the panel unless it is pinned, modal, or covered by a f
   }
 })
 
+test('pinning the panel or opening a modal while the blur delay runs keeps it open', t => {
+  for (const lock of [{ pinned: true }, { modal: true }]) {
+    const h = setup(t)
+    h.visible.panel = true
+    h.presence.onPanelBlurred()
+    h.presence.setBlurLock(lock)
+    t.mock.timers.tick(PANEL_BLUR_HIDE_DELAY_MS)
+    assert.equal(h.visible.panel, true)
+    t.mock.timers.reset()
+  }
+})
+
+test('opening the panel expands a docked pet before sizing and showing the panel', t => {
+  const h = setup(t)
+  h.presence.showPanel()
+  assert.deepEqual(h.log.filter(entry => ['expand', 'size', 'panel.show'].includes(entry)), ['expand', 'size', 'panel.show'])
+})
+
 test('dispose and a closed panel cancel the pending hide; the modal lock ends with the panel', t => {
   const h = setup(t)
   for (const stop of [h.presence.dispose, h.presence.onPanelClosed]) {

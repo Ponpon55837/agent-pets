@@ -1,5 +1,4 @@
-import { computed, watch } from 'vue'
-import { backend } from '#src/backend.ts'
+import { computed } from 'vue'
 import { t } from '#src/i18n.ts'
 import type { AgentFamilyKey, AgentSession, AgentSource, AgentState } from '#shared/types/agent.ts'
 import {
@@ -158,12 +157,6 @@ export function useSessionViews(deps: SessionViewsDeps) {
       if (session) session.noticeDismissed = true
     }
   }
-  function resizePetWindow() {
-    backend()?.resizeWindow(scaledW.value, scaledH.value)
-  }
-
-  // Either window's store fires this; main re-applies the same bounds harmlessly.
-  watch([scaledW, scaledH], resizePetWindow, { immediate: true })
 
   return {
     sessionList,
@@ -174,6 +167,7 @@ export function useSessionViews(deps: SessionViewsDeps) {
     familyLines,
     isMultiPet,
     scaledW,
+    scaledH,
     highestPrioritySession,
     currentState,
     activePetId,

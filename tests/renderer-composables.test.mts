@@ -347,13 +347,14 @@ test('a battery reading never cancels the power saving the main process asked fo
   }
 })
 
-function setupBackend() {
+function setupBackend(answers: Parameters<typeof fakeBackend>[0] = {}) {
   const adapter = (id: string, source: string) => ({ id, sources: [source], testSource: source, displayName: id, installable: true, health: 'ready' })
   return fakeBackend({
     checkIntegration: () => Promise.resolve({ adapters: [adapter('claude-code', 'claude-code'), adapter('codex', 'codex')] }),
     installAdapter: () => Promise.resolve({ ok: false }),
     testIntegration: () => Promise.resolve({ ok: true, verifiedAt: 123 }),
     diagnoseAdapter: () => Promise.resolve({ ok: true, report: { checks: [] } }),
+    ...answers,
   })
 }
 
@@ -391,6 +392,26 @@ test('useSetupTools shows a real event that arrives after a refresh, and keeps i
   assert.equal(result.tools.value[0].realEvent?.source, 'claude-code')
   await result.detectTools()
   assert.equal(result.tools.value[0].realEvent?.source, 'claude-code')
+  unmount()
+})
+
+test('useSetupTools forgets every earlier result once the integration is reinstalled or removed', async () => {
+  const fake = setupBackend({ uninstallAdapter: async () => ({ ok: true }) })
+  const { result, unmount } = mount(() => useSetupTools())
+  await flush()
+  const receiveEvent = () => {
+    result.waitForRealEvent(result.tools.value[0])
+    fake.emit('onAgentStatusEvent', { source: 'claude-code' })
+    assert.equal(result.tools.value[0].realEvent?.source, 'claude-code')
+  }
+  receiveEvent()
+  await result.install('claude-code')
+  assert.equal(result.tools.value[0].realEvent, undefined)
+  receiveEvent()
+  result.requestRemoval('claude-code')
+  await result.confirmRemoval()
+  assert.equal(result.tools.value[0].realEvent, undefined)
+  assert.equal(result.tools.value[0].outcome, undefined)
   unmount()
 })
 

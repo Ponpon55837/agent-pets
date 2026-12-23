@@ -1,7 +1,7 @@
 import type { BrowserWindow, Point } from 'electron'
 import { clamp } from '#shared/utils/number.ts'
 import { clampDraggedBounds, spriteRect } from '../pet-drag.ts'
-import { clampWindowBounds, type WindowBounds } from '../pet-window-mode.ts'
+import { clampWindowBounds, feetOf, standingAt, type WindowBounds } from '../pet-window-mode.ts'
 import { RESIZE_PERSIST_DELAY_MS, WALK_PERSIST_DELAY_MS, type PetPlacement } from './pet-placement.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
 
@@ -39,16 +39,6 @@ function easeOutCubic(progress: number): number {
   return 1 - Math.pow(1 - progress, 3)
 }
 
-/** 視窗底部中央：寵物的腳。 */
-function feetOf(bounds: WindowBounds): Point {
-  return { x: bounds.x + Math.round(bounds.width / 2), y: bounds.y + bounds.height }
-}
-
-/** 腳在 `feet`、尺寸為 `size` 的視窗。 */
-function standingAt<Size extends { width: number; height: number }>(feet: Point, size: Size): WindowBounds {
-  return { x: feet.x - Math.round(size.width / 2), y: feet.y - size.height, width: size.width, height: size.height }
-}
-
 function createTimerSlot() {
   let handle: ReturnType<typeof setInterval> | null = null
   const stop = (): void => {
@@ -74,12 +64,16 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
   /** 拖曳的起點，只在 drag 進行中有意義。尺寸固定：混合 DPI 下 setPosition 會讓視窗變大，用原始尺寸 setBounds 不會。 */
   let grab = { bounds: { x: 0, y: 0, width: 0, height: 0 }, cursor: { x: 0, y: 0 } }
 
-  /** 每一格依進度 0→1 設定 bounds；視窗消失或已離開一般模式就停，否則會把迷你視窗又撐大。 */
-  function tween(timer: ReturnType<typeof createTimerSlot>, durationMs: number, frame: (progress: number) => WindowBounds, onFrame?: () => void, onDone?: () => void): void {
+  /**
+   * 每一格依進度 0→1 設定 bounds，終點就是 placement 記錄的一般位置。
+   * 終點被換掉（切換模式、螢幕變動、另一次移動）就停，否則會把視窗推回過期的位置或把迷你視窗又撐大。
+   */
+  function tween(timer: ReturnType<typeof createTimerSlot>, target: WindowBounds, durationMs: number, frame: (progress: number) => WindowBounds, onFrame?: () => void, onDone?: () => void): void {
     const startedAt = now()
+    placement.setNormalBounds(target)
     timer.start(() => {
       const window = liveWindow(windows.pet())
-      if (!window || placement.mode() !== 'normal') {
+      if (!window || placement.normalBounds() !== target) {
         timer.stop()
         return
       }
@@ -155,10 +149,9 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
     const target = clampWindowBounds({ ...from, x: from.x + deltaX }, display.workArea)
     if (placement.displayForBounds(target).id !== display.id) return
     if (target.x === from.x && target.y === from.y) return
-    tween(walking, WALK_TWEEN_MS, progress => ({ ...target, x: Math.round(from.x + (target.x - from.x) * progress) }), undefined, () => {
+    tween(walking, target, WALK_TWEEN_MS, progress => ({ ...target, x: Math.round(from.x + (target.x - from.x) * progress) }), undefined, () => {
       placement.schedulePersist(WALK_PERSIST_DELAY_MS)
     })
-    placement.setNormalBounds(target)
   }
 
   function resize(size: { width: number; height: number }): void {
@@ -183,10 +176,11 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
     if (drag.active()) {
       // 拖曳獨占視窗：新尺寸成為拖曳的新起點，不另外補間。
       window.setBounds(target)
+      placement.setNormalBounds(target)
       grab = { bounds: target, cursor: deps.cursorPoint() }
     } else if (window.isVisible()) {
       // 面板內容以 200ms 淡入，視窗尺寸跟著補間才不會搶在淡入前跳到新尺寸。
-      tween(resizing, RESIZE_TWEEN_MS, progress => {
+      tween(resizing, target, RESIZE_TWEEN_MS, progress => {
         const eased = easeOutCubic(progress)
         const mix = (key: keyof WindowBounds) => Math.round(from[key] + (target[key] - from[key]) * eased)
         return { x: mix('x'), y: mix('y'), width: mix('width'), height: mix('height') }
@@ -194,9 +188,9 @@ export function createPetMotion(deps: PetMotionDeps): PetMotion {
     } else {
       resizing.stop()
       window.setBounds(target)
+      placement.setNormalBounds(target)
       deps.repositionPanel()
     }
-    placement.setNormalBounds(target)
     placement.schedulePersist(RESIZE_PERSIST_DELAY_MS)
   }
 

@@ -7,8 +7,10 @@ import {
   EDGE_TRIGGER_DISTANCE_PX,
   clampWindowBounds,
   edgeWindowBounds,
+  feetOf,
   miniWindowBounds,
   nearestEdge,
+  standingAt,
   type WindowBounds,
   type WorkArea,
 } from '../pet-window-mode.ts'
@@ -286,7 +288,7 @@ export function createPetPlacement(deps: PetPlacementDeps): PetPlacement {
     setNormalBounds: bounds => { normal = bounds },
     resizeNormalBounds: size => {
       const base = normal ?? livePet()?.getBounds()
-      if (base) normal = { ...base, ...size }
+      if (base) normal = standingAt(feetOf(base), size)
     },
     applyMode,
     setMode,

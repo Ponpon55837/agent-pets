@@ -137,7 +137,7 @@ const EXPECTED_STATE = [
   'presentationSay', 'progression', 'projectPets', 'projectPetsEnabled', 'projectPetsError', 'projectPetsLoading',
   'quotaByFamily', 'quotaError', 'quotaLoading', 'quotaRefreshMs', 'quotaSettleDelayMs',
   'quotaSettleMinIntervalMs', 'quotaStaleSignal', 'quotaThrottleSec', 'quotaUsage', 'reactionsActive',
-  'reactionsEnabled', 'recentAwards', 'rightClickHideEnabled', 'scaledW', 'selectedPet',
+  'reactionsEnabled', 'recentAwards', 'rightClickHideEnabled', 'scaledH', 'scaledW', 'selectedPet',
   'sessionJumpEnabled', 'sessionJumpSwitchAppEnabled', 'sessionList', 'sessions', 'shimejiEnabled',
   'showProjectMcpPanel', 'showWizard', 'soundEnabled', 'soundOnError', 'soundOnPermission', 'soundOnSuccess',
   'soundVolume', 'toast', 'toastPaused', 'toastRemainingMs', 'unreadResults', 'visiblePets',

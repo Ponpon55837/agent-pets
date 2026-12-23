@@ -163,6 +163,9 @@ watch(() => store.petScale, (v) => {
 // Only the pet renderer publishes (the panel must not become a second source of truth);
 // the getter returns a fresh object per heartbeat, so compare a content signature before IPC.
 if (!isPanelWindow) {
+  watch([() => store.scaledW, () => store.scaledH], ([width, height]) => {
+    backend()?.resizeWindow(width, height)
+  }, { immediate: true })
   let lastPresentationKey = ''
   watch(
     () => {

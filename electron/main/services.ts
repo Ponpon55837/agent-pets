@@ -2,7 +2,6 @@ import { join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, powerMonitor, safeStorage, screen, session, shell, WebContentsView } from 'electron'
 import tokensCss from '#shared/styles/tokens.css?raw'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
-import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import { clamp } from '#shared/utils/number.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
@@ -64,6 +63,7 @@ import { requestPluginNetwork } from './plugin-network-request.ts'
 import { createPluginService } from './plugin-service.ts'
 import { createPluginSuite } from './plugin-suite.ts'
 import { resolveLocalPorts } from './ports.ts'
+import { applyPreferenceEffects } from './preference-effects.ts'
 import { createPreferencesService } from './preferences-service.ts'
 import { createPresentationService } from './presentation-service.ts'
 import { createProjectRoutingService } from './project-routing-service.ts'
@@ -182,7 +182,11 @@ export function createMainServices(options: MainServicesOptions) {
     ),
     capabilities: () => visibility.capabilities(),
     setLocale,
-    onUpdated: applyPreferences,
+    onUpdated: (previous, next) => applyPreferenceEffects({
+      placement, visibility, permission, presentation, growth, broadcasts,
+      feed: () => plugins.suite()?.feed ?? null,
+      rebuildTray: () => desktopShell.rebuildTray(),
+    }, previous, next),
     onCapabilitiesChanged: next => {
       broadcasts.preferences(next)
       permission.scheduleSync()
@@ -483,23 +487,6 @@ export function createMainServices(options: MainServicesOptions) {
       await plugins.suite()?.themes.handleRequest(url, method) ?? new Response('Not found', { status: 404 })
     ),
   })
-
-  /** 偏好變更的副作用，依序執行。 */
-  function applyPreferences(previous: DesktopPreferences, next: DesktopPreferences): void {
-    if (previous.dndEnabled !== next.dndEnabled) plugins.suite()?.feed.onVisibilityChanged()
-    if (previous.claudePermissionRespondEnabled !== next.claudePermissionRespondEnabled
-      || previous.claudePermissionWaitSeconds !== next.claudePermissionWaitSeconds) permission.applyClaudeRespond(next)
-    if (!next.edgeModeEnabled && placement.mode() === 'edge') placement.applyMode({ mode: 'normal' })
-    visibility.applyCaptureProtection()
-    visibility.applyMacFullscreenPolicy()
-    visibility.applyFullscreenState()
-    visibility.refreshFullscreenDetector()
-    if (!next.presentationMcpEnabled || next.dndEnabled) presentation.clear()
-    desktopShell.rebuildTray()
-    broadcasts.preferences(next)
-    permission.scheduleSync()
-    if (!previous.achievementsEnabled && next.achievementsEnabled) growth.reconcileFromHistory()
-  }
 
   // 渲染端重新載入後沒有任何狀態，全部重送一次。
   function resyncRenderers(): void {
