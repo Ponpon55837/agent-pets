@@ -7,11 +7,11 @@ import Icon from '#src/components/ui/Icon.vue'
 import Spinner from '#src/components/ui/Spinner.vue'
 import { usePluginController } from '#src/composables/plugin/context.ts'
 
-const {
-  panelViewPlugin, panelViewMaximized, panelViewError, panelViewOpenToken, pluginName, pluginIconUrl, hidePluginIcon,
-  localizedError, togglePluginPanelViewMaximized, closePluginPanelView, reloadPluginPanelView,
-  openPluginDetailFromPanel, requestReport,
-} = usePluginController()
+const controller = usePluginController()
+const { localizedError } = controller.shell
+const { pluginName, pluginIconUrl, hidePluginIcon } = controller.list
+const { requestReport } = controller.detail
+const { panelViewPlugin, panelViewMaximized, panelViewError, panelViewOpenToken, togglePluginPanelViewMaximized, closePluginPanelView, reloadPluginPanelView, openPluginDetailFromPanel } = controller.panelView
 const emit = defineEmits<{ frame: [el: HTMLElement | null]; content: [el: HTMLElement | null] }>()
 
 const SLOW_LOAD_MS = 5000

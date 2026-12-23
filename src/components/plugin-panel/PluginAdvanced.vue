@@ -7,11 +7,11 @@ import Card from '#src/components/ui/Card.vue'
 import NumberField from '#src/components/ui/NumberField.vue'
 import ToggleRow from '#src/components/ui/ToggleRow.vue'
 import { usePluginController } from '#src/composables/plugin/context.ts'
+import { resourceBoundText, resourceInputValue } from '#src/utils/plugin-resource-limits.ts'
 
-const {
-  snapshot, busy, loading, resourceFields, updateGlobalPreferences, updateResourceLimit,
-  resourceInputValue, resourceBoundText,
-} = usePluginController()
+const controller = usePluginController()
+const { snapshot, busy, loading } = controller.shell
+const { resourceFields, updateGlobalPreferences, updateResourceLimit } = controller.preferences
 
 const customize = ref(false)
 const usingDefaults = computed(() => resourceFields.every(

@@ -21,12 +21,14 @@ test('the inbox falls back to all plugins when the filtered plugin is cleared', 
   const records = ref([record('alpha'), record('beta')])
   const cleared: (string | undefined)[] = []
   const { root, unmount } = mountComponent(PluginNotificationInbox, {}, app => app.provide(PLUGIN_PANEL_CONTROLLER, {
+    notifications: {
     visibleNotifications: computed(() => records.value),
     notificationSource: (entry: ReturnType<typeof record>) => entry.item.pluginId,
     markNotificationRead() {}, markAllNotificationsRead() {}, openNotificationLink() {},
     clearNotifications: (pluginId?: string) => {
       cleared.push(pluginId)
       records.value = records.value.filter(entry => pluginId && entry.item.pluginId !== pluginId)
+    },
     },
   // 只提供收件匣用到的成員。
   } as unknown as PluginPanelController))

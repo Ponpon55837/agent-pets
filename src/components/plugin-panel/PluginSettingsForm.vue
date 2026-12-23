@@ -10,11 +10,10 @@ import Select from '#src/components/ui/Select.vue'
 import { usePluginController } from '#src/composables/plugin/context.ts'
 import type { SettingErrorCode } from '#src/utils/plugin-settings-form.ts'
 
-const {
-  loading, isBusy, selectedPluginId, selectedPlugin, pluginSettings, settingsDraft, secretDrafts, settingsErrors,
-  settingsDirty, pendingSecretRemoveKey, settingTitle, settingValue, updateSetting, savePluginSettings,
-  savePluginSecret, removePluginSecret, resetSettingsDraft, resetSettingsToDefaults,
-} = usePluginController()
+const controller = usePluginController()
+const { loading, isBusy } = controller.shell
+const { selectedPluginId, selectedPlugin } = controller.list
+const { pluginSettings, settingsDraft, secretDrafts, settingsErrors, settingsDirty, pendingSecretRemoveKey, settingTitle, settingValue, updateSetting, savePluginSettings, savePluginSecret, removePluginSecret, resetSettingsDraft, resetSettingsToDefaults } = controller.settings
 
 const errorKeys = {
   required: 'plugins.settingErrorRequired',

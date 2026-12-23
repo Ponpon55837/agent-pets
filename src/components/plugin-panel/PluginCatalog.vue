@@ -15,12 +15,10 @@ import { formatNumber, formatTime } from '#src/utils/intl-format.ts'
 
 const props = defineProps<{ active: boolean }>()
 
-const {
-  snapshot, busy, isBusy, loading, catalogItems, catalogLoadedAt, catalogError, catalogSearch, catalogUrlDraft,
-  onlineCatalogEnabled, dailyUpdateCheck, filteredCatalogItems, displayFingerprint, localizedError,
-  saveCatalogUrl, restoreCatalogUrl, loadPluginCatalog, ensureCatalogLoaded, updateAllCatalogPlugins,
-  installCatalogPlugin, updateGlobalPreferences,
-} = usePluginController()
+const controller = usePluginController()
+const { snapshot, busy, isBusy, loading, displayFingerprint, localizedError } = controller.shell
+const { catalogItems, catalogLoadedAt, catalogError, catalogSearch, catalogUrlDraft, onlineCatalogEnabled, dailyUpdateCheck, filteredCatalogItems, saveCatalogUrl, restoreCatalogUrl, loadPluginCatalog, ensureCatalogLoaded, updateAllCatalogPlugins, installCatalogPlugin } = controller.catalog
+const { updateGlobalPreferences } = controller.preferences
 
 const catalogLoading = computed(() => isBusy('catalog'))
 const updatable = computed(() => catalogItems.value.filter(item => item.updateAvailable))

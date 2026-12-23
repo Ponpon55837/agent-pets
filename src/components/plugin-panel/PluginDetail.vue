@@ -18,12 +18,15 @@ import { usePluginController } from '#src/composables/plugin/context.ts'
 import PluginPanelThemes from '#src/components/plugin-panel/PluginPanelThemes.vue'
 import type { PluginDetailSection } from '#src/composables/usePluginPanelController.ts'
 
-const {
-  liveBadges, eventSourceStatuses, diagnostics, pluginBusy, enabledGlobally, detailPlugin: plugin, detailSection, petOptions, invokingCommandId,
-  pluginName, pluginIconUrl, hidePluginIcon, displayFingerprint, pluginStatusLabel, pluginStatusTone,
-  pendingLeave, confirmDiscardSettings, closePluginDetail, openPluginPanelView, updatePluginPreference, requestRemove, requestReport,
-  commandTitle, invokePluginCommand,
-} = usePluginController()
+const controller = usePluginController()
+const { pluginBusy, displayFingerprint } = controller.shell
+const { enabledGlobally, pluginName, pluginIconUrl, hidePluginIcon, pluginStatusLabel, pluginStatusTone } = controller.list
+const { liveBadges, eventSourceStatuses, detailPlugin: plugin, detailSection, petOptions, invokingCommandId, closePluginDetail, requestReport, commandTitle, invokePluginCommand } = controller.detail
+const { requestRemove } = controller.install
+const { pendingLeave, confirmDiscardSettings } = controller.settings
+const { openPluginPanelView } = controller.panelView
+const { diagnostics } = controller.diagnostics
+const { updatePluginPreference } = controller.preferences
 
 const root = ref<HTMLElement | null>(null)
 const trayCount = computed(() => plugin.value?.manifest?.contributes.tray?.commands.length ?? 0)
