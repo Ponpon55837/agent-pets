@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import {
   createAgentStoreHarness,
-  START_TIME,
   type AgentStoreHarness,
 } from './support/agent-store-harness.mts'
+import { START_TIME } from './support/tracked-timers.mts'
 import { t } from '../src/i18n.ts'
 import type { AgentSource, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'

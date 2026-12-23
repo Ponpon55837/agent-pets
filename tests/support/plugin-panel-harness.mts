@@ -1,16 +1,12 @@
-import { mock } from 'node:test'
 import { createRenderer, defineComponent, nextTick, reactive } from 'vue'
 import type {
   PluginPanelPlugin,
   PluginPanelSnapshot,
   PluginPreferences,
 } from '#shared/types/plugin.ts'
-
-export const START_TIME = Date.UTC(2026, 10, 10, 8, 0, 0)
-
-export interface ApiCall { name: string; args: unknown[] }
-
-type ApiOverride = (...args: never[]) => unknown
+import { DEFAULT_PLUGIN_PREFERENCES, DEFAULT_PLUGIN_RESOURCES } from '../../electron/plugin-preferences.ts'
+import { fakeElectronAPI, type ApiCall, type ApiOverrides } from './fake-electron-api.mts'
+import { trackTimers } from './tracked-timers.mts'
 
 interface Rect { left: number; top: number; width: number; height: number }
 
@@ -110,21 +106,10 @@ const renderer = createRenderer<object, object>({
 
 export function preferences(patch: Partial<PluginPreferences> = {}): PluginPreferences {
   return {
+    ...DEFAULT_PLUGIN_PREFERENCES,
     pluginsEnabled: true,
-    developerMode: false,
-    onlineCatalogEnabled: false,
-    dailyUpdateCheck: false,
     catalogUrl: 'https://catalog.example/index.json',
-    resources: {
-      maxEnabledPlugins: 10,
-      memoryMbPerPlugin: 64,
-      netMaxResponseBytes: 2 * 1024 * 1024,
-      netTimeoutSeconds: 15,
-      netRequestsPerMinute: 30,
-      storageBytesPerPlugin: 1024 * 1024,
-      globalFeedPer10Min: 60,
-      scheduleMinIntervalSeconds: 60,
-    },
+    resources: { ...DEFAULT_PLUGIN_RESOURCES },
     plugins: {},
     ...patch,
   }
@@ -199,26 +184,11 @@ let mounted: { unmount(): void } | null = null
 
 export async function mountPluginPanel(options: {
   snapshot?: PluginPanelSnapshot
-  api?: Record<string, ApiOverride>
+  api?: ApiOverrides
   props?: { requestedPluginId?: string; requestNonce?: number }
   now?: number
 } = {}): Promise<PluginPanelHarness> {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: options.now ?? START_TIME })
-  const mockedSet = globalThis.setTimeout
-  const mockedClear = globalThis.clearTimeout
-  const live = new Set<unknown>()
-  globalThis.setTimeout = ((callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
-    const handle = mockedSet(() => {
-      live.delete(handle)
-      callback(...args)
-    }, ms)
-    live.add(handle)
-    return handle
-  }) as typeof setTimeout
-  globalThis.clearTimeout = ((handle?: Parameters<typeof clearTimeout>[0]) => {
-    live.delete(handle)
-    mockedClear(handle)
-  }) as typeof clearTimeout
+  const timers = trackTimers(options.now)
 
   fakeWindow.listeners.clear()
   fakeDocument.activeElement = null
@@ -226,7 +196,7 @@ export async function mountPluginPanel(options: {
   FakeResizeObserver.instances = []
 
   const snapshot = options.snapshot ?? snapshotOf([plugin('alpha'), plugin('beta')])
-  const defaults: Record<string, ApiOverride> = {
+  const defaults: ApiOverrides = {
     getPluginPanelSnapshot: () => Promise.resolve(ok(structuredClone(snapshot))),
     listPluginNotifications: () => Promise.resolve(ok([])),
     loadPets: () => Promise.resolve([]),
@@ -235,26 +205,8 @@ export async function mountPluginPanel(options: {
     getPluginDiagnostics: () => Promise.resolve(ok({ logs: [], diagnostics: [] })),
     getPluginSettings: () => Promise.resolve(ok({ values: { city: 'Tainan', count: 2 }, secrets: { token: false } })),
   }
-  const overrides = { ...defaults, ...options.api }
-  const calls: ApiCall[] = []
-  const subscriptions = new Map<string, Set<(payload: unknown) => void>>()
-  fakeWindow.electronAPI = new Proxy({}, {
-    get(_target, name) {
-      if (typeof name !== 'string') return undefined
-      return (...args: unknown[]) => {
-        calls.push({ name, args })
-        if (/^on[A-Z]/.test(name)) {
-          const handler = args[0] as (payload: unknown) => void
-          const set = subscriptions.get(name) ?? new Set()
-          set.add(handler)
-          subscriptions.set(name, set)
-          return () => { set.delete(handler) }
-        }
-        const override = overrides[name] as ((...values: unknown[]) => unknown) | undefined
-        return override ? override(...args) : Promise.resolve(undefined)
-      }
-    },
-  })
+  const fake = fakeElectronAPI({ ...defaults, ...options.api })
+  fakeWindow.electronAPI = fake.api
 
   installWindowBackend()
 
@@ -273,7 +225,7 @@ export async function mountPluginPanel(options: {
     if (disposed) return
     disposed = true
     app.unmount()
-    mock.timers.reset()
+    timers.restore()
     fakeWindow.electronAPI = undefined
     installWindowBackend()
     mounted = null
@@ -291,14 +243,14 @@ export async function mountPluginPanel(options: {
   return {
     controller,
     props,
-    calls,
-    callsOf: name => calls.filter(call => call.name === name),
-    liveSubscriptions: () => [...subscriptions.values()].reduce((sum, set) => sum + set.size, 0),
-    emit: (name, payload) => { for (const handler of [...(subscriptions.get(name) ?? [])]) handler(payload) },
+    calls: fake.calls,
+    callsOf: fake.callsOf,
+    liveSubscriptions: fake.liveSubscriptions,
+    emit: fake.emit,
     window: fakeWindow,
     document: fakeDocument,
-    liveTimers: () => live.size,
-    tick: ms => mock.timers.tick(ms),
+    liveTimers: timers.liveTimers,
+    tick: timers.tick,
     flush,
     unmount,
   }
