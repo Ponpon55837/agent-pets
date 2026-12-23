@@ -7,6 +7,11 @@ export function pruneEvents(database: SqliteStore, cutoff: number): number {
   return changedCount(database.prepare('DELETE FROM events WHERE occurred_at < ?').run(cutoff))
 }
 
+/** 走 token_usage 的部分索引，O(log n)。 */
+export function hasExpiredUsage(database: SqliteStore, cutoff: number): boolean {
+  return database.prepare("SELECT 1 FROM events WHERE type = 'agent.token_usage' AND occurred_at < ? LIMIT 1").get(cutoff) !== undefined
+}
+
 export interface PruneStep { events: number, sessions: number, more: boolean }
 
 export function pruneExpired(database: SqliteStore, searchIndex: SessionSearchIndex, cutoff: number, limit: number): PruneStep {
