@@ -29,6 +29,14 @@
 | `ui.onMessage(fn)` | `contributes.panelView`；解除訂閱函式 | 立即同步拋 `invalid_request`。`const off = api.ui.onMessage(message => api.log.info(message.type))` |
 | `theme.get()` | 不需要權限（Worker 與面板頁）；`{apiVersion:1, mode, tokens}` | `invalid_request`, `disabled`。`const { mode, tokens } = await api.theme.get()` |
 | `theme.onDidChange(fn)` | 不需要權限（Worker 與面板頁）；解除訂閱函式 | 立即同步拋 `invalid_request`。`const off = api.theme.onDidChange(t => api.log.info(t.mode))` |
+| `usage.list(query)` | `permissions.usage`；`{today,timeZone,hourSince,rows}`（Worker 與面板頁） | `invalid_request`, `rate_limited`, `host_unavailable`, `disabled`, `not_permitted`。`await api.usage.list({grain:'day',from:'2026-12-01',to:'2026-12-23'})` |
+| `quota.get()` | `permissions.quota`；`{updatedAt,providers}`（Worker 與面板頁） | `invalid_request`, `rate_limited`, `disabled`, `not_permitted`。`const { providers } = await api.quota.get()` |
+| `turns.list(cursor?)` | `permissions.turns`；`{epoch,oldestSeq,latestSeq,rows}`（Worker 與面板頁） | `invalid_request`, `rate_limited`, `disabled`, `not_permitted`。`const { rows } = await api.turns.list()` |
+| `usage.onChange(fn)`、`quota.onChange(fn)`、`turns.onChange(fn)` | 同一個權限；解除訂閱函式 | 立即同步拋 `invalid_request`，Worker 另有 `not_permitted`。回呼不附資料。`api.usage.onChange(refresh)` |
+| `locale.get()` | 不需要權限（Worker 與面板頁）；`'zh-TW'\|'en-US'` | `invalid_request`, `disabled`。`const locale = await api.locale.get()` |
+| `locale.onDidChange(fn)` | 不需要權限（Worker 與面板頁）；解除訂閱函式 | 立即同步拋 `invalid_request`。`const off = api.locale.onDidChange(locale => api.log.info(locale))` |
+
+`usage`、`quota`、`turns`、`locale` 需要 Agent Pets 1.15.2；各欄位見[讀取用量、額度、回合與語言](host-data.zh-TW.md)。
 
 `net.fetch` 的 method 為 `GET`、`POST`、`PUT`、`DELETE`、`PATCH`；可送出的 header 僅 `accept`、`authorization`、`content-type`、`if-modified-since`、`if-none-match`、`x-api-key`。Request body 最多 256 KB。回應只保留 `content-type`、`etag`、`last-modified`、`retry-after`；二進位 body 以 base64 字串回傳並設 `isBase64Encoded: true`。`requestHost` 的 reason 為 1–120 字。
 

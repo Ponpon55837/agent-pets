@@ -313,6 +313,118 @@ export interface LocalPortSnapshot {
   platformSupport: 'stable' | 'experimental'
 }
 
+/** Token totals. Needs Agent Pets 1.15.2 and `permissions.usage`. */
+export type PluginUsageQuery =
+  /** Local dates `YYYY-MM-DD`, both included, at most 366 days. */
+  | { grain: 'day'; from: string; to: string }
+  /** Epoch milliseconds, at most 48 hours. Returns every whole hour that overlaps `[from, to)`. */
+  | { grain: 'hour'; from: number; to: number }
+
+export interface PluginUsageTokens {
+  agent: 'claude' | 'codex' | 'opencode'
+  /** A public model name, `other` for any other name, or `unknown` when none was recorded. */
+  model: string
+  /** The four numbers do not overlap. */
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+
+export interface PluginUsageResult {
+  /** The app's current local date. */
+  today: string
+  timeZone: string
+  /** Hourly numbers are complete from this time on (epoch milliseconds); earlier usage exists only per day. */
+  hourSince: number
+  /** `date` for the `day` grain, `startAt` (epoch milliseconds) for the `hour` grain. Sorted by time, agent and model. */
+  rows: Array<PluginUsageTokens & ({ date: string } | { startAt: number })>
+}
+
+export interface PluginQuotaWindow {
+  /** `session`, `weekly`, or `other-1`, `other-2` … in the order of this reading; do not store the numbers. */
+  id: string
+  usedPercent: number
+  remainingPercent: number
+  resetsAt?: string
+  overage?: boolean
+}
+
+export interface PluginQuotaResult {
+  updatedAt: string
+  providers: Array<{
+    agent: 'claude' | 'codex'
+    windows: PluginQuotaWindow[]
+    fetchedAt?: string
+    /** The windows are the last good reading, kept after a failure. */
+    stale?: boolean
+    errorKind?: 'not-signed-in' | 'expired' | 'timeout' | 'rate-limited' | 'unavailable'
+  }>
+}
+
+export type PluginTurnOutcome = 'success' | 'error' | 'interrupted'
+
+export interface PluginTurn {
+  seq: number
+  agent: 'claude' | 'codex' | 'opencode' | 'other'
+  outcome: PluginTurnOutcome
+  /** Epoch milliseconds, or `null` when the start was not seen. */
+  startedAt: number | null
+  endedAt: number
+}
+
+export interface PluginTurnCursor { epoch: string; after: number }
+
+export interface PluginTurnResult {
+  /** Different each time the app starts. */
+  epoch: string
+  /** Turns were missed when `cursor.after < oldestSeq - 1`. */
+  oldestSeq: number
+  latestSeq: number
+  rows: PluginTurn[]
+}
+
+/** The same four groups are available in the Worker and on the panel page, and share one budget of 30 reads per minute each. */
+export interface PluginHostDataApi {
+  usage: {
+    /**
+     * Read token totals. Requires permissions.usage.
+     * Rejects: invalid_request, rate_limited, host_unavailable, disabled, not_permitted.
+     * Example: `const { rows } = await api.usage.list({ grain: 'day', from: '2026-12-01', to: '2026-12-23' })`
+     */
+    list(query: PluginUsageQuery): Promise<PluginUsageResult>
+    /**
+     * Called without data when usage changed, at most once every 5 seconds. Subscribe first, then read. Returns an unsubscribe function.
+     * Throws coded errors immediately: invalid_request; in the Worker also not_permitted.
+     */
+    onChange(callback: () => void): () => void
+  }
+  quota: {
+    /**
+     * Read quota percentages. Requires permissions.quota. Plugins cause at most one refresh every 5 minutes.
+     * Rejects: invalid_request, rate_limited, disabled, not_permitted.
+     */
+    get(): Promise<PluginQuotaResult>
+    /** Like `usage.onChange`, at most once per second. */
+    onChange(callback: () => void): () => void
+  }
+  turns: {
+    /**
+     * Read the last 100 finished turns, or only those after a cursor. Requires permissions.turns.
+     * Rejects: invalid_request, rate_limited, disabled, not_permitted.
+     * Example: `const { epoch, latestSeq } = await api.turns.list(); await api.turns.list({ epoch, after: latestSeq })`
+     */
+    list(cursor?: PluginTurnCursor): Promise<PluginTurnResult>
+    /** Like `usage.onChange`, at most once per second. */
+    onChange(callback: () => void): () => void
+  }
+  locale: {
+    /** The app language. No permission required. Rejects: invalid_request, disabled. */
+    get(): Promise<'zh-TW' | 'en-US'>
+    onDidChange(callback: (locale: 'zh-TW' | 'en-US') => void): () => void
+  }
+}
+
 export interface AgentPetsPluginApi {
   agent: {
     /**
@@ -472,6 +584,10 @@ export interface AgentPetsPluginApi {
     onMessage(callback: (data: PluginJsonValue) => void): () => void
   }
   theme: PluginThemeApi
+  usage: PluginHostDataApi['usage']
+  quota: PluginHostDataApi['quota']
+  turns: PluginHostDataApi['turns']
+  locale: PluginHostDataApi['locale']
 }
 
 /** API exposed by `window.agentPetsPlugin` inside a contributed panel page. */
@@ -522,6 +638,10 @@ export interface AgentPetsPluginPanelApi {
   }
   /** Same as the Worker API. The page also receives every token as a CSS custom property on `<html>`, updated live. */
   theme: PluginThemeApi
+  usage: PluginHostDataApi['usage']
+  quota: PluginHostDataApi['quota']
+  turns: PluginHostDataApi['turns']
+  locale: PluginHostDataApi['locale']
 }
 
 declare global {

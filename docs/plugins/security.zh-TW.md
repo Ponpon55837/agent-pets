@@ -6,6 +6,7 @@
 - 不要記錄 Authorization header、API token、使用者私密資訊。Log 會留在本機診斷面板。
 - 網路只能經 `api.net.fetch`。不可用 Web API 直連；每次 redirect（最多 3 次）都重新檢查 HTTPS、授權 host 與公開 DNS 位址。`requestHost` 必須由使用者同意，且可在面板撤銷。
 - 宣告 `localPorts` 的插件不得同時宣告 `network` 或 `links`，所以它讀到的程序清單只會留在本機。
+- `usage`、`quota`、`turns` 可以和 `network` 一起宣告，使用者會看到哪些資料可能送到哪些網站。只送出功能需要的部分，並在說明中寫清楚。
 - 面板只能在 `permissions.links` 宣告精確 HTTPS 網域，並於目前這次可信任使用者操作後透過 `links.openExternal` 開啟。面板不會取得 `shell`、導覽或任意 IPC 能力。
 - 插件網路請求不會送出或儲存 Cookie。需要登入的 API 請使用 `authorization` header 與已宣告的密鑰。`settings.onChange` 不會包含密鑰值；需要時請在 callback 中呼叫 `api.secrets.get`。
 - 每一跳連線前都會檢查 DNS；HTTPS-only、443 port 與 TLS 憑證驗證可降低 DNS rebinding 時間差風險，但無法完全消除，仍列為已知殘餘風險。
