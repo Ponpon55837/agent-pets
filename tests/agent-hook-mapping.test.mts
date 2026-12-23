@@ -56,6 +56,11 @@ async function sentState(
 }
 
 const cases: Array<[string, Record<string, unknown>, string | null]> = [
+  ['SessionStart startup', { hook_event_name: 'SessionStart', source: 'startup' }, 'idle'],
+  ['SessionStart resume', { hook_event_name: 'SessionStart', source: 'resume' }, 'idle'],
+  ['SessionStart clear', { hook_event_name: 'SessionStart', source: 'clear' }, 'idle'],
+  ['SessionStart without a source', { hook_event_name: 'SessionStart' }, 'idle'],
+  ['SessionStart after a compaction does not touch the running turn', { hook_event_name: 'SessionStart', source: 'compact' }, null],
   ['PreCompact manual', { hook_event_name: 'PreCompact', trigger: 'manual' }, 'thinking'],
   ['PreCompact auto', { hook_event_name: 'PreCompact', trigger: 'auto' }, 'thinking'],
   ['PostCompact manual returns to the prompt', { hook_event_name: 'PostCompact', trigger: 'manual' }, 'idle'],
@@ -82,6 +87,11 @@ for (const [name, payload, expected] of cases) {
     assert.equal(await sentState(t, 'claude', payload), expected)
   })
 }
+
+test('codex SessionStart after a compaction is ignored the same way', async (t) => {
+  assert.equal(await sentState(t, 'codex', { hook_event_name: 'SessionStart', source: 'compact' }), null)
+  assert.equal(await sentState(t, 'codex', { hook_event_name: 'SessionStart', source: 'startup' }), 'idle')
+})
 
 test('codex mapping does not know the Claude-only compaction events', async (t) => {
   assert.equal(await sentState(t, 'codex', { hook_event_name: 'PreCompact' }), null)
