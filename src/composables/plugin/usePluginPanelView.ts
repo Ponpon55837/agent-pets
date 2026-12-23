@@ -31,13 +31,13 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
   let panelViewResizedWindow = false
   let removePanelClosedListener: (() => void) | null = null
 
-  // resizePanel 只送暫時的最小尺寸，不覆寫使用者調整的大小；插件頁已被主行程關閉時由主行程還原尺寸。
-  async function restorePluginPanelViewMaximized(restoreWindowSize = false): Promise<void> {
+  // resizePanel 只送暫時的最小尺寸，不覆寫使用者調整的大小；放大過就一定要釋放，不論是誰關閉插件頁。
+  async function restorePluginPanelViewMaximized(): Promise<void> {
     if (!panelViewMaximized.value) return
     panelViewMaximized.value = false
     const resized = panelViewResizedWindow
     panelViewResizedWindow = false
-    if (restoreWindowSize && resized) backend()?.resizePanel({ release: true })
+    if (resized) backend()?.resizePanel({ release: true })
     const scrollContainer = panelViewScrollContainer
     const scrollTop = panelViewScrollTop
     panelViewScrollContainer = null
@@ -50,7 +50,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
   function setPluginPanelViewMaximized(maximized: boolean): void {
     if (!panelViewPluginId.value || panelViewMaximized.value === maximized) return
     if (!maximized) {
-      void restorePluginPanelViewMaximized(true)
+      void restorePluginPanelViewMaximized()
       return
     }
     panelViewScrollContainer = panelViewFrame.value?.closest<HTMLElement>('.settings-content') ?? null
@@ -74,7 +74,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     if (document.querySelector('[aria-modal="true"]')) return
     event.preventDefault()
     event.stopPropagation()
-    if (panelViewMaximized.value) void restorePluginPanelViewMaximized(true)
+    if (panelViewMaximized.value) void restorePluginPanelViewMaximized()
     else closePluginPanelView()
   }
 
@@ -87,7 +87,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     if (!panelViewPluginId.value && document.activeElement instanceof HTMLElement) panelViewReturnFocus = document.activeElement
     panelViewError.value = ''
     const isCurrent = view.beginOpen()
-    if (panelViewMaximized.value) await restorePluginPanelViewMaximized(true)
+    if (panelViewMaximized.value) await restorePluginPanelViewMaximized()
     if (!isCurrent()) return
     selectPlugin(pluginId)
     panelViewPluginId.value = pluginId
@@ -106,7 +106,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
 
   function closePluginPanelView(): void {
     view.invalidate()
-    void restorePluginPanelViewMaximized(true)
+    void restorePluginPanelViewMaximized()
     panelViewPluginId.value = ''
     panelViewError.value = ''
     view.closeNative()
@@ -154,6 +154,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     window.removeEventListener('keydown', onPluginPanelViewKeydown, true)
     removePanelClosedListener?.()
     removePanelClosedListener = null
+    void restorePluginPanelViewMaximized()
     view.stopTracking()
     view.invalidate()
     if (panelViewOpenToken.value) backend()?.closePluginPanelView(panelViewOpenToken.value)

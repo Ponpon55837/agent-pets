@@ -10,7 +10,6 @@ import {
   plugin,
   snapshotOf,
   unmountLeftover,
-  type PluginPanelController,
   type PluginPanelHarness,
 } from './support/plugin-panel-harness.mts'
 import { t, tPlural } from '../src/i18n.ts'
@@ -564,8 +563,8 @@ test('Escape restores a maximized panel first, then closes it, but yields to an 
   assert.deepEqual(harness.callsOf('closePluginPanelView').map(call => call.args), [[3]])
 })
 
-async function openMaximized() {
-  const harness = await mountPluginPanel({ api: { openPluginPanelView: () => Promise.resolve(ok({ openToken: 4 })) } })
+async function openMaximized(api: Record<string, () => unknown> = {}) {
+  const harness = await mountPluginPanel({ api: { openPluginPanelView: () => Promise.resolve(ok({ openToken: 4 })), ...api } })
   frameElements(harness)
   const view = harness.controller.panelView
   await view.openPluginPanelView('alpha')
@@ -576,19 +575,35 @@ async function openMaximized() {
   return { harness, view, releases }
 }
 
+type Maximized = Awaited<ReturnType<typeof openMaximized>>
+
 for (const [name, leave] of [
-  ['toggling off', view => view.togglePluginPanelViewMaximized()],
-  ['closing', view => view.closePluginPanelView()],
-  ['reopening', view => view.reloadPluginPanelView()],
-] satisfies [string, (view: PluginPanelController['panelView']) => void][]) {
+  ['toggling off', ({ view }) => view.togglePluginPanelViewMaximized()],
+  ['closing', ({ view }) => view.closePluginPanelView()],
+  ['reopening', ({ view }) => view.reloadPluginPanelView()],
+  ['a crash of', ({ harness }) => harness.emit('onPluginPanelViewClosed', { pluginId: 'alpha', openToken: 4, reason: 'crashed' })],
+  ['hiding', ({ harness }) => harness.emit('onPluginPanelViewClosed', { pluginId: 'alpha', openToken: 4, reason: 'hidden' })],
+  ['unmounting', ({ harness }) => harness.unmount()],
+] satisfies [string, (opened: Maximized) => void][]) {
   test(`${name} a maximized panel view restores it and releases the enlarged window`, async () => {
-    const { harness, view, releases } = await openMaximized()
-    leave(view)
+    const opened = await openMaximized()
+    const { harness, view, releases } = opened
+    leave(opened)
     await harness.flush()
     assert.equal(view.panelViewMaximized.value, false)
     assert.equal(releases(), 1)
   })
 }
+
+test('removing the plugin while its view is maximized releases the enlarged window', async () => {
+  let plugins = [plugin('alpha'), plugin('beta')]
+  const { harness, view, releases } = await openMaximized({ getPluginPanelSnapshot: () => Promise.resolve(ok(snapshotOf(plugins))) })
+  plugins = [plugin('beta')]
+  await harness.controller.shell.refreshPanel()
+  await harness.flush()
+  assert.equal(view.panelViewMaximized.value, false)
+  assert.equal(releases(), 1)
+})
 
 test('a panel view maximized while another plugin is opening does not stay maximized', async () => {
   const { harness, view } = await openMaximized()
