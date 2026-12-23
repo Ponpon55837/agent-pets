@@ -3,7 +3,6 @@ import { t } from '#src/i18n.ts'
 import { SOURCE_LABELS, type AgentSource } from '#shared/types/agent.ts'
 import { formatProject } from '#src/utils/format.ts'
 import { formatElapsedShort, toastDurationFor, type ToastTone } from '#src/utils/pet-toast.ts'
-import { createToastCountdown, type ToastCountdown } from '#src/utils/toast-countdown.ts'
 
 export interface PetToast {
   id: number
@@ -12,7 +11,7 @@ export interface PetToast {
   meta: string
   detail?: string
   count: number
-  countdown: ToastCountdown
+  durationMs: number
 }
 
 const TOAST_TITLE_KEYS = {
@@ -87,8 +86,6 @@ export function useToastQueue() {
     const label = SOURCE_LABELS[source]
     const proj = formatProject(project)
     const durationMs = toastDurationFor(tone)
-    const countdown = createToastCountdown(tone, Date.now(), durationMs)
-    if (!countdown) return
 
     const previous = toast.value
     const count = tone === 'success' && previous?.tone === 'success' ? previous.count + 1 : 1
@@ -100,7 +97,7 @@ export function useToastQueue() {
       meta: count > 1 ? '' : proj ? `${label} · ${proj}` : label,
       ...(count === 1 && elapsed ? { detail: t('pet.toastElapsed', { time: elapsed }) } : {}),
       count,
-      countdown,
+      durationMs,
     }
 
     toast.value = nextToast

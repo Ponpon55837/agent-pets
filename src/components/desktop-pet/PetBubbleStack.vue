@@ -44,7 +44,7 @@ const toastIconName = computed(() => {
 })
 
 const toastAutoCloseSeconds = computed(() => (
-  store.toast ? Math.max(1, Math.round(store.toast.countdown.durationMs / 1000)) : 0
+  store.toast ? Math.max(1, Math.round(store.toast.durationMs / 1000)) : 0
 ))
 
 function openFromToast(): void {
@@ -117,7 +117,7 @@ function openPluginPanelFromFeed(pluginId: string): void {
       >
         <span
           class="toast-countdown-fill"
-          :style="{ '--toast-duration': `${store.toast.countdown.durationMs}ms` }"
+          :style="{ '--toast-duration': `${store.toast.durationMs}ms` }"
         />
       </span>
       <span class="sr-only">{{ t('pet.toastAutoClose', { seconds: toastAutoCloseSeconds }) }}</span>
