@@ -82,7 +82,6 @@ export const useAgentStore = defineStore('agent', () => {
     unreadAlerts,
     clearPresentation: () => presentation.clearPresentation(),
     markQuotaStale: () => { quota.quotaStaleSignal.value += 1 },
-    forgetDismissedNotice: views.forgetDismissedNotice,
     hasPendingPermission: () => permissionUi.permissionRequests.value.length > 0,
   })
   const permissionUi = usePermissionUi(sessionModule.settleWaitingPermission)

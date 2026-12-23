@@ -12,6 +12,7 @@ import type { usePetMood } from '#src/stores/agent/mood.ts'
 import { isUrgentForPresentation } from '#src/stores/agent/presentation.ts'
 import type { useToastQueue } from '#src/stores/agent/toast.ts'
 import type { useUnreadAlerts } from '#src/stores/agent/unread-alerts.ts'
+import type { ViewSession } from '#src/stores/agent/session-views.ts'
 
 const MAX_SESSION_COUNT = 200
 
@@ -24,13 +25,12 @@ function sanitizeHost(value: unknown): AgentHost | undefined {
 }
 
 export interface SessionsDeps {
-  sessionsByKey: Map<string, AgentSession>
+  sessionsByKey: Map<string, ViewSession>
   petMood: ReturnType<typeof usePetMood>
   showToast: ReturnType<typeof useToastQueue>['showToast']
   unreadAlerts: Pick<ReturnType<typeof useUnreadAlerts>, 'noteUnreadResult' | 'scheduleWaitingInputReminder' | 'cancelWaitingInputReminder'>
   clearPresentation: () => void
   markQuotaStale: () => void
-  forgetDismissedNotice: (key: string) => void
   /** 權限模組在 session 之後才建立，所以用函式延後解析。 */
   hasPendingPermission: () => boolean
 }
@@ -57,7 +57,10 @@ export function useSessions(deps: SessionsDeps) {
     }
 
     if (existing) {
-      if (event.state !== prevState) existing.stateChangedAt = event.timestamp
+      if (event.state !== prevState) {
+        existing.stateChangedAt = event.timestamp
+        delete (existing as ViewSession).noticeDismissed
+      }
       existing.state = event.state
       existing.lastSeenAt = event.timestamp
       existing.project = event.project
@@ -115,8 +118,6 @@ export function useSessions(deps: SessionsDeps) {
       if (event.state === 'success' && !shouldPlaySuccessSound(taskElapsedMs)) return null
       return AGENT_STATE_PRESENTATION[event.state].cue
     }
-
-    if (event.state !== 'waiting-permission') deps.forgetDismissedNotice(key)
 
     if (event.state === 'waiting-permission' && prevState !== 'waiting-permission') {
       return AGENT_STATE_PRESENTATION['waiting-permission'].cue
