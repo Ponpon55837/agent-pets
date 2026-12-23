@@ -15,8 +15,6 @@ function fixture() {
   const { ipcMain, handlers } = createFakeIpcMain()
   const calls: string[] = []
   const panelEvent = ipcEvent('panel')
-  const pluginEnableOrder = new Map<string, number>()
-  const sequence = { value: 0 }
   let enabledCount = 0
   let maxEnabled = 1
   let preferences = {
@@ -48,15 +46,15 @@ function fixture() {
     enabledPluginContext: () => false,
     enabledPluginCount: () => enabledCount,
     maxEnabledPlugins: () => maxEnabled,
-    pluginEnableOrder,
-    nextPluginEnableOrder: sequence,
+    markEnabled: id => { calls.push(`order:enabled:${id}`) },
+    markDisabled: id => { calls.push(`order:disabled:${id}`) },
     onCatalogPreferencesChanged: (_previous, next) => calls.push(`catalog:${next.onlineCatalogEnabled}`),
     checkCatalogIfDue: () => calls.push('catalog:check'),
     syncPluginHost: () => { calls.push('host:sync') },
     pluginPanelError: () => 'plugin_action_failed',
   }
   registerIpc(ipcMain, ipcWindows, { pluginPreferences: createPluginPreferencesIpc(deps) })
-  return { handlers, panelEvent, calls, pluginEnableOrder, sequence, setEnabledCount: (value: number) => { enabledCount = value }, setMaxEnabled: (value: number) => { maxEnabled = value } }
+  return { handlers, panelEvent, calls, setEnabledCount: (value: number) => { enabledCount = value }, setMaxEnabled: (value: number) => { maxEnabled = value } }
 }
 
 test('global plugin preferences notify catalog state, sync the host, and schedule opted-in checks', async () => {
@@ -95,8 +93,7 @@ test('plugin enable preferences enforce the limit and update registry order only
   assert.deepEqual(state.calls, [
     'plugin:update:sample-plugin:true',
     'status:sample-plugin:enabled',
+    'order:enabled:sample-plugin',
     'host:sync',
   ])
-  assert.equal(state.pluginEnableOrder.get('sample-plugin'), 0)
-  assert.equal(state.sequence.value, 1)
 })

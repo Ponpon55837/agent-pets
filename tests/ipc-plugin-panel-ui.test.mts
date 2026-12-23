@@ -41,7 +41,6 @@ function createFixture() {
     isPluginPanelPluginId: (value): value is string => typeof value === 'string' && /^[a-z0-9-]{3,48}$/.test(value),
     getPluginPanelSnapshot: () => ({ ok: true, value: { preferences: DEFAULT_PLUGIN_PREFERENCES, plugins: [] } }),
     invokePluginCommand: (pluginId, commandId) => { calls.push(`command:${pluginId}:${commandId}`); return { ok: true, value: { accepted: true } } },
-    openSequence: { value: 0 },
     openPluginPanelView: async (pluginId, openToken, frame, content) => {
       calls.push(`open:${pluginId}:${frame}:${content}`)
       return { ok: true, value: { opened: true, openToken } }
@@ -59,20 +58,20 @@ function createFixture() {
 }
 
 test('plugin panel UI registrar checks panel senders and increments open tokens only for valid requests', async () => {
-  const { handles, deps, calls, panelEvent } = createFixture()
+  const { handles, calls, panelEvent } = createFixture()
   const snapshot = handles.get('plugin-panel-snapshot')!
   assert.deepEqual(snapshot(panelEvent), { ok: true, value: { preferences: DEFAULT_PLUGIN_PREFERENCES, plugins: [] } })
   assert.throws(() => snapshot(fakeIpcSource()), /Unauthorized/)
 
   const open = handles.get('plugin-panel-view-open')!
   assert.deepEqual(await open(panelEvent, 'bad id', {}), { ok: false, error: 'invalid_request' })
-  assert.equal(deps.openSequence.value, 0)
+  assert.deepEqual(calls, [])
   assert.deepEqual(await open(panelEvent, 'valid-plugin', { frame: 'frame', content: 'content' }), {
     ok: true,
     value: { opened: true, openToken: 1 },
   })
   assert.deepEqual(calls, ['open:valid-plugin:frame:content'])
-  assert.equal(deps.openSequence.value, 1)
+  assert.deepEqual(await open(panelEvent, 'valid-plugin', {}), { ok: true, value: { opened: true, openToken: 2 } })
 })
 
 test('plugin panel view bounds hide, validate, and close through the injected controller', () => {

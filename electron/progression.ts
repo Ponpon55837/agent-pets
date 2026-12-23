@@ -1,3 +1,4 @@
+import { DAY_MS } from '#shared/utils/time.ts'
 import { isIntegrationTestEvent, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import {
@@ -19,7 +20,7 @@ export interface ProgressionStoreOptions {
   localDate?: (timestamp: number) => string
 }
 
-const ACTIVITY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+const ACTIVITY_RETENTION_MS = 90 * DAY_MS
 
 export class ProgressionStore {
   private readonly database: SqliteStore

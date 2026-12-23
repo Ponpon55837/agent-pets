@@ -6,9 +6,9 @@ import type { PluginFeedController } from '../plugin-feed.ts'
 import type { PluginHostGrantController } from '../plugin-host-grants.ts'
 import type { PluginLocalPortsController } from '../plugin-local-ports.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
+import type { PendingPluginInstalls } from '../plugin-pending-installs.ts'
 import type { PluginRegistry } from '../plugin-registry.ts'
 import type { PluginSecretsStore } from '../plugin-secrets.ts'
-import { rememberPluginPlan } from './plugin-catalog.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 
@@ -29,8 +29,7 @@ export interface PluginInstallIpcDependencies {
   translate(key: 'pluginNativePickerTitle' | 'pluginDeveloperFolderPickerTitle'): string
   fs: InstallFileSystem
   maxArchiveBytes: number
-  pendingPlanIds: Map<string, string>
-  pendingDeveloperFolders: Map<string, string>
+  pendingInstalls: PendingPluginInstalls
   developerSourceFolders: Map<string, string>
   getDeveloperModeWatcher(): PluginDeveloperModeWatcher | null
   getSecretsStore(): PluginSecretsStore | null
@@ -79,7 +78,7 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
         const planned = registry.planInstall(archive)
         if (!planned.ok) return { ok: false, error: planned.error }
         if (planned.value.pluginId && planned.value.kind !== 'incompatible') {
-          rememberPluginPlan(deps.pendingPlanIds, deps.pendingDeveloperFolders, planned.value.token, planned.value.pluginId)
+          deps.pendingInstalls.remember(planned.value.token, { pluginId: planned.value.pluginId })
         }
         return { ok: true, value: planned.value }
       } catch {
@@ -116,8 +115,7 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
           return { ok: false, error: planned.error, ...(planned.diagnostic ? { diagnostic: planned.diagnostic } : {}) }
         }
         if (planned.value.pluginId && planned.value.kind !== 'incompatible') {
-          rememberPluginPlan(deps.pendingPlanIds, deps.pendingDeveloperFolders, planned.value.token, planned.value.pluginId)
-          deps.pendingDeveloperFolders.set(planned.value.token, sourceFolder)
+          deps.pendingInstalls.remember(planned.value.token, { pluginId: planned.value.pluginId, sourceFolder })
         }
         return { ok: true, value: planned.value }
       } catch {
@@ -133,9 +131,9 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
         || typeof acceptAdditionalPermissions !== 'boolean' || typeof acceptSignatureChange !== 'boolean') {
         return { ok: false, error: 'invalid_request' }
       }
-      const pluginId = deps.pendingPlanIds.get(token)
-      const developerFolder = deps.pendingDeveloperFolders.get(token)
-      if (!pluginId) return { ok: false, error: 'plan_not_found' }
+      const pending = deps.pendingInstalls.get(token)
+      if (!pending) return { ok: false, error: 'plan_not_found' }
+      const { pluginId, sourceFolder } = pending
       try {
         preferences.updatePlugin(pluginId, {})
       } catch (error) {
@@ -143,9 +141,8 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
       }
       const installed = registry.install(token, acceptAdditionalPermissions, acceptSignatureChange)
       if (!installed.ok) return { ok: false, error: installed.error }
-      deps.pendingPlanIds.delete(token)
-      deps.pendingDeveloperFolders.delete(token)
-      if (developerFolder) deps.developerSourceFolders.set(pluginId, developerFolder)
+      deps.pendingInstalls.forget(token)
+      if (sourceFolder) deps.developerSourceFolders.set(pluginId, sourceFolder)
       else {
         deps.developerSourceFolders.delete(pluginId)
         deps.getDeveloperModeWatcher()?.unwatch(pluginId)

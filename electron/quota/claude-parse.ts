@@ -1,3 +1,4 @@
+import { DAY_MS } from '#shared/utils/time.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import { QuotaDisplayError } from './errors.ts'
 import { clampedUsage, MAX_DISPLAY_TEXT_LENGTH, MAX_WINDOWS_PER_PROVIDER, nonEmptyString } from './fields.ts'
@@ -11,7 +12,6 @@ const CLAUDE_NOT_SIGNED_IN = 'Claude Code CLI is not signed in to a subscription
 const CLAUDE_RESET_TIME = /^(?:([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2})(?:,\s*(\d{4}))?(?:,\s*|\s+at\s+))?(\d{1,2})(?::(\d{2}))?\s*([ap]m)$/i
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const HOUR_MS = 60 * 60_000
-const DAY_MS = 24 * HOUR_MS
 
 function mapClaudeWindow(id: string, label: string, raw: unknown): QuotaWindow | null {
   const window = asRecord(raw)

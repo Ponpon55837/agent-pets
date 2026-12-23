@@ -1,10 +1,11 @@
+import { DAY_MS } from '#shared/utils/time.ts'
 import type { HistoryQuotaProvider, HistoryQuotaSnapshot, HistoryQuotaWindow } from '#shared/types/history.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import type { SqliteStore } from '../storage/sqlite.ts'
 import { digest, safeText } from './values.ts'
 
 const MAX_QUOTA_SNAPSHOTS = 500
-const QUOTA_SNAPSHOT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+const QUOTA_SNAPSHOT_RETENTION_MS = 30 * DAY_MS
 const MAX_QUOTA_PROVIDERS = 8
 const MAX_QUOTA_WINDOWS = 32
 

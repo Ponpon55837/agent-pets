@@ -84,7 +84,8 @@ test('hosts start in enable order up to the limit, and each skipped plugin is re
   h.install('demo-one')
   h.install('demo-two')
   h.state.maxEnabled = 1
-  h.contexts.enableOrder.set('demo-two', 0).set('demo-one', 1)
+  h.contexts.markEnabled('demo-two')
+  h.contexts.markEnabled('demo-one')
   await h.contexts.refresh()
   assert.deepEqual(h.contexts.hostDescriptors().map(plugin => plugin.id), ['demo-two'])
   h.contexts.hostDescriptors()

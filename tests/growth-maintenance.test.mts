@@ -229,10 +229,11 @@ const roomy = async () => ({ bavail: 1e9, bsize: 4096 })
 function maintenance(h: ReturnType<typeof harness>, extra: { scanning?: () => boolean, logged?: string[], statfs?: (directory: string) => Promise<{ bavail: number | bigint, bsize: number | bigint }> } = {}) {
   return createDbMaintenanceService({
     statfs: extra.statfs ?? roomy,
-    getHistoryStore: () => h.history,
-    getProgressionStore: () => h.progression,
-    getAchievementStore: () => h.achievements,
-    databasePaths: () => [h.paths.history, h.paths.progression, h.paths.achievements],
+    databases: () => ({
+      history: { path: h.paths.history, store: h.history },
+      progression: { path: h.paths.progression, store: h.progression },
+      achievements: { path: h.paths.achievements, store: h.achievements },
+    }),
     isLocalScanActive: extra.scanning ?? (() => false),
     logError: message => { extra.logged?.push(message) },
     now: () => BASE,
@@ -289,17 +290,15 @@ test('maintenance rejects re-entry, a running local scan, and open transactions'
 })
 
 test('maintenance is unavailable without stores and never throws on store failures', async t => {
+  const closed = { history: { path: '', store: null }, progression: { path: '', store: null }, achievements: { path: '', store: null } }
   const empty = createDbMaintenanceService({
-    getHistoryStore: () => null, getProgressionStore: () => null, getAchievementStore: () => null,
-    databasePaths: () => [], isLocalScanActive: () => false, logError: () => {},
+    databases: () => closed, isLocalScanActive: () => false, logError: () => {},
   })
   assert.deepEqual(await empty.run(), { ok: false, error: 'unavailable' })
   const logged: string[] = []
   const broken = createDbMaintenanceService({
-    getHistoryStore: () => null,
-    getProgressionStore: () => ({ pruneStaleActivity: () => { throw new Error('x') }, compact: () => {} }),
-    getAchievementStore: () => null,
-    databasePaths: () => [], isLocalScanActive: () => false, logError: m => { logged.push(m) },
+    databases: () => ({ ...closed, progression: { path: '', store: { pruneStaleActivity: () => { throw new Error('x') }, compact: () => {} } } }),
+    isLocalScanActive: () => false, logError: m => { logged.push(m) },
   })
   assert.deepEqual(await broken.run(), { ok: false, error: 'failed' })
   assert.equal(logged.length, 1)

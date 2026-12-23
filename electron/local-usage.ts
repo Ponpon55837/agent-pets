@@ -62,7 +62,6 @@ const PARSE_SLICE_BYTES = 1024 * 1024
 // node:sqlite 寫入是同步的（單批 500 筆約佔住主執行緒 31ms、100 筆約 7ms），所以用小批次並在批次間讓出事件迴圈。
 const DEFAULT_IMPORT_BATCH_RECORDS = 100
 
-const DAY_MS = 24 * 60 * 60 * 1000
 const DEFAULT_MAX_FILES = 2_000
 const DEFAULT_MAX_FILE_BYTES = 16 * 1024 * 1024
 const DEFAULT_MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -133,10 +132,7 @@ export class LocalUsageReader {
     const result: LocalUsageScanResult = {
       filesScanned: 0, filesSkipped: 0, recordsParsed: 0, recordsImported: 0, filesDeferred: 0, pending: false, bytesRead: 0,
     }
-    const cutoff = Math.max(
-      this.history.getLocalUsageCutoff(),
-      this.now() - this.history.getRetentionDays() * DAY_MS,
-    )
+    const cutoff = this.history.localUsageSince(this.now())
     let remainingFiles = this.maxFiles
     let remainingBytes = this.maxTotalBytes
 

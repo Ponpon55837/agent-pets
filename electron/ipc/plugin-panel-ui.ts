@@ -24,7 +24,6 @@ export interface PluginPanelUiIpcDependencies {
   isPluginPanelPluginId(value: unknown): value is string
   getPluginPanelSnapshot(): PluginPanelResult<PluginPanelSnapshot> | Promise<PluginPanelResult<PluginPanelSnapshot>>
   invokePluginCommand(pluginId: unknown, commandId: unknown): PluginPanelResult<{ accepted: true }> | Promise<PluginPanelResult<{ accepted: true }>> | undefined
-  openSequence: { value: number }
   openPluginPanelView(pluginId: string, openToken: number, frame: unknown, content: unknown): Promise<PluginPanelResult<{ opened: true; openToken: number }>>
   getPluginPanelContext(pluginId: string): PluginPanelContextPort | null
   enabledPluginRoot(pluginId: string): string | null
@@ -39,6 +38,7 @@ export interface PluginPanelUiIpcDependencies {
 }
 
 export function createPluginPanelUiIpc(deps: PluginPanelUiIpcDependencies): IpcGroupHandlers<'pluginPanelView'> {
+  let lastOpenToken = 0
   return {
     getPluginPanelSnapshot: () => {
       return deps.getPluginPanelSnapshot()
@@ -49,10 +49,8 @@ export function createPluginPanelUiIpc(deps: PluginPanelUiIpcDependencies): IpcG
     },
 
     openPluginPanelView: async (_context, pluginId, payload) => {
-      if (!deps.isPluginPanelPluginId(pluginId) || !isRecord(payload)
-        || deps.openSequence.value >= Number.MAX_SAFE_INTEGER) return { ok: false, error: 'invalid_request' }
-      const openToken = ++deps.openSequence.value
-      return deps.openPluginPanelView(pluginId, openToken, payload.frame, payload.content)
+      if (!deps.isPluginPanelPluginId(pluginId) || !isRecord(payload)) return { ok: false, error: 'invalid_request' }
+      return deps.openPluginPanelView(pluginId, ++lastOpenToken, payload.frame, payload.content)
     },
 
     openPluginPanelFromPet: (_context, pluginId) => {

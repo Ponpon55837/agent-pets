@@ -75,7 +75,7 @@ const DEFAULT_WINDOW_MS = 60_000
 const MAX_TRACKED_SIGNATURES = 200
 const MAX_TRACKED_OCCURRENCES = 500
 
-function describe(value: unknown): { message: string; stack?: string } {
+export function describeError(value: unknown): { message: string; stack?: string } {
   if (value instanceof Error) return { message: value.message, stack: value.stack }
   if (typeof value === 'string') return { message: value }
   try {
@@ -105,7 +105,7 @@ export function installCrashGuard(options: CrashGuardOptions): CrashGuard {
 
   const handle = (kind: string, value: unknown): void => {
     total += 1
-    const { message, stack } = describe(value)
+    const { message, stack } = describeError(value)
     const signature = `${kind}:${message}`
     const count = (signatures.get(signature) ?? 0) + 1
     if (signatures.size >= MAX_TRACKED_SIGNATURES && !signatures.has(signature)) {
@@ -163,30 +163,6 @@ export function installCrashGuard(options: CrashGuardOptions): CrashGuard {
       proc.off?.('unhandledRejection', onRejection)
     },
     stats: () => ({ total, suppressed, distinct: signatures.size }),
-  }
-}
-
-export interface StartupStepResult {
-  name: string
-  ok: boolean
-  error?: unknown
-}
-
-export async function runStartupStep(
-  name: string,
-  step: () => void | Promise<void>,
-  log: CrashGuardOptions['log'],
-  results?: StartupStepResult[],
-): Promise<boolean> {
-  try {
-    await step()
-    results?.push({ name, ok: true })
-    return true
-  } catch (error) {
-    results?.push({ name, ok: false, error })
-    const { message, stack } = describe(error)
-    log('error', `startup step "${name}" failed: ${message}`, stack)
-    return false
   }
 }
 

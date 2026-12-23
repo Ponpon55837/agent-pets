@@ -1,3 +1,4 @@
+import { DAY_MS } from '#shared/utils/time.ts'
 import { LOCAL_USAGE_ADAPTER_IDS, LOCAL_USAGE_SOURCES, type AgentStatusEvent, isIntegrationTestEvent } from '#shared/types/agent.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import type { ProgressionSnapshot } from '#shared/types/progression.ts'
@@ -212,6 +213,11 @@ export function planReconciled(
     },
     nightOwl: isNightOwlHour(calendar.localHour(completedAt)),
   }
+}
+
+/** 帳本比掃描器多留一天，掃描截止點附近的紀錄才不會剛匯入就被清掉。 */
+export function tokenLedgerCompactBefore(now: number, retentionDays: number): number {
+  return now - (retentionDays + 1) * DAY_MS
 }
 
 export function planLocalUsage(record: LocalTokenUsageFact, now: number, compactBefore: number): LocalUsageFact | null {

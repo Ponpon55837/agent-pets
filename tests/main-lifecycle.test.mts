@@ -111,18 +111,21 @@ test('a service that fails to close does not keep the later ones open', () => {
 
 test('a failed startup step is reported and skipped, a critical one aborts', async () => {
   const calls: string[] = []
-  const runner = createStartupRunner(() => undefined)
+  const logs: string[] = []
+  const runner = createStartupRunner((_level, message) => { logs.push(message) })
   await runner.run([
     { name: 'broken', run: () => { throw new Error('x') } },
     { name: 'async', run: async () => { calls.push('async') } },
   ])
   assert.deepEqual(calls, ['async'])
   assert.deepEqual(runner.report().map(({ name, ok }) => [name, ok]), [['broken', false], ['async', true]])
+  assert.deepEqual(logs, ['startup step "broken" failed: x'])
   for (const { startMs, durationMs } of runner.report()) assert.ok(Number.isFinite(startMs) && Number.isFinite(durationMs))
   await assert.rejects(runner.run([
     { name: 'critical', critical: true, run: () => { throw new Error('no ipc') } },
     { name: 'never', run: () => { calls.push('never') } },
   ]), /no ipc/)
+  assert.deepEqual(runner.report().map(({ name, ok }) => [name, ok]).at(-1), ['critical', false])
   assert.deepEqual(calls, ['async'])
 })
 

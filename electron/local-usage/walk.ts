@@ -1,10 +1,10 @@
+import { DAY_MS } from '#shared/utils/time.ts'
 import { constants as fsConstants, type Dirent } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { isPathInside } from '../path-inside.ts'
 
 const YIELD_EVERY = 25
-const DAY_MS = 24 * 60 * 60 * 1000
 const MAX_WALK_DEPTH = 8
 
 export const yieldToEventLoop = (): Promise<void> => new Promise(resolve => setImmediate(resolve))

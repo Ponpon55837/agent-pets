@@ -9,12 +9,13 @@ import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import type { ProgressionAwardEvent, ProgressionEventResult, ProgressionSnapshot } from '#shared/types/progression.ts'
 import type { GrowthResetResult } from '#shared/types/growth-maintenance.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
+import { DAY_MS } from '#shared/utils/time.ts'
+import { tokenLedgerCompactBefore } from '../achievements/rules.ts'
 import type { HistoryStore } from '../history.ts'
 
 // Init can fail transiently (antivirus/cloud-sync briefly holding the file); retry with backoff instead of silently disabling achievements.
 export const ACHIEVEMENT_STORE_RETRY_DELAYS_MS = [3_000, 10_000, 30_000]
 export const ACHIEVEMENT_PROGRESS_DEBOUNCE_MS = 1_000
-const DAY_MS = 24 * 60 * 60 * 1000
 
 export interface GrowthWindow {
   isDestroyed(): boolean
@@ -222,8 +223,7 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
     try {
       // Ledger only: a first import arrives in many small batches, so unlock evaluation runs once per scan.
       const result = store.syncLocalTokenUsage(records, {
-        // One day of slack past the scanner's own retention cutoff.
-        compactBefore: now() - (retentionDays + 1) * DAY_MS,
+        compactBefore: tokenLedgerCompactBefore(now(), retentionDays),
         evaluatePetId: null,
       })
       if (result.changed) localTokenLedgerChanged = true

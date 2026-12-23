@@ -65,8 +65,9 @@ export interface PluginContexts {
   reportTrayOverflow(pluginIds: readonly string[]): void
   skinPetIds(): Set<string>
   pendingSkinFallbacks: Map<string, PluginSkinFallbackInfo>
-  enableOrder: Map<string, number>
-  nextEnableOrder: { value: number }
+  /** 啟用順序決定名額不足時誰先執行；重新啟用會排到最後。 */
+  markEnabled(pluginId: string): void
+  markDisabled(pluginId: string): void
   isLinkHostAllowed(pluginId: string, host: string): boolean
   panelSnapshot(): Promise<PluginPanelResult<PluginPanelSnapshot>>
   clear(): void
@@ -102,8 +103,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   let contexts = new Map<string, PluginContext>()
   let preferences: PluginPreferences | null = null
   let refreshTail: Promise<unknown> = Promise.resolve()
-  const enableOrder = new Map<string, number>()
-  const nextEnableOrder = { value: 0 }
+  let enableOrder: readonly string[] = []
   const pendingSkinFallbacks = new Map<string, PluginSkinFallbackInfo>()
   const reportTooManyEnabled = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.limit'))
   const reportTrayOverflow = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.tray'))
@@ -112,8 +112,13 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     return deps.stores()?.registry.list() ?? []
   }
 
-  function byEnableOrder(left: string, right: string): number {
-    return (enableOrder.get(left) ?? 0) - (enableOrder.get(right) ?? 0)
+  function markDisabled(pluginId: string): void {
+    enableOrder = enableOrder.filter(id => id !== pluginId)
+  }
+
+  function markEnabled(pluginId: string): void {
+    markDisabled(pluginId)
+    enableOrder = [...enableOrder, pluginId]
   }
 
   async function readManifest(pluginId: string, version: string): Promise<PluginManifest | null> {
@@ -225,7 +230,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     const candidates: PluginHostDescriptor[] = []
     for (const [id, { enabled, manifest }] of contexts) {
       if (!enabled || typeof manifest.entry !== 'string') continue
-      if (!enableOrder.has(id)) enableOrder.set(id, nextEnableOrder.value++)
+      if (!enableOrder.includes(id)) markEnabled(id)
       const pluginRevision = revision(id)
       candidates.push({
         id,
@@ -240,7 +245,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
         ...(pluginRevision ? { revision: pluginRevision } : {}),
       })
     }
-    candidates.sort((left, right) => byEnableOrder(left.id, right.id))
+    candidates.sort((left, right) => enableOrder.indexOf(left.id) - enableOrder.indexOf(right.id))
     const { selected, skipped } = selectEnabledPluginDescriptors(candidates, resources.maxEnabledPlugins)
     reportTooManyEnabled(skipped.map(plugin => plugin.id))
     return selected
@@ -302,8 +307,8 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     reportTrayOverflow,
     skinPetIds: () => new Set(skinRecords().keys()),
     pendingSkinFallbacks,
-    enableOrder,
-    nextEnableOrder,
+    markEnabled,
+    markDisabled,
     isLinkHostAllowed,
     panelSnapshot,
     clear: () => {

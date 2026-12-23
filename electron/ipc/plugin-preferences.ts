@@ -12,8 +12,8 @@ export interface PluginPreferencesIpcDependencies {
   enabledPluginContext(pluginId: string): boolean
   enabledPluginCount(): number
   maxEnabledPlugins(): number
-  pluginEnableOrder: Map<string, number>
-  nextPluginEnableOrder: { value: number }
+  markEnabled(pluginId: string): void
+  markDisabled(pluginId: string): void
   onCatalogPreferencesChanged(previous: ReturnType<PluginPreferencesStore['get']>, next: ReturnType<PluginPreferencesStore['get']>): void
   checkCatalogIfDue(): void
   syncPluginHost(): void | Promise<void>
@@ -56,8 +56,8 @@ export function createPluginPreferencesIpc(deps: PluginPreferencesIpcDependencie
         const preferences = preferencesStore.updatePlugin(pluginId, patch)
         if (typeof patch.enabled === 'boolean') {
           registry.setStatus(pluginId, patch.enabled ? 'enabled' : 'installed')
-          if (patch.enabled) deps.pluginEnableOrder.set(pluginId, deps.nextPluginEnableOrder.value++)
-          else deps.pluginEnableOrder.delete(pluginId)
+          if (patch.enabled) deps.markEnabled(pluginId)
+          else deps.markDisabled(pluginId)
         }
         await deps.syncPluginHost()
         return { ok: true, value: preferences }

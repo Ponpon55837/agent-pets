@@ -1,3 +1,4 @@
+import { createPendingPluginInstalls, type PendingPluginInstalls } from '../plugin-pending-installs.ts'
 import type { PluginPanelResult } from '#shared/types/plugin.ts'
 import { validatePluginPanelViewBounds, readPluginPanelRect } from '../plugin-panel-window.ts'
 import { isPluginPanelPluginId } from '../plugin-panel-validation.ts'
@@ -25,9 +26,7 @@ export interface PluginService {
   /** 偏好、安裝或授權改變之後，把所有控制器帶到新的狀態。 */
   sync(): Promise<void>
   openPanelView(pluginId: string, openToken: number, frame: unknown, content: unknown): Promise<PluginPanelResult<{ opened: true; openToken: number }>>
-  /** 等待使用者確認的安裝：token → 插件 id／開發資料夾。 */
-  pendingPlanIds: Map<string, string>
-  pendingDeveloperFolders: Map<string, string>
+  pendingInstalls: PendingPluginInstalls
   developerSourceFolders: Map<string, string>
   dispose(): void
 }
@@ -157,8 +156,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     start,
     sync,
     openPanelView,
-    pendingPlanIds: new Map(),
-    pendingDeveloperFolders: new Map(),
+    pendingInstalls: createPendingPluginInstalls(),
     developerSourceFolders,
     dispose: () => {
       const suite = current

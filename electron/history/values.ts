@@ -6,6 +6,8 @@ import { MAX_TOKEN_COUNT } from '../event-normalizer.ts'
 import { hexDigest, petIdOr, replaceControlChars } from '../safe-values.ts'
 import { asInteger } from '../storage/sqlite.ts'
 
+export const DEFAULT_RETENTION_DAYS = 90
+
 export const LOCAL_USAGE_PET_ID = 'local-usage'
 const MAX_TEXT_LENGTH = 128
 // 佔位值、含空白、`..`、磁碟代號或像本機路徑的字串一律視為未知，避免路徑外洩到 UI 或匯出。

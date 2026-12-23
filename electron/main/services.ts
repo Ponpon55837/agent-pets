@@ -411,10 +411,11 @@ export function createMainServices(options: MainServicesOptions) {
   })
 
   const dbMaintenance = createDbMaintenanceService({
-    getHistoryStore: history.store,
-    getProgressionStore: growth.progression,
-    getAchievementStore: growth.achievements,
-    databasePaths: () => [paths().history, paths().progression, paths().achievements],
+    databases: () => ({
+      history: { path: paths().history, store: history.store() },
+      progression: { path: paths().progression, store: growth.progression() },
+      achievements: { path: paths().achievements, store: growth.achievements() },
+    }),
     isLocalScanActive: () => history.pendingScan() !== null,
     logError,
   })

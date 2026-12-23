@@ -1,5 +1,6 @@
 import type { PluginCatalogDocument, PluginCatalogPanelItem, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
+import type { PendingPluginInstalls } from '../plugin-pending-installs.ts'
 import type { PluginRegistry } from '../plugin-registry.ts'
 import { createPluginCatalogGateway } from '../plugin-catalog.ts'
 import { buildPluginIssueReportUrl } from '../plugin-report.ts'
@@ -19,25 +20,9 @@ export interface PluginCatalogIpcDependencies {
   isPluginCatalogUrl(value: unknown): value is string
   selectLatestVersion(plugin: PluginCatalogDocument['plugins'][number], apiVersion: string): PluginCatalogVersion | null
   catalogFingerprintMatches(expected: unknown, actual: unknown): boolean
-  pendingPlanIds: Map<string, string>
-  pendingDeveloperFolders: Map<string, string>
+  pendingInstalls: Pick<PendingPluginInstalls, 'remember'>
   issueReportBaseUrl(): string
   openExternal(url: string): Promise<void>
-}
-
-export function rememberPluginPlan(
-  pendingPlanIds: Map<string, string>,
-  pendingDeveloperFolders: Map<string, string>,
-  token: string,
-  pluginId: string,
-): void {
-  while (pendingPlanIds.size >= 20) {
-    const oldest = pendingPlanIds.keys().next().value as string | undefined
-    if (oldest === undefined) break
-    pendingPlanIds.delete(oldest)
-    pendingDeveloperFolders.delete(oldest)
-  }
-  pendingPlanIds.set(token, pluginId)
 }
 
 export function createPluginCatalogIpc(deps: PluginCatalogIpcDependencies): IpcGroupHandlers<'pluginCatalog'> {
@@ -83,7 +68,7 @@ export function createPluginCatalogIpc(deps: PluginCatalogIpcDependencies): IpcG
         || (plugin.publicKeyFingerprint !== undefined && planned.value.signatureStatus !== 'valid')) {
         return { ok: false, error: 'signature_mismatch' }
       }
-      rememberPluginPlan(deps.pendingPlanIds, deps.pendingDeveloperFolders, planned.value.token, plugin.id)
+      deps.pendingInstalls.remember(planned.value.token, { pluginId: plugin.id })
       return { ok: true, value: { ...planned.value, source: 'catalog' as const } }
     },
 

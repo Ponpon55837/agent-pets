@@ -1,4 +1,5 @@
 // 讀取端：摘要、session 清單與明細、用量區塊、匯出。
+import { DAY_MS } from '#shared/utils/time.ts'
 import type { AgentState } from '#shared/types/agent.ts'
 import {
   HISTORY_SESSION_TIMELINE_MAX,
@@ -41,7 +42,7 @@ import {
 
 const HISTORY_RANGES: readonly number[] = [7, 30, 90]
 // 只回看 24 小時；連續 24 小時沒有空檔時，區塊起點會從窗口內第一筆重新對齊。
-const USAGE_BLOCK_LOOKBACK_MS = 24 * 60 * 60 * 1000
+const USAGE_BLOCK_LOOKBACK_MS = DAY_MS
 const MAX_USAGE_BLOCK_ROWS = 50_000
 const MAX_EXPORT_SESSIONS = 1000
 
@@ -54,9 +55,10 @@ export interface QueryDependencies {
   retentionDays: number
 }
 
-export function readLocalUsageCutoff(database: SqliteStore): number {
-  const cutoff = Number(readMetadata(database, LOCAL_USAGE_CUTOFF_KEY))
-  return Number.isFinite(cutoff) && cutoff >= 0 ? cutoff : 0
+/** 本機用量從這個時間起才可信：清除歷史的時間點與保留期限，取較晚者。 */
+export function localUsageSince(database: SqliteStore, now: number, retentionDays: number): number {
+  const cleared = Number(readMetadata(database, LOCAL_USAGE_CUTOFF_KEY))
+  return Math.max(Number.isFinite(cleared) ? cleared : 0, 0, now - retentionDays * DAY_MS)
 }
 
 export function readSummary(deps: QueryDependencies, petId: string, projectId: string | undefined, rangeDays: number): HistorySummary {
@@ -122,11 +124,7 @@ export function readSummary(deps: QueryDependencies, petId: string, projectId: s
     models,
     usageBlocks: readUsageBlocks(deps),
     tokenQuality: totals.tokenQuality,
-    // Mirrors the cutoff LocalUsageReader.scanNow() applies.
-    tokenTrackingSince: Math.max(
-      readLocalUsageCutoff(database),
-      deps.now() - retentionDays * 24 * 60 * 60 * 1000,
-    ),
+    tokenTrackingSince: localUsageSince(database, deps.now(), retentionDays),
     quota,
   }
 }
@@ -243,7 +241,7 @@ export function readExport(
 ): HistoryExport {
   const exportedAt = deps.now()
   const span = HISTORY_RANGES.includes(rangeDays) ? rangeDays : 7
-  const sessions = exportSessions(deps, petId, projectId, exportedAt - span * 24 * 60 * 60 * 1000)
+  const sessions = exportSessions(deps, petId, projectId, exportedAt - span * DAY_MS)
   return {
     schemaVersion: 1,
     exportedAt,

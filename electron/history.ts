@@ -1,4 +1,6 @@
 // SQLite 歷史紀錄的對外介面；各職責在 electron/history/。
+import { DEFAULT_RETENTION_DAYS } from './history/values.ts'
+import { DAY_MS } from '#shared/utils/time.ts'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import type {
   HistoryExport,
@@ -15,7 +17,7 @@ import { forEachCompletedSession, rebuildDailyStats } from './history/aggregates
 import { ACHIEVEMENT_RECONCILED_KEY, readMetadata, writeMetadata } from './history/metadata.ts'
 import {
   readExport,
-  readLocalUsageCutoff,
+  localUsageSince,
   readSessionDetail,
   readSessionPage,
   readSummary,
@@ -39,7 +41,6 @@ export interface HistoryStoreOptions {
   retentionDays?: number
 }
 
-const DEFAULT_RETENTION_DAYS = 90
 const MAX_RETENTION_DAYS = 3650
 const PRUNE_BATCH_ROWS = 5000
 
@@ -92,8 +93,8 @@ export class HistoryStore {
     return this.retentionDays
   }
 
-  getLocalUsageCutoff(): number {
-    return readLocalUsageCutoff(this.database)
+  localUsageSince(now: number): number {
+    return localUsageSince(this.database, now, this.retentionDays)
   }
 
   recordEvent(event: AgentStatusEvent, petId = DEFAULT_PET_ID, receivedAt = this.now()): boolean {
@@ -231,6 +232,6 @@ export class HistoryStore {
   }
 
   private cutoff(): number {
-    return this.now() - this.retentionDays * 24 * 60 * 60 * 1000
+    return this.now() - this.retentionDays * DAY_MS
   }
 }

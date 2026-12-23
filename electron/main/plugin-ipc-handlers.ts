@@ -29,7 +29,6 @@ type PluginGroups = 'pluginFeed' | 'pluginPanelView' | 'pluginSettings' | 'plugi
 export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandlers, PluginGroups> {
   const { windows, dialogs, presence, plugins, pluginCatalog: catalog } = services
   const { contexts } = plugins
-  const openSequence = { value: 0 }
   return {
     pluginFeed: createPluginFeedIpc({
       getPluginFeedController: () => plugins.suite()?.feed ?? null,
@@ -59,7 +58,6 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       isPluginPanelPluginId,
       getPluginPanelSnapshot: contexts.panelSnapshot,
       invokePluginCommand: (pluginId, commandId) => plugins.suite()?.commands.invoke(pluginId, commandId),
-      openSequence,
       openPluginPanelView: plugins.openPanelView,
       getPluginPanelContext: contexts.get,
       enabledPluginRoot: contexts.root,
@@ -87,8 +85,8 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       enabledPluginContext: pluginId => contexts.get(pluginId)?.enabled === true,
       enabledPluginCount: () => [...contexts.all().values()].filter(context => context.enabled).length,
       maxEnabledPlugins: () => contexts.preferences()?.resources.maxEnabledPlugins ?? 0,
-      pluginEnableOrder: contexts.enableOrder,
-      nextPluginEnableOrder: contexts.nextEnableOrder,
+      markEnabled: contexts.markEnabled,
+      markDisabled: contexts.markDisabled,
       onCatalogPreferencesChanged: (previous, next) => {
         if (!next.onlineCatalogEnabled || next.catalogUrl !== previous.catalogUrl) catalog.setCached(null)
       },
@@ -107,8 +105,7 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       isPluginCatalogUrl,
       selectLatestVersion: (plugin, apiVersion) => selectLatestCompatiblePluginVersion(plugin, apiVersion, app.getVersion()),
       catalogFingerprintMatches,
-      pendingPlanIds: plugins.pendingPlanIds,
-      pendingDeveloperFolders: plugins.pendingDeveloperFolders,
+      pendingInstalls: plugins.pendingInstalls,
       issueReportBaseUrl: () => {
         const e2e = (globalThis as typeof globalThis & { __agentPetsE2E?: { pluginIssueReportBaseUrl?: string } }).__agentPetsE2E
         return typeof e2e?.pluginIssueReportBaseUrl === 'string' ? e2e.pluginIssueReportBaseUrl : DEFAULT_PLUGIN_ISSUE_REPORT_URL
@@ -125,8 +122,7 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       translate: key => t(key),
       fs: fs.promises,
       maxArchiveBytes: PLUGIN_ARCHIVE_SKIN_MAX_BYTES,
-      pendingPlanIds: plugins.pendingPlanIds,
-      pendingDeveloperFolders: plugins.pendingDeveloperFolders,
+      pendingInstalls: plugins.pendingInstalls,
       developerSourceFolders: plugins.developerSourceFolders,
       getDeveloperModeWatcher: () => plugins.suite()?.developerWatcher ?? null,
       getSecretsStore: () => plugins.suite()?.secrets ?? null,

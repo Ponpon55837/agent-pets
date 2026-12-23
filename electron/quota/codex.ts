@@ -1,3 +1,4 @@
+import { DAY_MS } from '#shared/utils/time.ts'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { currentAgentConfigDirs } from '../agent-config-dirs.ts'
@@ -57,7 +58,7 @@ function loadCodexCredential(): {
 
 function codexNeedsRefresh(root: Record<string, unknown>, now: number): boolean {
   const lastRefresh = Date.parse(String(root.last_refresh ?? ''))
-  return !Number.isFinite(lastRefresh) || now - lastRefresh > 8 * 24 * 60 * 60_000
+  return !Number.isFinite(lastRefresh) || now - lastRefresh > 8 * DAY_MS
 }
 
 async function refreshCodexCredential(

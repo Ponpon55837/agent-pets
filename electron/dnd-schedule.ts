@@ -1,6 +1,8 @@
+import { DAY_MS } from '#shared/utils/time.ts'
+
 export type DndPreset = '30m' | '1h' | 'tomorrow' | 'always'
 
-export const DND_MAX_DURATION_MS = 7 * 24 * 60 * 60 * 1000
+export const DND_MAX_DURATION_MS = 7 * DAY_MS
 
 export function isDndPreset(value: unknown): value is DndPreset {
   return value === '30m' || value === '1h' || value === 'tomorrow' || value === 'always'

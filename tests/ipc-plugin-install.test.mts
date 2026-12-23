@@ -4,6 +4,7 @@ import type { PluginBroker } from '../electron/plugin-broker.ts'
 import type { PluginDeveloperModeWatcher } from '../electron/plugin-developer-mode.ts'
 import type { PluginFeedController } from '../electron/plugin-feed.ts'
 import type { PluginHostGrantController } from '../electron/plugin-host-grants.ts'
+import { createPendingPluginInstalls } from '../electron/plugin-pending-installs.ts'
 import { DEFAULT_PLUGIN_PREFERENCES, type PluginPreferencesStore } from '../electron/plugin-preferences.ts'
 import type { PluginRegistry } from '../electron/plugin-registry.ts'
 import type { PluginSecretsStore } from '../electron/plugin-secrets.ts'
@@ -21,8 +22,7 @@ function fixture() {
   const { ipcMain, handlers } = createFakeIpcMain()
   const calls: string[] = []
   const panelEvent = ipcEvent('panel')
-  const pendingPlanIds = new Map<string, string>()
-  const pendingDeveloperFolders = new Map<string, string>()
+  const pendingInstalls = createPendingPluginInstalls()
   const developerSourceFolders = new Map<string, string>()
   let dialogResult = { canceled: false, filePaths: ['/fixture/plugin.agentpet-plugin'] }
   const plan = { token: 'fixture-plan', kind: 'new', pluginId: 'sample-plugin', version: '1.0.0' }
@@ -71,8 +71,7 @@ function fixture() {
       readFile: async () => new Uint8Array([1, 2, 3]),
     } as unknown as PluginInstallIpcDependencies['fs'],
     maxArchiveBytes: 100,
-    pendingPlanIds,
-    pendingDeveloperFolders,
+    pendingInstalls,
     developerSourceFolders,
     getDeveloperModeWatcher: () => fakeService<PluginDeveloperModeWatcher>({ unwatch: (id: string) => { calls.push(`unwatch:${id}`) } }),
     getSecretsStore: () => fakeService<PluginSecretsStore>({ remove: (id: string) => { calls.push(`secrets:remove:${id}`) } }),
@@ -91,8 +90,7 @@ function fixture() {
     panelEvent,
     panelPlugin,
     calls,
-    pendingPlanIds,
-    pendingDeveloperFolders,
+    pendingInstalls,
     developerSourceFolders,
     setDialogResult(value: typeof dialogResult) { dialogResult = value },
   }
@@ -105,19 +103,19 @@ test('plugin archive picker validates a regular bounded file and remembers the i
     ok: true,
     value: { token: 'fixture-plan', kind: 'new', pluginId: 'sample-plugin', version: '1.0.0' },
   })
-  assert.equal(state.pendingPlanIds.get('fixture-plan'), 'sample-plugin')
+  assert.deepEqual(state.pendingInstalls.get('fixture-plan'), { pluginId: 'sample-plugin' })
   assert.equal(state.calls.includes('dialog:openFile'), true)
 })
 
 test('plugin install confirmation clears the pending plan and syncs the installed snapshot', async () => {
   const state = fixture()
-  state.pendingPlanIds.set('fixture-plan', 'sample-plugin')
+  state.pendingInstalls.remember('fixture-plan', { pluginId: 'sample-plugin' })
   const confirm = state.handlers.get('plugin-install-confirm')!
   assert.deepEqual(await confirm(state.panelEvent, 'fixture-plan', false, false), {
     ok: true,
     value: state.panelPlugin,
   })
-  assert.equal(state.pendingPlanIds.has('fixture-plan'), false)
+  assert.equal(state.pendingInstalls.get('fixture-plan'), undefined)
   assert.deepEqual(state.calls, [
     'preferences:update:sample-plugin',
     'install:fixture-plan',

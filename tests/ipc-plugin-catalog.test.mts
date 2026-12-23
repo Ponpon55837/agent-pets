@@ -4,6 +4,7 @@ import type { PluginCatalogDocument, PluginCatalogPanelItem, PluginCatalogVersio
 import type { PluginPreferencesStore } from '../electron/plugin-preferences.ts'
 import type { PluginRegistry } from '../electron/plugin-registry.ts'
 import type { PluginCatalogIpcDependencies } from '../electron/ipc/plugin-catalog.ts'
+import { createPendingPluginInstalls } from '../electron/plugin-pending-installs.ts'
 import { createPluginCatalogIpc } from '../electron/ipc/plugin-catalog.ts'
 import { catalogFingerprintMatches, isPluginCatalogUrl, selectLatestCompatiblePluginVersion } from '../electron/plugin-catalog.ts'
 import { fakeService } from './support/fake-service.mts'
@@ -57,8 +58,7 @@ function fixture() {
     isPluginCatalogUrl,
     selectLatestVersion: selectLatestCompatiblePluginVersion,
     catalogFingerprintMatches,
-    pendingPlanIds: new Map(),
-    pendingDeveloperFolders: new Map(),
+    pendingInstalls: createPendingPluginInstalls(),
     issueReportBaseUrl: () => 'https://github.com/example/plugins/issues/new',
     openExternal: async url => { opened.push(url) },
   }

@@ -190,7 +190,7 @@ function createCrashHandler(deps: PluginSuiteDeps) {
     )
     try { suite.registry.setStatus(pluginId, 'disabled_crashed') } catch {}
     try { suite.preferences.updatePlugin(pluginId, { enabled: false }) } catch {}
-    deps.contexts.enableOrder.delete(pluginId)
+    deps.contexts.markDisabled(pluginId)
     setTimeout(() => { void deps.sync() }, 0)
   }
 }

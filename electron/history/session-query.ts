@@ -1,3 +1,4 @@
+import { DAY_MS } from '#shared/utils/time.ts'
 import {
   HISTORY_SESSION_OUTCOMES,
   HISTORY_SESSION_PAGE_DEFAULT,
@@ -16,7 +17,7 @@ export const SESSION_ACTIVE_WINDOW_MS = 15 * 60 * 1000
 // agent 部分是自由文字，所以只檢查長度、不含控制字元且以雜湊結尾（一律以參數綁定）。
 const SESSION_ID = /^[^\u0000-\u001f\u007f]{1,400}:[a-f0-9]{24}$/
 // `to` 的未來上限：session 不可能在「現在」之後被看到，但時鐘會有誤差。
-const MAX_FUTURE_SKEW_MS = 24 * 60 * 60 * 1000
+const MAX_FUTURE_SKEW_MS = DAY_MS
 const OUTCOMES = new Set<string>(HISTORY_SESSION_OUTCOMES)
 
 export function isHistorySessionId(value: unknown): value is string {
