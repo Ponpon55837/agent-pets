@@ -1,11 +1,12 @@
 // RPC 派送：封包驗證、能力 handler、storage 與紀錄各在 plugin-broker/。
+import { enabledContext } from './plugin-active-context.ts'
 import { isPluginErrorCode, type PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import { createBrokerHandlers, type BrokerMethodHandler } from './plugin-broker/handlers.ts'
 import { PluginBrokerRecords } from './plugin-broker/records.ts'
 import { parseRpcRequest } from './plugin-broker/rpc-request.ts'
 import { PluginStorageStore } from './plugin-broker/storage.ts'
-import type { PluginBrokerContext, PluginBrokerDiagnostic, PluginBrokerLogEntry, PluginBrokerOptions, RpcResponse } from './plugin-broker/types.ts'
+import type { PluginBrokerDiagnostic, PluginBrokerLogEntry, PluginBrokerOptions, RpcResponse } from './plugin-broker/types.ts'
 
 export { PLUGIN_LOG_MAX_ENTRIES, PLUGIN_LOG_MESSAGE_MAX_LENGTH } from './plugin-broker/records.ts'
 export { PLUGIN_RPC_ID_MAX_LENGTH, PLUGIN_RPC_MAX_BYTES } from './plugin-broker/rpc-request.ts'
@@ -37,9 +38,8 @@ export class PluginBroker {
     }
     const { id, method, args } = request
     const handler = this.handlers[method]!
-    let context: PluginBrokerContext | null = null
-    try { context = this.getContext(pluginId) } catch {}
-    if (!context || !context.pluginsEnabled || !context.enabled || context.manifest.id !== pluginId) {
+    const context = enabledContext(this.getContext, pluginId)
+    if (context?.manifest.id !== pluginId) {
       this.records.diagnose(pluginId, 'disabled', method)
       return { id, ok: false, error: 'disabled' }
     }

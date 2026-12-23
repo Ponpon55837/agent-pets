@@ -1,3 +1,4 @@
+import { enabledContext } from './plugin-active-context.ts'
 import { readClock } from './read-clock.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isPluginId, isPluginCommandId } from '#shared/types/id-patterns.ts'
@@ -35,9 +36,8 @@ export class PluginCommandController {
       || !isPluginCommandId(commandId)) {
       return { ok: false, error: 'invalid_request' }
     }
-    let context: PluginCommandContext | null = null
-    try { context = this.getContext(pluginId) } catch {}
-    if (!context || !context.pluginsEnabled || !context.enabled) return { ok: false, error: 'disabled' }
+    const context = enabledContext(this.getContext, pluginId)
+    if (!context) return { ok: false, error: 'disabled' }
     if (!context.commandIds.includes(commandId)) return { ok: false, error: 'not_permitted' }
     const now = readClock(this.now)
     if (now === null) return { ok: false, error: 'disabled' }

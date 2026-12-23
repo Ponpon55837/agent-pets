@@ -1,3 +1,4 @@
+import { enabledContext } from './plugin-active-context.ts'
 import { readClock } from './read-clock.ts'
 import type { PluginBadgeTone, PluginBadgeView } from '#shared/types/plugin.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
@@ -57,9 +58,8 @@ export class PluginBadgeController {
 
   set(pluginId: string, rawBadge: unknown): PluginBadgeSetResult {
     if (!isPluginId(pluginId)) return { ok: false, error: 'invalid_request' }
-    let context: PluginBadgeContext | null = null
-    try { context = this.getContext(pluginId) } catch {}
-    if (!context || !context.pluginsEnabled || !context.enabled) return { ok: false, error: 'disabled' }
+    const context = enabledContext(this.getContext, pluginId)
+    if (!context) return { ok: false, error: 'disabled' }
     if (!context.contributesBadge) return { ok: false, error: 'not_permitted' }
     const badge = rawBadge === null ? null : normalizeBadge(rawBadge)
     if (rawBadge !== null && !badge) return { ok: false, error: 'invalid_request' }
@@ -89,9 +89,8 @@ export class PluginBadgeController {
     let changed = false
     const trackedPluginIds = new Set([...this.badges.keys(), ...this.lastUpdateAt.keys()])
     for (const pluginId of trackedPluginIds) {
-      let context: PluginBadgeContext | null = null
-      try { context = this.getContext(pluginId) } catch {}
-      if (!context?.enabled || !context.pluginsEnabled || !context.contributesBadge) {
+      const context = enabledContext(this.getContext, pluginId)
+      if (!context?.contributesBadge) {
         changed = this.badges.delete(pluginId) || changed
         this.lastUpdateAt.delete(pluginId)
         continue

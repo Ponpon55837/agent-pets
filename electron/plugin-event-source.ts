@@ -1,3 +1,4 @@
+import { enabledContext } from './plugin-active-context.ts'
 import type {
   PluginEventSourceState,
   PluginEventSourceStatusView,
@@ -129,7 +130,7 @@ export class PluginEventSourceController {
       return { ok: false, error: 'invalid_request' }
     }
 
-    const context = this.readContext(pluginId)
+    const context = enabledContext(this.getContext, pluginId)
     if (!context) return { ok: false, error: 'disabled' }
     const family = normalizePluginEventSourceFamily(context.family)
     if (!family
@@ -219,15 +220,6 @@ export class PluginEventSourceController {
 
   destroy(): void {
     this.clearAll()
-  }
-
-  private readContext(pluginId: string): PluginEventSourceContext | null {
-    try {
-      const context = this.getContext(pluginId)
-      return context?.enabled && context.pluginsEnabled ? context : null
-    } catch {
-      return null
-    }
   }
 
   private consumeRate(pluginId: string, now: number): boolean {
