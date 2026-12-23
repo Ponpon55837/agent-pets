@@ -187,6 +187,21 @@ test('PluginBroker returns clean feed results and records host startup diagnosti
   }
 })
 
+test('removing data is still persisted after the storage limit drops below current usage', () => {
+  const harness = createHarness()
+  try {
+    harness.broker.handle('sample', request('big', 'storage.set', ['big', 'x'.repeat(100 * 1024)]))
+    harness.broker.handle('sample', request('small', 'storage.set', ['small', 1]))
+    assert.equal(harness.broker.flushStorage('sample'), true)
+    harness.context.storageBytesPerPlugin = 64 * 1024
+    assert.deepEqual(harness.broker.handle('sample', request('remove', 'storage.remove', ['small'])), { id: 'remove', ok: true, value: { removed: true } })
+    assert.equal(harness.broker.flushStorage('sample'), true)
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(storageFile(harness), 'utf8'))), ['big'])
+  } finally {
+    harness.cleanup()
+  }
+})
+
 test('PluginBroker persists storage atomically and rejects values over the configured limit', () => {
   const harness = createHarness({ storageBytesPerPlugin: 64 * 1024 })
   try {

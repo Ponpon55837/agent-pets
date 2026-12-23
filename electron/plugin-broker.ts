@@ -23,7 +23,6 @@ export class PluginBroker {
     this.records = new PluginBrokerRecords(options.now ?? Date.now, options.onLog)
     this.storage = new PluginStorageStore({
       userDataDirectory: options.userDataDirectory,
-      getContext: options.getContext,
       diagnose: (pluginId, code, method) => this.records.diagnose(pluginId, code, method),
     })
     this.handlers = createBrokerHandlers(options, this.storage, this.records)
