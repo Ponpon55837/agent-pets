@@ -9,6 +9,7 @@ import type { DbMaintenanceResult, GrowthResetArmResult, GrowthResetResult } fro
 import type { HistoryClearResult, HistoryCommandResult, HistoryExportRequest, HistorySessionDetail, HistorySessionPage, HistorySessionQuery, HistorySummary, HistoryUsageBlock } from '../types/history.ts'
 import type { PetWindowMode, PetWindowModeState } from '../types/pet-window.ts'
 import type { PetBehaviorManifest, PluginSkinPetSource } from '../types/pet.ts'
+import type { PetAssetResult } from '../types/pet-asset.ts'
 import type { PetImportCommitResult, PetImportDecision, PetImportPrepareResult } from '../types/pet-import.ts'
 import type { AgentSession, AgentSource, AgentStatusEvent } from '../types/agent.ts'
 import type { AgentAdapterId } from '../types/agent.ts'
@@ -266,10 +267,10 @@ export const IPC = {
   },
   petAssets: {
     addCustomPet: invoke<(petData: { id: string; displayName: string }) => boolean>('add-custom-pet', 'panel'),
-    renameCustomPet: invoke<(petId: string, newName: string) => boolean>('rename-custom-pet', 'panel'),
-    removeCustomPet: invoke<(petId: string) => boolean>('remove-custom-pet', 'panel'),
+    renameCustomPet: invoke<(petId: string, newName: string) => PetAssetResult>('rename-custom-pet', 'panel'),
+    removeCustomPet: invoke<(petId: string) => PetAssetResult>('remove-custom-pet', 'panel'),
     getCustomPetSprite: invoke<(petId: string) => string | null>('get-custom-pet-sprite', 'app'),
-    importPetSprite: invoke<(petId: string, displayName: string) => string | null>('import-pet-sprite', 'panel'),
+    importPetSprite: invoke<(petId: string, displayName: string) => PetAssetResult<string>>('import-pet-sprite', 'panel'),
     prepareImportPetZip: invoke<() => PetImportPrepareResult>('prepare-import-pet-zip', 'panel'),
     commitImportPetZip: invoke<(token: string, decision: PetImportDecision, expectedState: string) => PetImportCommitResult>('commit-import-pet-zip', 'panel'),
     cancelImportPetZip: invoke<(token: string) => boolean>('cancel-import-pet-zip', 'panel'),

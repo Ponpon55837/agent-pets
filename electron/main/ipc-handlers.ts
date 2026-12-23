@@ -15,14 +15,13 @@ import { parsePetBehaviorManifest } from '../pet-behavior-manifest.ts'
 import { ensureDirectoryWithin, writeFileWithin } from '../storage/contained-files.ts'
 import { pruneCorruptCopies } from './db-recovery.ts'
 import { agentConfigEnvReady } from '../agent-config-dirs.ts'
-import { isSupportedRasterImage, rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
+import { rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
 import { isIntegrationTarget } from '../ipc/integrations.ts'
 import { OnboardingStore } from '../onboarding-state.ts'
 import { appUserDataPaths } from './app-user-data.ts'
 import { relaunchApp } from '../relaunch.ts'
 import { logMain } from '../diagnostics/main-log.ts'
 import { isValidPetId, createPluginSkinPetId, DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
-import { MAX_PET_IMAGE_BYTES, MAX_PET_JSON_BYTES, MAX_PET_UNCOMPRESSED_BYTES, MAX_PET_ZIP_BYTES, MAX_PET_ZIP_ENTRIES } from '../pet-file-limits.ts'
 import { sanitizePetId } from '../pet-id.ts'
 import { readRegularFileWithin, safeJoin } from '../regular-file.ts'
 import type { MainServices } from './services.ts'
@@ -250,21 +249,10 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     petAssets: createPetAssetIpc({
       paths,
       customPetsRoot: hookScriptDeployPath,
-      safeJoin,
-      sanitizePetId,
       ensureDir: directory => ensureDirectoryWithin(hookScriptDeployPath(), directory),
       writeFileEnsured: (filePath, contents) => writeFileWithin(hookScriptDeployPath(), filePath, contents),
-      parsePetBehaviorManifest,
-      isSupportedRasterImage,
       petImport: services.petImport,
       fs: fs.promises,
-      path,
-      customPetDescription: () => t('customPet'),
-      maxPetZipBytes: MAX_PET_ZIP_BYTES,
-      maxPetZipEntries: MAX_PET_ZIP_ENTRIES,
-      maxPetUncompressedBytes: MAX_PET_UNCOMPRESSED_BYTES,
-      maxPetJsonBytes: MAX_PET_JSON_BYTES,
-      maxPetImageBytes: MAX_PET_IMAGE_BYTES,
     }),
   }
 }

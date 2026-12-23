@@ -64,5 +64,9 @@
   "pet.switchApp": "Switch to {app}",
   "pet.switchAppAria": "Switch to {app} ({project})",
   "pet.switchAppHint": "Brings the app to the front; it does not pick a specific window or tab.",
-  "pet.switchAppFailed": "Couldn't switch to the app."
+  "pet.switchAppFailed": "Couldn't switch to the app.",
+  "pet.renameFailed": "Could not rename the pet. Its name is unchanged.",
+  "pet.removeFailed": "Could not remove the pet. It was kept.",
+  "pet.spriteTooLarge": "The image is larger than 20 MB. Choose a smaller file.",
+  "pet.spriteInvalid": "This image is not a usable spritesheet (PNG, JPEG or WebP, 192×208 per frame)."
 }
