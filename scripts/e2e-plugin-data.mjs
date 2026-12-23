@@ -84,19 +84,21 @@ const probePlugin = (id, permissions) => writeFiles(join(app.root, 'probes', id)
   'plugin.json': manifest(id, permissions),
   // Worker 沒有視窗可讀，所以把紀錄當成訊息送給面板。
   'dist/main.js': `${PROBE.replace('export ', '')}
-export default { async activate(api) { const log = await probe(api); api.ui.onMessage(() => { void api.ui.postMessage(log) }) } }`,
+export default { async activate(api) { const log = await probe(api); api.ui.onMessage(ask => { void api.ui.postMessage({ ask, log }) }) } }`,
   'ui/index.html': `<!doctype html><title>${id}</title><script type="module" src="./panel.js"></script>`,
   'ui/probe.js': PROBE,
   'ui/panel.js': `import { probe } from './probe.js'
 const api = window.agentPetsPlugin
-api.ui.onMessage(value => { window.workerLog = value })
-window.askWorker = () => api.ui.postMessage('log')
+api.ui.onMessage(answer => { window.workerAnswer = answer })
+window.askWorker = ask => api.ui.postMessage(ask)
 window.panelLog = await probe(api)`,
 })
 
-const workerLog = async view => {
-  await view.evaluate('window.workerLog = null; window.askWorker(); true')
-  return waitFor('worker log', () => view.evaluate('window.workerLog'))
+// Worker 開始監聽之前送到的訊息會被丟掉（不排隊），所以重問到有回答；編號避免把上一次的回答當成這一次的。
+let asks = 0
+const workerLog = view => {
+  const ask = asks += 1
+  return waitFor('worker log', () => view.evaluate(`window.workerAnswer?.ask === ${ask} ? window.workerAnswer.log : (window.askWorker(${ask}).catch(() => {}), null)`))
 }
 const eventsOf = (log, topic) => log.events.filter(([name]) => name === topic)
 
