@@ -77,7 +77,9 @@ test('forgetting a removed plugin clears every limit held for it and leaves othe
     registry: { read: () => [{ id: 'sample' }], remove: () => ({ ok: true, value: { removed: true, keptData: true } }) },
     preferences: { getPlugin: () => ({ enabled: true, grantedHosts: [] }) },
     secrets: { remove: () => {} },
-    broker: { removePlugin: () => {} },
+    badges: { clearPlugin: () => {} },
+    eventSource: { clearPlugin: () => {} },
+    broker: { removePlugin: () => {}, clearPlugin: () => {} },
     developerWatcher: { unwatch: () => {} },
   } as unknown as PluginSuite
   const operations = createPluginOperations({

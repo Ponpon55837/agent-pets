@@ -105,6 +105,7 @@ export class PluginLocalPortsController {
   clearPlugin(pluginId: string): void {
     this.listLimiters.forget(pluginId)
     this.openLimiters.forget(pluginId)
+    this.signer.revoke(pluginId)
     this.terminator?.clearPlugin(pluginId)
   }
 

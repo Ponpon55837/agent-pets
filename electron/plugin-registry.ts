@@ -561,9 +561,7 @@ export class PluginRegistry {
         return { ok: false, error: 'plan_not_found' }
       }
       // 上一次移除還沒復原（檔案被占用）時裝新的，會把保留的資料留在殘留目錄裡。
-      if (this.removals(pluginId).some(({ directory, installation }) => installation === installationOf(previousEntry) && this.hasCode(directory, previousEntry))) {
-        return { ok: false, error: 'install_failed' }
-      }
+      if (this.isHalfRemoved(pluginId, previousEntry)) return { ok: false, error: 'install_failed' }
       // 先有清單才有插件目錄：第一次安裝中斷後，才不會被看成清單遺失。
       if (!fs.existsSync(this.registryPath)) atomicWriteJson(this.registryPath, registry.raw)
       ensureDirectory(pluginDirectory)
@@ -611,6 +609,7 @@ export class PluginRegistry {
 
   remove(pluginId: string, keepData: boolean): PluginRegistryResult<{ removed: true; keptData: boolean }> {
     if (!isPluginId(pluginId) || typeof keepData !== 'boolean') return { ok: false, error: 'plugin_not_found' }
+    this.sweepLeftovers()
     let registry: RegistryFile
     try {
       registry = readRegistry(this.registryPath)
@@ -618,6 +617,8 @@ export class PluginRegistry {
       return { ok: false, error: 'registry_unavailable' }
     }
     if (!Object.hasOwn(registry.raw.plugins, pluginId)) return { ok: false, error: 'plugin_not_found' }
+    // 這時提交移除，要保留的資料會跟著殘留目錄一起被清掉。
+    if (keepData && this.isHalfRemoved(pluginId, registry.entries[pluginId])) return { ok: false, error: 'install_failed' }
     const pluginDirectory = path.join(this.pluginsDirectory, pluginId)
     const removalDirectory = path.join(this.pluginsDirectory, `.${pluginId}.removing-${installationOf(registry.entries[pluginId])}.${this.createToken()}`)
     let movedPluginDirectory = false
@@ -695,6 +696,8 @@ export class PluginRegistry {
       for (const id of names) {
         const entry = isPluginId(id) ? entries[id] : undefined
         if (entry) this.attempt(() => this.sweepPluginDirectory(path.join(this.pluginsDirectory, id), entry))
+        // 沒提交過的安裝；移除時保留的資料不動。
+        else if (isPluginId(id) && !Object.hasOwn(raw.plugins, id)) this.attempt(() => this.discardCode(path.join(this.pluginsDirectory, id)))
       }
       for (const id of new Set(names.map(name => REMOVING_DIRECTORY.exec(name)?.[1]).filter(isPluginId))) {
         const removals = this.removals(id)
@@ -724,6 +727,11 @@ export class PluginRegistry {
     })
   }
 
+  /** 上一次移除做到一半，而且搬不回來：這次安裝的內容還在殘留目錄裡。 */
+  private isHalfRemoved(pluginId: string, entry: PluginRegistryEntry | undefined): boolean {
+    return this.removals(pluginId).some(({ directory, installation }) => installation === installationOf(entry) && this.hasCode(directory, entry))
+  }
+
   /** 清單指到的程式還在時，其他程式目錄都是垃圾；刪不掉也不會被執行。 */
   private sweepPluginDirectory(pluginDirectory: string, entry: PluginRegistryEntry): void {
     if (!isRealDirectory(pluginDirectory)) return
@@ -737,6 +745,14 @@ export class PluginRegistry {
     for (const name of names) {
       if (name !== current && (isCodeDirectory(name) || LEGACY_LEFTOVER.test(name))) discardDirectory(path.join(pluginDirectory, name))
     }
+  }
+
+  private discardCode(pluginDirectory: string): void {
+    if (!isRealDirectory(pluginDirectory)) return
+    for (const name of fs.readdirSync(pluginDirectory)) {
+      if (isCodeDirectory(name)) discardDirectory(path.join(pluginDirectory, name))
+    }
+    if (fs.readdirSync(pluginDirectory).length === 0) fs.rmdirSync(pluginDirectory)
   }
 
   private hasCode(directory: string, entry: PluginRegistryEntry | undefined): boolean {

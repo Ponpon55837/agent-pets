@@ -73,9 +73,9 @@ function fixture() {
         calls.push(`secrets:remove:${id}`)
       },
     },
-    broker: { removePlugin: (id: string, keepData: boolean) => { calls.push(`broker:remove:${id}:${keepData}`) }, listLogs: () => [], listDiagnostics: () => [] },
+    broker: { ...memory, removePlugin: (id: string, keepData: boolean) => { calls.push(`broker:remove:${id}:${keepData}`) }, listLogs: () => [], listDiagnostics: () => [] },
     feed: { clear: (id: string) => { calls.push(`feed:clear:${id}`); return 1 }, clearPlugin: () => {} },
-    hostGrants: memory, localPorts: memory, externalLinks: memory, network: memory, commands: memory, messageGuard: memory,
+    hostGrants: memory, localPorts: memory, externalLinks: memory, network: memory, commands: memory, messageGuard: memory, badges: memory, eventSource: memory,
     themes: { removePlugin: (id: string) => { calls.push(`forget:${id}`) } },
   } as unknown as PluginSuite
   const plugins = createPluginOperations({

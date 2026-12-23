@@ -35,14 +35,41 @@ function failure(error: unknown) {
   return { ok: false as const, error: pluginPanelErrorCode(error) }
 }
 
+type InstallationMemory = {
+  [K in keyof PluginSuite]: PluginSuite[K] extends { clearPlugin(pluginId: string): void } ? K : never
+}[keyof PluginSuite]
+
+/** 記得住某次安裝的控制器；新增一個有 clearPlugin 的控制器時，漏列就不會通過型別檢查。 */
+export const INSTALLATION_MEMORY: Readonly<Record<InstallationMemory, true>> = {
+  hostGrants: true, localPorts: true, externalLinks: true, network: true, commands: true, messageGuard: true, feed: true,
+  badges: true, eventSource: true, broker: true,
+}
+
 /**
  * 清單一換成別的安裝（或沒有了），上一次安裝就不能再做任何事，各控制器也不留它記住的東西：
  * 例如通知的去重紀錄讀得回來，等於把舊版讀到的資料交給權限不同的新版。
  */
 function endInstallation(contexts: Pick<PluginContexts, 'retire'>, suite: PluginSuite, pluginId: string): void {
   contexts.retire(pluginId)
-  const { hostGrants, localPorts, externalLinks, network, commands, messageGuard, feed } = suite
-  for (const memory of [hostGrants, localPorts, externalLinks, network, commands, messageGuard, feed]) memory.clearPlugin(pluginId)
+  for (const name of Object.keys(INSTALLATION_MEMORY) as InstallationMemory[]) suite[name].clearPlugin(pluginId)
+}
+
+/** 唯一的安裝入口：清單一寫成，上一次安裝就跟著結束。 */
+export function installPlan(contexts: Pick<PluginContexts, 'retire'>, suite: PluginSuite, token: string, consent?: PluginInstallConsent) {
+  const installed = suite.registry.install(token, consent?.permissions, consent?.signature)
+  if (installed.ok) endInstallation(contexts, suite, installed.value.id)
+  return installed
+}
+
+/** 撤銷啟用與網域；回傳被換掉的值，後面的步驟失敗時用來還原。 */
+function revokeConsent(suite: PluginSuite, pluginId: string): PluginInstancePreferences {
+  return suite.preferences.updatePlugin(pluginId, { enabled: false, grantedHosts: [] }).replaced
+}
+
+function restoreConsent(suite: PluginSuite, pluginId: string, revoked: PluginInstancePreferences | null): void {
+  if (!revoked) return
+  const { enabled, grantedHosts } = revoked
+  try { suite.preferences.updatePlugin(pluginId, { enabled, grantedHosts }) } catch {}
 }
 
 export function createPluginOperations(deps: PluginOperationsDeps): PluginOperations {
@@ -66,17 +93,21 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
     const registered = suite.registry.read()
     if (!registered) return { ok: false, error: 'registry_unavailable' }
     const previous = registered.find(item => item.id === pluginId)
+    let revoked: PluginInstancePreferences | null = null
     try {
       // 看不懂紀錄就無法確認是同一個插件，所以啟用與網域要使用者重新同意。
-      suite.preferences.updatePlugin(pluginId, previous && !isReadableEntry(previous) ? { enabled: false, grantedHosts: [] } : {})
+      if (previous && !isReadableEntry(previous)) revoked = revokeConsent(suite, pluginId)
+      else suite.preferences.updatePlugin(pluginId, {})
       // 沒安裝的插件不該有秘密；上次移除時沒刪成的在這裡補刪，刪不掉就不裝。
       if (!previous) suite.secrets.remove(pluginId)
     } catch (error) {
       return failure(error)
     }
-    const installed = suite.registry.install(token, consent.permissions, consent.signature)
-    if (!installed.ok) return { ok: false, error: installed.error }
-    endInstallation(contexts, suite, pluginId)
+    const installed = installPlan(contexts, suite, token, consent)
+    if (!installed.ok) {
+      restoreConsent(suite, pluginId, revoked)
+      return { ok: false, error: installed.error }
+    }
     if (installed.sourceFolder) sourceFolders.set(pluginId, installed.sourceFolder)
     else {
       sourceFolders.delete(pluginId)
@@ -99,14 +130,11 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
     // 看不懂紀錄的插件無法和之後裝的比對，保留的只有資料。
     if (!keepData || !isReadableEntry(entry)) {
       // 先撤銷再移除：之後就算偏好刪不掉，重裝的插件也不會自動啟用或繼承網域。
-      try { revoked = suite.preferences.updatePlugin(pluginId, { enabled: false, grantedHosts: [] }).replaced } catch (error) { return failure(error) }
+      try { revoked = revokeConsent(suite, pluginId) } catch (error) { return failure(error) }
     }
     const removed = suite.registry.remove(pluginId, keepData)
     if (!removed.ok) {
-      if (revoked) {
-        const { enabled, grantedHosts } = revoked
-        try { suite.preferences.updatePlugin(pluginId, { enabled, grantedHosts }) } catch {}
-      }
+      restoreConsent(suite, pluginId, revoked)
       return { ok: false, error: removed.error }
     }
     endInstallation(contexts, suite, pluginId)

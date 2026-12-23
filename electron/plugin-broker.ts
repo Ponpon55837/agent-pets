@@ -96,6 +96,10 @@ export class PluginBroker {
   removePlugin(pluginId: string, keepData: boolean): void {
     this.storage.remove(pluginId, keepData)
     this.records.forget(pluginId)
+    this.clearPlugin(pluginId)
+  }
+
+  clearPlugin(pluginId: string): void {
     for (const limiter of Object.values(this.dataReads)) limiter.forget(pluginId)
   }
 

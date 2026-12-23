@@ -1,3 +1,4 @@
+import { coversHost } from '#shared/utils/plugin-hosts.ts'
 import { PLUGIN_DATA_TOPICS } from '#shared/types/plugin-data.ts'
 import type { PluginLocalizedText, PluginManifest, PluginPanelPlugin, PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugin.ts'
 import { createPluginSkinPetId } from '#shared/utils/pet-id.ts'
@@ -311,13 +312,12 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   }
 
   function isLinkHostAllowed(pluginId: string, host: string): boolean {
-    return contexts.get(pluginId)?.grantedHosts.some(allowed => {
-      const normalized = allowed.toLowerCase()
-      return normalized.startsWith('*.') ? host.endsWith(normalized.slice(1)) : host === normalized
-    }) ?? false
+    return contexts.get(pluginId)?.grantedHosts.some(allowed => coversHost(allowed.toLowerCase(), host)) ?? false
   }
 
   function retire(pluginId: string): void {
+    // 清單讀不到時會沿用 inventory，留著就等於讓舊安裝復活。
+    inventory = inventory.filter(item => item.id !== pluginId)
     contexts = new Map([...contexts].filter(([id]) => id !== pluginId))
   }
 

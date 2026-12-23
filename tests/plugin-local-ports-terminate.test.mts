@@ -526,3 +526,14 @@ test('process control (POSIX): the start time is re-read right before the signal
   assert.equal(denied.isAlive(10), true)
   assert.equal(createProcessControl({ platform: 'linux', kill: () => {} }).isAlive(1), false)
 })
+
+test('replacing the plugin while its dialog is open ends the operation and every token it was given', async () => {
+  const harness = setup()
+  const id = await idOf(harness, 5173)
+  harness.setOnConfirm(() => harness.controller.clearPlugin('plugin-a'))
+  assert.deepEqual(await terminate(harness, id), { ok: false, error: 'disabled' })
+  assert.deepEqual(harness.signals, [])
+  harness.setOnConfirm(null)
+  assert.deepEqual(await terminate(harness, id), { ok: false, error: 'entry_stale' })
+  assert.deepEqual(await terminate(harness, await idOf(harness, 5173)), { ok: true, value: { result: 'terminated' } })
+})

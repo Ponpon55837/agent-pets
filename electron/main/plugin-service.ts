@@ -2,7 +2,7 @@ import type { PluginPanelResult } from '#shared/types/plugin.ts'
 import { validatePluginPanelViewBounds, readPluginPanelRect } from '../plugin-panel-window.ts'
 import { isPluginPanelPluginId } from '../plugin-panel-validation.ts'
 import { isReadableEntry } from '../plugin-registry.ts'
-import { createPluginOperations, type PluginOperations } from './plugin-operations.ts'
+import { createPluginOperations, installPlan, type PluginOperations } from './plugin-operations.ts'
 import { createPluginContexts, revisionOf, type PluginContexts, type PluginContextsDeps } from './plugin-contexts.ts'
 import { disposePluginSuite, type PluginSuite } from './plugin-suite.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
@@ -102,7 +102,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
         suite.registry.discardPlan(token)
         return
       }
-      if (!suite.registry.install(token).ok) {
+      if (!installPlan(contexts, suite, token).ok) {
         suite.registry.discardPlan(token)
         report('invalid_request')
         return

@@ -368,3 +368,50 @@ test('an update ends the previous installation: it cannot run on, and what it le
   assert.notEqual(app.service.contexts.root(ID), null)
   assert.equal(say().accepted, true)
 })
+
+test('reloading a developer folder ends the previous installation like any other update', async t => {
+  const app = await running(t)
+  const { developerWatcher, eventSource } = app.suite()
+  const folder = join(app.root, 'source')
+  const write = (version: string) => {
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(join(folder, 'plugin.json'), JSON.stringify(testManifest({ id: ID, entry: 'main.js', version })))
+    fs.writeFileSync(join(folder, 'main.js'), 'x')
+  }
+  let reload = async () => {}
+  t.mock.method(developerWatcher, 'watch', (_id: string, _folder: string, onChange: () => Promise<void>) => { reload = onChange })
+  write('1.0.0')
+  const plan = await app.suite().registry.planInstallDirectory(folder)
+  assert.ok(plan.ok)
+  assert.equal((await app.service.install(plan.value.token, { permissions: true, signature: true })).ok, true)
+  await app.enable()
+  const cleared = t.mock.method(eventSource, 'clearPlugin')
+  write('1.1.0')
+  await reload()
+  assert.match(app.service.contexts.revision(ID) ?? '', /^1\.1\.0:/)
+  assert.ok(cleared.mock.callCount() > 0)
+})
+
+test('an installation that was replaced does not come back when the registry becomes unreadable right after', async t => {
+  const app = await running(t)
+  const { registry } = app.suite()
+  const install = registry.install.bind(registry)
+  t.mock.method(registry, 'install', (...args: Parameters<typeof install>) => {
+    const result = install(...args)
+    breakRegistry(app.root)
+    return result
+  })
+  await app.install(archive({ version: '1.1.0' }))
+  assert.deepEqual([hosts(app), app.service.contexts.root(ID)], [[], null])
+})
+
+test('an update the registry refuses gives an unreadable plugin its stored switch and hosts back', async t => {
+  const app = await running(t)
+  assert.equal((await app.requestHost()).ok, true)
+  makeUnreadable(app.root)
+  await app.service.sync()
+  t.mock.method(app.suite().registry, 'install', () => ({ ok: false, error: 'install_failed' }))
+  assert.equal((await app.install(archive())).ok, false)
+  const { enabled, grantedHosts } = app.suite().preferences.getPlugin(ID)
+  assert.deepEqual([enabled, grantedHosts], [true, [HOST]])
+})

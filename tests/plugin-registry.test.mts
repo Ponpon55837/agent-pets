@@ -553,3 +553,30 @@ test('a registry too large to be read back is refused and nothing changes', (t) 
   assert.equal(fs.readFileSync(file, 'utf8'), before)
   assert.equal(registry.list()[0]?.currentVersion, '1.0.0')
 })
+
+test('a removal that keeps the data is not committed while its data still sits in an interrupted removal', async (t) => {
+  const { userData, plugins, stored, mine } = installed(t)
+  const { installedAt } = stored().plugins[ID] as { installedAt: number }
+  fs.renameSync(path.join(plugins, ID), path.join(plugins, `.${ID}.removing-${installedAt}.busy`))
+  await withFsFailure('renameSync', target => target.includes('.removing-'), () => {
+    assert.equal(new PluginRegistry(userData).remove(ID, true).ok, false)
+  }, 'EACCES')
+  assert.equal(new PluginRegistry(userData).remove(ID, true).ok, true)
+  new PluginRegistry(userData)
+  assert.equal(mine(), '{"mine":1}')
+})
+
+test('code of an installation that was never committed is swept, data kept by a removal is not', (t) => {
+  const { userData, plugins, registry, mine } = installed(t)
+  const home = path.join(plugins, ID)
+  const code = fs.readdirSync(home).find(name => name !== 'data')!
+  const aside = path.join(userData, 'aside')
+  fs.cpSync(path.join(home, code), aside, { recursive: true })
+  assert.equal(registry.remove(ID, true).ok, true)
+  fs.cpSync(aside, path.join(home, code), { recursive: true })
+  fs.cpSync(aside, path.join(plugins, 'never-committed', code), { recursive: true })
+  new PluginRegistry(userData)
+  assert.deepEqual(fs.readdirSync(home), ['data'])
+  assert.equal(mine(), '{"mine":1}')
+  assert.equal(fs.existsSync(path.join(plugins, 'never-committed')), false)
+})
