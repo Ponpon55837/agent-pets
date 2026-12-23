@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { isRecord } from '#shared/utils/value-guards.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_SIGNATURE_FILENAME = 'signature.json'
 export const PLUGIN_SIGNATURE_MAX_BYTES = 4 * 1024
@@ -26,7 +27,7 @@ function decodeCanonicalBase64(value: unknown, expectedBytes: number): Uint8Arra
 
 function isSafePayloadPath(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 512
-    || value.startsWith('/') || value.includes('\\') || /[\u0000-\u001f\u007f]/.test(value)) return false
+    || value.startsWith('/') || value.includes('\\') || hasControlCharacter(value)) return false
   const segments = value.split('/')
   return segments.every(segment => segment.length > 0 && segment !== '.' && segment !== '..')
 }

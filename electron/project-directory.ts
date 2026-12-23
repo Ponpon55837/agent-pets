@@ -1,7 +1,7 @@
 import path from 'node:path'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 const MAX_PATH_LENGTH = 4096
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
 // Document packages such as .xcodeproj are covered by the reveal-only behaviour, not by this list.
 const MAC_PACKAGE_EXTENSIONS: ReadonlySet<string> = new Set([
   '.app', '.appex', '.action', '.bundle', '.component', '.driver', '.framework', '.kext', '.mdimporter', '.mpkg',
@@ -26,7 +26,7 @@ function pathApi(platform: NodeJS.Platform): path.PlatformPath {
 
 export function isUsableProjectPath(value: unknown, platform: NodeJS.Platform): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_PATH_LENGTH) return false
-  if (CONTROL_CHARACTERS.test(value)) return false
+  if (hasControlCharacter(value)) return false
   if (!pathApi(platform).isAbsolute(value)) return false
   // UNC and device paths would make Explorer contact a remote host (and send credentials).
   if (platform === 'win32' && /^[\\/]{2}/.test(value)) return false
@@ -41,7 +41,7 @@ const POSIX_SHELL_METACHARACTERS = /[;|&$`<>(){}*?!"'\\]|\s#/
 const WINDOWS_SHELL_METACHARACTERS = /[;|&$`<>(){}*?!"'%^\u2018-\u201f[\]]|\s#/
 
 export function isShellSafePath(value: string, platform: NodeJS.Platform): boolean {
-  if (CONTROL_CHARACTERS.test(value)) return false
+  if (hasControlCharacter(value)) return false
   return !(platform === 'win32' ? WINDOWS_SHELL_METACHARACTERS : POSIX_SHELL_METACHARACTERS).test(value)
 }
 

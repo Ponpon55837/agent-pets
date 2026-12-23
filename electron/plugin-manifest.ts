@@ -18,10 +18,10 @@ import type {
   PluginSettingsSchema,
 } from '#shared/types/plugin.ts'
 import { hasOnlyKeys, isRecord } from '#shared/utils/value-guards.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 const SECRET_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/
 const PROPERTY_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
 const MAX_RELATIVE_PATH_LENGTH = 512
 const MAX_SETTING_ENUM_ITEMS = 50
 const MAX_SETTING_ENUM_TEXT_LENGTH = 256
@@ -179,7 +179,7 @@ function parseSettingsSchema(value: unknown, secrets: ReadonlySet<string>): Plug
       for (const item of raw.enum) {
         if (typeof item !== raw.type) return null
         if (typeof item === 'number' && !Number.isFinite(item)) return null
-        if (typeof item === 'string' && (item.length > MAX_SETTING_ENUM_TEXT_LENGTH || CONTROL_CHARACTERS.test(item))) return null
+        if (typeof item === 'string' && (item.length > MAX_SETTING_ENUM_TEXT_LENGTH || hasControlCharacter(item))) return null
         if (enumValues.some(existing => Object.is(existing, item))) return null
         enumValues.push(item)
       }
@@ -191,7 +191,7 @@ function parseSettingsSchema(value: unknown, secrets: ReadonlySet<string>): Plug
       if (property.format === 'secret' || typeof defaultValue !== raw.type
         || (typeof defaultValue === 'number' && !Number.isFinite(defaultValue))
         || (typeof defaultValue === 'string'
-          && (defaultValue.length > (property.maxLength ?? MAX_SETTING_ENUM_TEXT_LENGTH) || CONTROL_CHARACTERS.test(defaultValue)))
+          && (defaultValue.length > (property.maxLength ?? MAX_SETTING_ENUM_TEXT_LENGTH) || hasControlCharacter(defaultValue)))
         || (typeof defaultValue === 'number'
           && ((property.minimum !== undefined && defaultValue < property.minimum)
             || (property.maximum !== undefined && defaultValue > property.maximum)))

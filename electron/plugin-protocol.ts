@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
 import { contentTypeFor, readRegularFileWithin } from './regular-file.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_CONTENT_SECURITY_POLICY = "default-src 'none'; script-src agent-pets://plugin; worker-src data:; connect-src 'none'; img-src agent-pets://plugin; style-src agent-pets://plugin; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 export const PLUGIN_WORKER_CONTENT_SECURITY_POLICY = "default-src 'none'; script-src agent-pets://plugin; worker-src 'none'; connect-src 'none'; img-src agent-pets://plugin; style-src agent-pets://plugin; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
@@ -141,7 +142,7 @@ export function createPluginHostProtocolHandler(options: PluginHostProtocolOptio
 export async function handlePluginProtocolRequest(requestUrl: string, options: PluginProtocolOptions): Promise<Response> {
   try {
     const segments = parsePluginUrl(requestUrl)?.segments
-    if (!segments || segments.length < 2 || segments.some(segment => /[\u0000-\u001f\u007f]/.test(segment))) return notFound()
+    if (!segments || segments.length < 2 || segments.some(hasControlCharacter)) return notFound()
     const [id = '', ...relativeSegments] = segments
     const relativePath = relativeSegments.join('/')
     if (id === '_host') {

@@ -6,6 +6,7 @@ import type { PluginLocalizedText } from '#shared/types/plugin.ts'
 import type { PluginCatalogError } from '#shared/types/ipc.ts'
 import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-patterns.ts'
 import { hasOnlyKeys, isRecord } from '#shared/utils/value-guards.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 export type { PluginCatalogError } from '#shared/types/ipc.ts'
 
 export const PLUGIN_CATALOG_MAX_BYTES = 1024 * 1024
@@ -80,7 +81,7 @@ function semverPrecedenceKey(parts: SemverParts): string {
 
 function cleanText(value: unknown, maxLength: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= maxLength
-    && value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value)
+    && value.trim() === value && !hasControlCharacter(value)
 }
 
 function parseLocalizedText(value: unknown, maxLength: number): PluginLocalizedText | null {

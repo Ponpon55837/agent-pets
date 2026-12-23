@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import type { PluginManifest, PluginSettingDefinition, PluginSettingScalar } from '#shared/types/plugin.ts'
 import { ensurePluginDataDirectory, readPluginDataJson, writePluginDataJson } from './plugin-data-file.ts'
 import { isPlainRecord } from '#shared/utils/value-guards.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_SETTINGS_FILENAME = 'settings.json'
 export const PLUGIN_SETTINGS_MAX_BYTES = 64 * 1024
@@ -74,7 +75,7 @@ export function publishPluginSettingsChanged(
 export function isValidSettingValue(definition: PluginSettingDefinition, value: unknown): value is PluginSettingScalar {
   if (definition.format === 'secret' || typeof value !== definition.type) return false
   if (typeof value === 'string') {
-    return value.length <= (definition.maxLength ?? 4_096) && !/[\u0000-\u001f\u007f]/.test(value)
+    return value.length <= (definition.maxLength ?? 4_096) && !hasControlCharacter(value)
       && (!definition.enum || definition.enum.some(item => Object.is(item, value)))
   }
   if (typeof value === 'number') {

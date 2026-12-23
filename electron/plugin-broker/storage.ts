@@ -9,6 +9,7 @@ import { isErrorCode, readRegularJson, writeJsonAtomic } from '../storage/json-f
 import { pluginStorageDirectoryName } from '../plugin-storage-directory.ts'
 import { isJsonValue } from '../plugin-json-value.ts'
 import type { PluginBrokerContext } from './types.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_STORAGE_KEY_MAX_LENGTH = 128
 export const PLUGIN_STORAGE_FLUSH_DELAY_MS = 1_000
@@ -38,7 +39,7 @@ const STORAGE_KEY_FORBIDDEN = new Set(['__proto__', 'prototype', 'constructor'])
 
 function safeStorageKey(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= PLUGIN_STORAGE_KEY_MAX_LENGTH
-    && !/[\u0000-\u001f\u007f]/.test(value) && !STORAGE_KEY_FORBIDDEN.has(value)
+    && !hasControlCharacter(value) && !STORAGE_KEY_FORBIDDEN.has(value)
 }
 
 function safeLimit(value: unknown): value is number {

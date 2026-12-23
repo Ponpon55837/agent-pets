@@ -3,6 +3,7 @@ import { readClock } from '../read-clock.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import type { PluginBrokerDiagnostic, PluginBrokerLogEntry } from './types.ts'
+import { singleLineText } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_LOG_MESSAGE_MAX_LENGTH = 1_000
 export const PLUGIN_LOG_MAX_ENTRIES = 200
@@ -15,7 +16,7 @@ function normalizeLogText(value: unknown): string | null {
     try { text = JSON.stringify(value) } catch { return null }
   }
   if (typeof text !== 'string') return null
-  const normalized = text.normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
+  const normalized = singleLineText(text)
   return normalized.length <= PLUGIN_LOG_MESSAGE_MAX_LENGTH ? normalized : normalized.slice(0, PLUGIN_LOG_MESSAGE_MAX_LENGTH)
 }
 

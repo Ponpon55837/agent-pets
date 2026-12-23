@@ -6,6 +6,7 @@ import { isRecord } from '#shared/utils/value-guards.ts'
 import { isValidPluginNetworkHost } from '../plugin-manifest.ts'
 import { normalizePresentationMessage } from '../presentation-controller.ts'
 import type { PluginFeedControllerOptions } from './types.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_FEED_DEFAULT_TTL_MS = 6_000
 
@@ -23,7 +24,6 @@ type FeedInputResult =
   | { ok: true; value: NormalizedFeedInput }
   | { ok: false; error: Extract<PluginErrorCode, 'invalid_request' | 'host_not_allowed'> }
 
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
 const ICON_FORBIDDEN = /[\u0000-\u001f\u007f<>:"|?*%]/
 const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 
@@ -66,7 +66,7 @@ function normalizeIconUrl(value: unknown, pluginId: string): string | null {
 }
 
 function normalizeDedupeKey(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 128 || CONTROL_CHARACTERS.test(value)) return null
+  if (typeof value !== 'string' || value.length === 0 || value.length > 128 || hasControlCharacter(value)) return null
   const normalized = value.normalize('NFKC').trim()
   return normalized.length > 0 && normalized.length <= 128 ? normalized : null
 }

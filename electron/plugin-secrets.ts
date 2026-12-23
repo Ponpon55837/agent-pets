@@ -1,6 +1,7 @@
 import { CodedError } from './coded-error.ts'
 import * as path from 'node:path'
 import { ensurePluginDataDirectory, PluginDataFileError, readPluginDataJson, removePluginDataFile, writePluginDataJson } from './plugin-data-file.ts'
+import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_SECRETS_FILENAME = 'secrets.json'
 export const PLUGIN_SECRETS_MAX_BYTES = 64 * 1024
@@ -71,7 +72,7 @@ export class PluginSecretsStore {
 
   set(pluginId: string, key: string, value: unknown, declaredKeys: readonly string[]): void {
     if (!declaredKeys.includes(key)) throw new CodedError('not_permitted')
-    if (typeof value !== 'string' || value.length > 4_096 || /[\u0000-\u001f\u007f]/.test(value)) throw new CodedError('settings_invalid')
+    if (typeof value !== 'string' || value.length > 4_096 || hasControlCharacter(value)) throw new CodedError('settings_invalid')
     const values = this.read(pluginId)
     if (value.length === 0) {
       delete values[key]
