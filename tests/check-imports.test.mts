@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
-import { analyzeImports, canonicalSpecifier, findCycles, mayImport, references } from '../scripts/check-imports.mjs'
+import { analyzeImports, applyEdits, canonicalSpecifier, findCycles, mayImport, references } from '../scripts/check-imports.mjs'
 
 function analyze(files: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), 'check-imports-'))
@@ -37,13 +38,13 @@ test('each (from, to) pair has exactly one spelling', () => {
 })
 
 test('references cover static, type, dynamic and re-exported imports, and vue scripts and styles', () => {
-  const script = "import a from './a.ts'\nimport type { B } from './b.ts'\nexport { c } from './c.ts'\nvoid import('./d.ts')\n"
-  const specifiers = ['./a.ts', './b.ts', './c.ts', './d.ts']
+  const script = "import a from './a.ts'\nimport type { B } from './b.ts'\nexport { c } from './c.ts'\nvoid import('./d.ts')\nexport * as e from './e.ts'\nexport * from './f.ts'\ntype G = import('./g.ts').G\nconst h = require('./h.ts')\n"
+  const specifiers = ['./a.ts', './b.ts', './c.ts', './d.ts', './e.ts', './f.ts', './g.ts', './h.ts']
   assert.deepEqual(references('src/x.ts', script).map(({ specifier }) => specifier).sort(), specifiers)
   const vue = `<script setup lang="ts">\n${script}</script>\n<style scoped src="#src/x.css"></style>\n`
   const found = references('src/X.vue', vue)
   assert.deepEqual(found.map(({ specifier }) => specifier).sort(), ['#src/x.css', ...specifiers].sort())
-  for (const { specifier, start } of found) assert.equal(vue.slice(start, start + specifier.length), specifier)
+  for (const { specifier, start, end } of found) assert.equal(vue.slice(start, end), specifier)
 })
 
 test('findCycles reports strongly connected files and nothing else', () => {
@@ -64,4 +65,28 @@ test('analyzeImports reports direction, missing files, impure shared code and sp
     'electron/main.ts: electron 不能 import src/view.ts',
   ])
   assert.deepEqual(edits.map(({ specifier, expected }) => [specifier, expected]), [['../shared/pure', '#shared/pure.ts']])
+})
+
+test('rewriting keeps query suffixes and replaces specifiers written with escapes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'check-imports-'))
+  try {
+    mkdirSync(join(root, 'shared'))
+    mkdirSync(join(root, 'electron'))
+    writeFileSync(join(root, 'shared/a.ts'), '')
+    writeFileSync(join(root, 'electron/x.ts'), "import a from '../sh\\x61red/a.ts?raw'\nexport * as b from '../shared/a'\n")
+    applyEdits(root, analyzeImports(root, ['electron/x.ts']).edits)
+    assert.equal(readFileSync(join(root, 'electron/x.ts'), 'utf8'), "import a from '#shared/a.ts?raw'\nexport * as b from '#shared/a.ts'\n")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the command still checks when started through a symlinked path', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'check-imports-'))
+  try {
+    symlinkSync(process.cwd(), join(root, 'repo'))
+    assert.match(execFileSync(process.execPath, [join(root, 'repo/scripts/check-imports.mjs')], { encoding: 'utf8' }), /import check passed/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

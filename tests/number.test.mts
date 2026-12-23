@@ -22,9 +22,9 @@ test('clamp keeps the behaviour of the three copies it replaced', () => {
   assert.ok(Number.isNaN(clamp(Number.NaN, 0, 10)))
 })
 
-test('clamp has one implementation in the main process and the renderer', () => {
-  const offenders = [...sourceFiles('electron'), ...sourceFiles('src')]
-    .filter(file => file !== path.join('src', 'utils', 'number.ts'))
+test('clamp has one implementation', () => {
+  const offenders = ['shared', 'electron', 'src'].flatMap(sourceFiles)
+    .filter(file => file !== path.join('shared', 'utils', 'number.ts'))
     .filter(file => /function clamp\(/.test(readFileSync(file, 'utf8')))
   assert.deepEqual(offenders, [])
 })

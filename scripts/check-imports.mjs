@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 專案內 import 的唯一寫法由（來源檔, 目標檔）算出；另外檢查分層方向與循環依賴。加 --write 會改成正確寫法。
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -39,9 +39,26 @@ export function mayImport(from, to) {
   return !allowed || source === target || to === MANIFEST || allowed.includes(target)
 }
 
+// 走 AST 而不是 ts.preProcessFile：後者漏掉 `export * as ns from`，也不回報跳脫字元還原前的位置。
 function scriptReferences(text, offset = 0) {
-  return ts.preProcessFile(text, true, true).importedFiles
-    .map(({ fileName, pos }) => ({ specifier: fileName, start: offset + text.indexOf(fileName, pos) }))
+  const source = ts.createSourceFile('module.ts', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS)
+  const found = []
+  const add = literal => {
+    if (literal && ts.isStringLiteralLike(literal)) {
+      found.push({ specifier: literal.text, start: offset + literal.getStart(source) + 1, end: offset + literal.end - 1 })
+    }
+  }
+  const visit = node => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(node.moduleSpecifier)
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) add(node.argument.literal)
+    else if (ts.isExternalModuleReference(node)) add(node.expression)
+    else if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name) && node.name.text.startsWith('.')) add(node.name)
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
+      || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) add(node.arguments[0])
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
 }
 
 export function references(file, text) {
@@ -51,7 +68,8 @@ export function references(file, text) {
     found.push(...scriptReferences(block[2], block.index + block[1].length))
   }
   for (const style of text.matchAll(/<style\b[^>]*?\ssrc="([^"]+)"/g)) {
-    found.push({ specifier: style[1], start: style.index + style[0].length - 1 - style[1].length })
+    const end = style.index + style[0].length - 1
+    found.push({ specifier: style[1], start: end - style[1].length, end })
   }
   return found
 }
@@ -101,7 +119,7 @@ export function analyzeImports(root, files) {
   for (const file of files) {
     const targets = new Set()
     graph.set(file, targets)
-    for (const { specifier: written, start } of references(file, readFileSync(join(root, file), 'utf8'))) {
+    for (const { specifier: written, start, end } of references(file, readFileSync(join(root, file), 'utf8'))) {
       const [specifier] = written.split('?') // Vite 的 `?raw` 等後綴不屬於路徑
       const target = resolveSpecifier(root, file, specifier)
       if (target === null) {
@@ -118,28 +136,28 @@ export function analyzeImports(root, files) {
         continue
       }
       const expected = canonicalSpecifier(file, target)
-      if (specifier !== expected) edits.push({ file, start, specifier, expected })
+      if (specifier !== expected) edits.push({ file, start, end, specifier, expected: expected + written.slice(specifier.length) })
     }
   }
   for (const cycle of findCycles(graph)) problems.push(`循環依賴：${cycle.join(' ↔ ')}`)
   return { problems, edits }
 }
 
-function applyEdits(root, edits) {
+export function applyEdits(root, edits) {
   const byFile = Map.groupBy(edits, edit => edit.file)
   for (const [file, fileEdits] of byFile) {
     let text = readFileSync(join(root, file), 'utf8')
-    for (const { start, specifier, expected } of fileEdits.toSorted((a, b) => b.start - a.start)) {
-      text = text.slice(0, start) + expected + text.slice(start + specifier.length)
+    for (const { start, end, expected } of fileEdits.toSorted((a, b) => b.start - a.start)) {
+      text = text.slice(0, start) + expected + text.slice(end)
     }
     writeFileSync(join(root, file), text)
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = dirname(dirname(fileURLToPath(import.meta.url)))
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'shared', 'electron', 'src', 'tests', 'scripts', '*.config.mts', '*.config.mjs'], { cwd: root, encoding: 'utf8' })
-    .split('\n')
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', 'shared', 'electron', 'src', 'tests', 'scripts', '*.config.mts', '*.config.mjs'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
     .filter(file => CODE_FILE.test(file) && !file.startsWith('tests/fixtures/plugins/') && existsSync(join(root, file)))
   const { problems, edits } = analyzeImports(root, files)
   const write = process.argv.includes('--write')

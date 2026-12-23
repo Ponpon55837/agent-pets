@@ -64,12 +64,12 @@ test('each identifier format has exactly one source: no copied regex literal or 
     String.raw`(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/`,
   ]
   const offenders: string[] = []
-  for (const file of [...sourceFiles('electron'), ...sourceFiles('src')]) {
-    if (file === path.join('src', 'types', 'id-patterns.ts')) continue
+  for (const file of ['shared', 'electron', 'src'].flatMap(sourceFiles)) {
+    if (file === path.join('shared', 'types', 'id-patterns.ts')) continue
     const source = readFileSync(file, 'utf8')
     for (const literal of literals) if (source.includes(literal)) offenders.push(`${file}: ${literal}`)
-    // plugin-panel-themes.ts 由目錄驗證器原封不動地內嵌，必須保留自己的副本。
-    if (/function isRecord\(/.test(source) && file !== path.join('electron', 'value-guards.ts') && file !== path.join('electron', 'plugin-panel-themes.ts')) {
+    // panel-themes.ts 由目錄驗證器原封不動地內嵌，必須保留自己的副本。
+    if (/function isRecord\(/.test(source) && file !== path.join('shared', 'utils', 'value-guards.ts') && file !== path.join('shared', 'panel-theme', 'panel-themes.ts')) {
       offenders.push(`${file}: isRecord`)
     }
   }
