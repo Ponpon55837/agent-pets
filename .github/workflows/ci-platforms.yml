@@ -330,3 +330,32 @@ jobs:
           colima start --cpu 2 --memory 4 || { cat ~/.colima/_lima/colima/*.log | tail -60; exit 1; }
           docker version
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci-port-scenarios.mjs --only ${{ matrix.only }}
+
+  mac-probe:
+    name: mac probe
+    if: github.event_name == 'workflow_dispatch' && contains(inputs.only, 'macprobe')
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set +e
+          N=$(readlink -f "$(which node)"); mkdir -p "$HOME/p b"; cd "$HOME/p b"
+          S="require('net').createServer().listen(+process.argv[1],'127.0.0.1');if(process.argv[2])process.title=process.argv[2]"
+          for name in com.docker.backend "Docker Desktop" "a-very-long-executable-name-over-32-chars" "測試伺服器程式名稱"; do cp "$N" "$name"; done
+          ln -s "$N" node-link
+          "$PWD/com.docker.backend" -e "$S" 42001 & "$PWD/Docker Desktop" -e "$S" 42002 & "$PWD/a-very-long-executable-name-over-32-chars" -e "$S" 42003 &
+          "$PWD/測試伺服器程式名稱" -e "$S" 42004 & ./node-link -e "$S" 42005 & node -e "$S" 42006 "next-server (v15)" & (exec -a "x: /a/limactl" node -e "$S" 42007) &
+          ssh-keygen -q -t ed25519 -N '' -f k; cp k.pub auth; chmod 600 auth
+          /usr/sbin/sshd -D -e -p 42100 -h "$PWD/k" -f /dev/null -o "AuthorizedKeysFile \"$PWD/auth\"" -o StrictModes=no -o UsePAM=no -o "PidFile none" 2>sshd.log &
+          sleep 2
+          mkdir -p ~/.lima/x
+          ssh -F /dev/null -i k -p 42100 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ControlMaster=auto -o ControlPersist=yes -o "ControlPath=$HOME/.lima/x/ssh.sock" 127.0.0.1 true; echo "ssh $?"; tail -5 sshd.log
+          ssh -F /dev/null -o ControlPath=$HOME/.lima/x/ssh.sock -O forward -L 42008:127.0.0.1:1 127.0.0.1
+          sleep 2
+          export LC_ALL=C LANG=C
+          lsof -v 2>&1 | grep revision
+          for args in "-F pcn" "+c 0 -F pcn"; do echo "== $args"; lsof -nP -iTCP -sTCP:LISTEN $args | grep -B9 'n.*:420' | grep '^[pcn]'; done
+          for p in $(lsof -nP -iTCP -sTCP:LISTEN -t); do echo "pid $p ucomm=[$(ps -o ucomm= -p $p)] comm=[$(ps -o comm= -p $p)]"; done
