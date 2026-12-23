@@ -1,4 +1,4 @@
-// 同一個 session 換了資料夾仍是一筆；只有名稱（非 UUID）的 session 才用專案區分。
+// 一個 session 是一筆紀錄：換資料夾、升級或關閉 agent 都不會讓它分裂或改掉結局。
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -124,4 +124,15 @@ test('XP and achievements already granted under the earlier key are not granted 
   ledger.prepare('UPDATE completed_sessions SET session_key = ?').run(legacyKey)
   achievements.recordEvent(event('success', 90, { ...A, eventId: 'again' }), PET)
   assert.deepEqual(ledger.prepare('SELECT session_key FROM completed_sessions').all().map(row => row.session_key), [legacyKey])
+})
+
+test('closing the agent cancels only a turn that was still running', t => {
+  const { history } = open(t)
+  const outcomeAfter = (sessionId: string, states: AgentStatusEvent['state'][]) => {
+    states.forEach((state, index) => history.recordEvent(event(state, 100 - index, { ...A, sessionId }), PET, NOW))
+    return history.listSessions(PET, {}).items.find(item => item.id === historySessionPk('claude-code', 'claude', sessionId, A.projectId))?.outcome
+  }
+  assert.equal(outcomeAfter('done', ['thinking', 'success', 'idle', 'offline']), 'success')
+  assert.equal(outcomeAfter('failed', ['thinking', 'error', 'offline']), 'error')
+  assert.equal(outcomeAfter('killed', ['success', 'thinking', 'offline']), 'cancelled')
 })

@@ -27,7 +27,7 @@ export type StoredSessionFinalState = 'success' | 'error' | 'cancelled' | 'open'
 const MAX_PERMISSION_WAIT_MS = 6 * 60 * 60 * 1000
 
 // 結局描述最近一輪：Claude Code 與 Codex 每輪結束都送 success／error，新提示又讓同一個 session 再度進行，
-// 所以工作中或等待中的狀態會重新開啟 session，idle 則保留這一輪的結局。
+// 所以工作中或等待中的狀態會重新開啟 session，idle 則保留這一輪的結局；離線只取消還沒結束的那一輪。
 const HISTORY_OUTCOME_BY_STATE: ReadonlyMap<string, AgentStateHistoryOutcome> = new Map(
   AGENT_STATES.map(state => [state, AGENT_STATE_POLICY[state].historyOutcome]),
 )
@@ -37,7 +37,8 @@ export function nextFinalState(
   state: AgentState,
 ): StoredSessionFinalState {
   const outcome = HISTORY_OUTCOME_BY_STATE.get(state) ?? 'keep'
-  return outcome === 'keep' ? previous ?? 'open' : outcome
+  if (outcome === 'keep') return previous ?? 'open'
+  return outcome === 'cancelled' && previous && previous !== 'open' ? previous : outcome
 }
 
 /** sessions 列中推進狀態需要的部分。 */
