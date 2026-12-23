@@ -72,7 +72,10 @@ async function setup(t: TestContext, permissions: PluginManifest['permissions'])
       await state.duringDialog()
       return { response: state.answer, checkboxChecked: false }
     },
-    createHostWindow: (options: NonNullable<typeof hostOptions>) => { hostOptions = options; return {} },
+    createHostWindow: (options: NonNullable<typeof hostOptions>) => { hostOptions = options; return {
+      notifyDataChanged: (id: string, topic: string) => { calls.push(`data:${id}:${topic}`) },
+      notifyLocaleChanged: (locale: string) => { calls.push(`locale:${locale}`) },
+    } },
     requestNetwork: async () => new Response('ok'),
     lookupAll: async () => [{ address: '93.184.216.34', family: 4 }],
     ports: {
@@ -141,6 +144,26 @@ test('a host is granted only when the manifest allows asking and the user agrees
     assert.equal((await h.rpc('net.requestHost', 'other.example.com', 'why')).ok, granted.length > 0)
     assert.deepEqual(h.suite.preferences.getPlugin(ID).grantedHosts, granted)
   }
+})
+
+test('asking for a new site says which readable data could reach it', async t => {
+  for (const [permissions, detail] of [[{}, undefined], [{ usage: true, turns: true }, 'pluginNetworkRequestData']] as const) {
+    const h = await setup(t, { ...permissions, network: { hosts: ['api.example.com'], userGranted: true } })
+    await h.rpc('net.requestHost', 'other.example.com', 'why')
+    assert.equal(h.dialogs[0].options.detail, detail)
+  }
+})
+
+test('data changes are announced only to a running plugin that declares the topic', async t => {
+  const h = await setup(t, { usage: true })
+  h.suite.announceData('quota')
+  h.suite.announceData('usage')
+  h.suite.announceLocale('zh-TW')
+  assert.deepEqual(h.calls, ['data:demo-one:usage', 'locale:zh-TW'])
+  h.state.plugins[ID] = pluginPreference({ enabled: false })
+  await h.contexts.refresh()
+  h.suite.announceData('usage')
+  assert.equal(h.calls.length, 2)
 })
 
 test('consent given after the plugin was removed, updated or reinstalled is dropped', async t => {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import type { PluginManifest } from '#shared/types/plugin.ts'
 import { PluginBroker } from '../electron/plugin-broker.ts'
+import { PLUGIN_DATA_READS_PER_MINUTE } from '../electron/plugin-broker/handlers.ts'
 import { PluginFeedController } from '../electron/plugin-feed.ts'
 import { PluginNetworkClient } from '../electron/plugin-net.ts'
 import { checkPanelApiCall } from '../electron/plugin-panel/policy.ts'
@@ -37,6 +38,8 @@ function broker(t: TestContext, grants: Grants): PluginBroker {
     onBadgeSet: () => ({}),
     onPortsList: () => [],
     onThemeGet: () => invalid({ apiVersion: 1, mode: 'dark', tokens: {} }),
+    onLocaleGet: () => 'en-US',
+    onDataRead: topic => ({ topic }),
   })
   t.after(() => instance.destroy())
   return instance
@@ -59,11 +62,15 @@ const METHODS: ReadonlyArray<{ method: string; grants: Grants; args: unknown[]; 
   { method: 'storage.set', grants: { permissions: { storage: true }, contributes: {} }, args: ['key', 1], wrong: [], expected: 'not_permitted not_permitted ok invalid_request' },
   { method: 'storage.remove', grants: { permissions: { storage: true }, contributes: {} }, args: ['key'], wrong: [], expected: 'not_permitted not_permitted ok invalid_request' },
   { method: 'theme.get', grants: NONE, args: [], wrong: ['x'], expected: 'ok invalid_request ok invalid_request' },
+  { method: 'usage.list', grants: { permissions: { usage: true }, contributes: {} }, args: [{}], wrong: [], expected: 'not_permitted not_permitted ok invalid_request' },
+  { method: 'quota.get', grants: { permissions: { quota: true }, contributes: {} }, args: [], wrong: ['x'], expected: 'not_permitted not_permitted ok invalid_request' },
+  { method: 'turns.list', grants: { permissions: { turns: true }, contributes: {} }, args: [], wrong: ['x', 'y'], expected: 'not_permitted not_permitted ok invalid_request' },
+  { method: 'locale.get', grants: NONE, args: [], wrong: ['x'], expected: 'ok invalid_request ok invalid_request' },
   { method: 'log.info', grants: NONE, args: [['x']], wrong: [], expected: 'ok invalid_request ok invalid_request' },
   { method: 'unknown.method', grants: NONE, args: [], wrong: ['x'], expected: 'invalid_request invalid_request invalid_request invalid_request' },
 ]
 
-test('every released method checks permission and arguments in the released order', async t => {
+test('every method checks permission and arguments in its documented order', async t => {
   for (const { method, grants, args, wrong, expected } of METHODS) {
     const call = async (granted: Grants, given: unknown[]) => {
       const result = await broker(t, granted).handle('sample', { id: '1', method, args: given })
@@ -74,10 +81,23 @@ test('every released method checks permission and arguments in the released orde
   }
 })
 
+test('host data reads have a budget per topic, and refused calls cost nothing', async t => {
+  const instance = broker(t, { permissions: { usage: true, quota: true }, contributes: {} })
+  const call = async (pluginId: string, method: string, args: unknown[] = []) => {
+    const result = await instance.handle(pluginId, { id: '1', method, args })
+    return result.ok ? 'ok' : result.error
+  }
+  assert.equal(await call('sample', 'quota.get', ['x']), 'invalid_request')
+  for (let index = 0; index < PLUGIN_DATA_READS_PER_MINUTE; index += 1) assert.equal(await call('sample', 'quota.get'), 'ok')
+  assert.equal(await call('sample', 'quota.get'), 'rate_limited')
+  assert.equal(await call('sample', 'usage.list', [{}]), 'ok')
+})
+
 // 面板的檢查在 broker 之前，只看方法與參數個數；權限仍由 broker 或各控制器決定。
 const PANEL_METHODS: Readonly<Record<string, number | null>> = {
   'feed.notify': null, 'pet.status': null, 'storage.get': null, 'storage.set': null, 'storage.remove': null, 'settings.get': null,
   'log.info': null, 'log.warn': null, 'log.error': null, 'net.fetch': null, 'theme.get': null,
+  'usage.list': null, 'quota.get': null, 'turns.list': null, 'locale.get': null,
   'ui.postMessage': 1, 'links.openExternal': 2, 'ports.list': 0, 'ports.openInBrowser': 2, 'ports.terminate': 2,
 }
 
