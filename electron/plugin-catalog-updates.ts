@@ -3,6 +3,7 @@ import {
   comparePluginSemver,
   selectLatestCompatiblePluginVersion,
 } from './plugin-catalog.ts'
+import { trustedKeyOf } from './plugin-registry.ts'
 import type { PluginCatalogDocument, PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
 
 export interface InstalledPluginUpdateState {
@@ -44,8 +45,7 @@ export function buildPluginCatalogPanelItems(
     const comparison = installedVersion === null ? null : comparePluginSemver(latestVersion.version, installedVersion)
     const updateAvailable = comparison !== null && comparison > 0
     const catalogOlder = comparison !== null && comparison < 0
-    const trustedFingerprint = installedPlugin?.trustedKeyFingerprint
-      ?? (installedPlugin?.signatureStatus === 'valid' ? installedPlugin.signatureFingerprint : undefined)
+    const trustedFingerprint = trustedKeyOf(installedPlugin)
     const signingKeyChange = updateAvailable && trustedFingerprint && plugin.publicKeyFingerprint
       ? trustedFingerprint === plugin.publicKeyFingerprint ? 'unchanged' : 'changed'
       : 'unknown'

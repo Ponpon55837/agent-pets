@@ -11,6 +11,7 @@ import { parsePluginManifest } from './plugin-manifest.ts'
 import { rasterImageTypeIn, type RasterImageType } from '#shared/utils/raster-image.ts'
 import { checkPanelThemePackagedImage, isWoff2, panelThemeAssetPaths, PANEL_THEME_FONT_MAX_BYTES, PANEL_THEME_IMAGE_MAX_BYTES } from '#shared/panel-theme/panel-themes.ts'
 import { verifyPluginSignature } from './plugin-signature.ts'
+import { comparePluginSemver } from './plugin-catalog.ts'
 import type { PluginManifest, PluginRuntimeState } from '#shared/types/plugin.ts'
 import type { PluginRegistryError } from '#shared/types/ipc.ts'
 import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-patterns.ts'
@@ -73,14 +74,17 @@ const ALLOWED_EXTENSIONS = ['.js', '.json', '.png', '.webp', '.html', '.css', '.
 const PLAN_TTL_MS = 10 * 60 * 1_000
 const REGISTRY_MAX_BYTES = 1024 * 1024
 
-function compareVersions(left: string, right: string): number {
-  const a = left.split('.').map(Number)
-  const b = right.split('.').map(Number)
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0)
-    if (difference !== 0) return Math.sign(difference)
-  }
-  return 0
+const RUNTIME_STATES: readonly unknown[] = ['installed', 'enabled', 'disabled_crashed', 'incompatible'] satisfies PluginRuntimeState[]
+
+function isRuntimeState(value: unknown): value is PluginRuntimeState {
+  return RUNTIME_STATES.includes(value)
+}
+
+/** 已信任的簽章指紋；舊版紀錄沒有 `trustedKeyFingerprint`，以驗證通過的簽章指紋代替。 */
+export function trustedKeyOf(
+  entry: Pick<PluginRegistryEntry, 'signatureStatus' | 'signatureFingerprint' | 'trustedKeyFingerprint'> | undefined,
+): string | undefined {
+  return entry?.trustedKeyFingerprint ?? (entry?.signatureStatus === 'valid' ? entry.signatureFingerprint : undefined)
 }
 
 // 比寵物 spritesheet 的白名單窄，不含 JPEG。
@@ -149,7 +153,7 @@ function readRegistry(filePath: string): Record<string, PluginRegistryEntry> {
   for (const [id, raw] of Object.entries(value.plugins)) {
     if (!isPluginId(id) || !isRecord(raw) || raw.id !== id || !isSemverCore(raw.currentVersion)
       || !Number.isSafeInteger(raw.installedAt)
-      || (raw.status !== 'installed' && raw.status !== 'enabled' && raw.status !== 'disabled_crashed' && raw.status !== 'incompatible')) {
+      || !isRuntimeState(raw.status)) {
       continue
     }
     const signatureStatus = raw.signatureStatus === 'valid' || raw.signatureStatus === 'unverified'
@@ -221,8 +225,7 @@ export class PluginRegistry {
   }
 
   setStatus(pluginId: string, status: PluginRuntimeState): boolean {
-    if (!isPluginId(pluginId)
-      || (status !== 'installed' && status !== 'enabled' && status !== 'disabled_crashed' && status !== 'incompatible')) return false
+    if (!isPluginId(pluginId) || !isRuntimeState(status)) return false
     try {
       const entries = readRegistry(this.registryPath)
       const current = entries[pluginId]
@@ -354,7 +357,7 @@ export class PluginRegistry {
     } catch {
       return { ok: false, error: 'registry_unavailable' }
     }
-    const comparison = existing ? compareVersions(manifest.version, existing.currentVersion) : 1
+    const comparison = existing ? comparePluginSemver(manifest.version, existing.currentVersion) ?? 0 : 1
     const kind: PluginInstallKind = !existing
       ? 'new'
       : comparison > 0 ? 'update'
@@ -364,8 +367,7 @@ export class PluginRegistry {
       ? existing.grantedPermissions.units.filter((value): value is string => typeof value === 'string')
       : []
     const addedPermissions = requestedPermissions.filter(value => !grantedPermissions.includes(value))
-    const trustedFingerprint = existing?.trustedKeyFingerprint
-      ?? (existing?.signatureStatus === 'valid' ? existing.signatureFingerprint : undefined)
+    const trustedFingerprint = trustedKeyOf(existing)
     const signatureChange = developerMode
       ? 'developer-unverified'
       : signature.status === 'valid'
@@ -507,8 +509,7 @@ export class PluginRegistry {
       const signatureFingerprint = prepared.publicPlan.developerMode
         ? undefined
         : prepared.publicPlan.signatureStatus === 'valid' ? prepared.publicPlan.signatureFingerprint : undefined
-      const trustedKeyFingerprint = signatureFingerprint ?? previousEntry?.trustedKeyFingerprint
-        ?? (previousEntry?.signatureStatus === 'valid' ? previousEntry.signatureFingerprint : undefined)
+      const trustedKeyFingerprint = signatureFingerprint ?? trustedKeyOf(previousEntry)
       entry = {
         id: pluginId,
         currentVersion: manifest.version,
