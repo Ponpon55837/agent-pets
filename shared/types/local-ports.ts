@@ -65,6 +65,13 @@ export const LOCAL_PORT_PROCESS_REGISTRY: Readonly<Record<string, LocalPortProce
   'docker desktop': { via: 'container', protected: true },
   orbstack: { via: 'container', protected: true },
   limactl: { via: 'container', protected: true },
+  // rootless 的 Docker 與 Podman：轉發程序屬於使用者自己，結束它會中斷其他容器的連線。
+  rootlesskit: { via: 'container', protected: true },
+  rootlessport: { via: 'container', protected: true },
+  'docker-proxy': { via: 'container', protected: true },
+  slirp4netns: { via: 'container', protected: true },
+  pasta: { via: 'container', protected: true },
+  'pasta.avx2': { via: 'container', protected: true },
   controlcenter: { knownService: 'airplay-receiver', ports: [5000, 7000], protected: true },
   rapportd: { protected: true },
   sharingd: { protected: true },

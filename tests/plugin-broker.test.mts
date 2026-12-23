@@ -6,6 +6,7 @@ import { PluginBroker, PLUGIN_LOG_MAX_ENTRIES, PLUGIN_RPC_MAX_BYTES } from '../e
 import { PluginFeedController } from '../electron/plugin-feed.ts'
 import type { PluginManifest } from '#shared/types/plugin.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
+import { withFsFailure } from './support/fs-failure.mts'
 import { tempDirectory } from './support/temp-dir.mts'
 import type { TestContext } from 'node:test'
 
@@ -496,4 +497,19 @@ test('storage.get never reads inherited Object.prototype members after writes', 
   } finally {
     harness.cleanup()
   }
+})
+
+test('storage that failed to write is written when the broker shuts down', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = createHarness(t)
+  h.broker.handle('sample', request('1', 'storage.set', ['key', 'kept']))
+  const file = path.join(h.userDataDirectory, 'plugins', 'sample', 'data', 'storage.json')
+  await withFsFailure('renameSync', target => target.includes('storage.json'), () => t.mock.timers.runAll(), 'EIO')
+  assert.equal(fs.existsSync(file), false)
+  h.broker.destroy()
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { key: 'kept' })
+  // 沒有新變動就不再寫。
+  fs.rmSync(file)
+  h.broker.destroy()
+  assert.equal(fs.existsSync(file), false)
 })

@@ -211,7 +211,7 @@ test('every protected rule returns process_protected without showing a dialog', 
 
 test('the protected registry is case-insensitive, ignores .exe and matches prefixes only at the start', () => {
   for (const name of ['wslrelay.exe', 'WSLHOST.EXE', 'wslservice.exe', 'vmmem', 'vmmemWSL', 'ControlCenter', 'rapportd', 'sharingd',
-    'com.docker.backend', 'com.docker.backend.exe', 'com.docker.vpnkit', 'Docker Desktop', 'Docker Desktop.exe', 'OrbStack', 'limactl', 'qemu-system-x86_64']) {
+    'com.docker.backend', 'com.docker.backend.exe', 'com.docker.vpnkit', 'Docker Desktop', 'Docker Desktop.exe', 'OrbStack', 'limactl', 'rootlesskit', 'rootlessport', 'docker-proxy', 'slirp4netns', 'pasta', 'pasta.avx2', 'qemu-system-x86_64']) {
     assert.equal(isProtectedProcessName(name), true, name)
   }
   for (const name of ['node', 'python', 'my-qemu-system-x', 'vmmem2', 'sharingd2', 'docker']) assert.equal(isProtectedProcessName(name), false, name)
