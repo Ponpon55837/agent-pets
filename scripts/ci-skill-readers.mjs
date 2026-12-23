@@ -13,7 +13,6 @@ const load = file => import(pathToFileURL(join(repoRoot, file)).href)
 const { AGENT_CONFIG_DIR_VARIABLES, resolveAgentConfigDirs } = await load('electron/agent-config-dirs.ts')
 const { scanSkills, skillRoots } = await load('electron/plugin-data/skills.ts')
 
-const isWindows = process.platform === 'win32'
 const TOOL_TIMEOUT_MS = 60_000
 /** 每個資料夾與名稱都帶這個字樣，才分得出工具自己內建的技能。 */
 const MARK = 'apx'
@@ -29,7 +28,8 @@ if (cliIndex < 0 || !process.argv[cliIndex + 1]) throw new Error('pass --cli <di
 const cli = resolve(process.argv[cliIndex + 1])
 const useRealHome = Boolean(process.env.CI)
 if (useRealHome) requireDisposableMachine('this writes skills into the real home directory')
-const temporary = realpathSync(mkdtempSync(join(tmpdir(), ROOT_PREFIX)))
+// Claude Code 會往上層目錄找專案技能，所以工作目錄不能在家目錄底下；Windows 的 TEMP 就在那裡。
+const temporary = realpathSync.native(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), ROOT_PREFIX)))
 const home = useRealHome ? realpathSync(homedir()) : join(temporary, 'home')
 const work = join(temporary, 'work')
 mkdirSync(home, { recursive: true })

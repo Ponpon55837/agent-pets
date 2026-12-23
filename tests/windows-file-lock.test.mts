@@ -91,8 +91,7 @@ const archive = (version: string) => pluginArchive(testManifest({ version, entry
 
 function install(registry: PluginRegistry, version: string) {
   const planned = registry.planInstall(archive(version))
-  assert.ok(planned.ok)
-  return registry.install(planned.value.token, true, true)
+  return planned.ok ? registry.install(planned.value.token, true, true) : planned
 }
 
 /** 清單指到的程式與資料；沒被清單指到的殘留不會執行，另外檢查會被清掉。 */

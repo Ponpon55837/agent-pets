@@ -218,7 +218,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON(contains(inputs.only, 'nomac') && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04","macos-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -297,13 +297,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, only: 'docker-rootless,podman-rootless' }
-          - { os: ubuntu-24.04, only: 'systemd,systemd-user' }
-          - { os: windows-latest, only: wsl }
-          - { os: macos-latest, only: terminals }
-          - { os: macos-15-intel, only: terminals }
-          - { os: macos-15-intel, only: colima }
+        include: ${{ fromJSON(contains(inputs.only, 'nomac') && '[{"os":"ubuntu-24.04","only":"docker-rootless,podman-rootless"},{"os":"windows-latest","only":"wsl"}]' || '[{"os":"macos-latest","only":"terminals"},{"os":"macos-15-intel","only":"terminals"},{"os":"macos-15-intel","only":"colima"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

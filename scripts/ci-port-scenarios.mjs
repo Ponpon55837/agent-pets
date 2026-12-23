@@ -179,7 +179,7 @@ async function rootlessDockerScenario() {
     }
     mkdirSync(env.HOME)
     mkdirSync(env.XDG_RUNTIME_DIR, { mode: 0o700 })
-    const daemon = spawn(join(directory, 'dockerd-rootless.sh'), [], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const daemon = spawn(join(directory, 'dockerd-rootless.sh'), ['--exec-opt', 'native.cgroupdriver=cgroupfs'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     let log = ''
     for (const stream of [daemon.stdout, daemon.stderr]) stream.on('data', chunk => { log += chunk })
     const stop = () => { try { process.kill(-daemon.pid, 'SIGTERM') } catch {} }
@@ -302,11 +302,12 @@ const canConnect = port => new Promise(done => {
 
 async function wslServer() {
   const port = await freePort()
-  const server = spawn('wsl.exe', ['-d', WSL_DISTRO, '--', 'sh', '-c', `while true; do nc -l -p ${port}; done`], { stdio: 'ignore' })
+  // 用 -e 而不是 --：後者會先經過一層 shell 展開。
+  const server = spawn('wsl.exe', ['-d', WSL_DISTRO, '-e', 'sh', '-c', `while true; do nc -l -p ${port}; done`], { stdio: 'ignore' })
   try {
     const listening = `for i in $(seq 100); do netstat -ltn | grep -q ':${port} ' && exit 0; sleep 0.2; done; exit 1`
-    await command('wsl.exe', ['-d', WSL_DISTRO, '--', 'sh', '-c', listening])
-    const networking = (await command('wsl.exe', ['-d', WSL_DISTRO, '--', 'sh', '-c', 'wslinfo --networking-mode']).catch(error => `unknown (${error.message.split('\n')[0]})`)).trim()
+    await command('wsl.exe', ['-d', WSL_DISTRO, '-e', 'sh', '-c', listening])
+    const networking = (await command('wsl.exe', ['-d', WSL_DISTRO, '-e', 'wslinfo', '--networking-mode']).catch(error => `unknown (${error.message.split('\n')[0]})`)).trim()
     await sleep(3_000)
     const results = await inspectNow(port)
     return { port, results, networking, reachable: await canConnect(port) }
