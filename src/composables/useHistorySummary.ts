@@ -2,6 +2,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { HistoryRangeDays, HistorySummary } from '#shared/types/history.ts'
 import { localDateKey } from '#shared/utils/local-date.ts'
 import { backend } from '#src/backend.ts'
+import { createCoalescedRefresh } from '#src/utils/async-refresh.ts'
 import { t } from '#src/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { readStored, writeStored } from '#src/utils/local-storage.ts'
@@ -31,21 +32,31 @@ export function useHistorySummary(active: () => boolean) {
     void refreshHistory()
   }
 
-  async function refreshHistory(): Promise<void> {
-    if (historyLoading.value) return
+  const queryKey = (): string => `${historyRange.value}:${historyProjectFilter.value}`
+  let shownKey = ''
+
+  // 畫面上的摘要＝目前 (range, project) 的查詢結果：參數在執行時才讀，載入中改了條件就由排隊的那次寫入。
+  const refreshHistory = createCoalescedRefresh(async () => {
     historyLoading.value = true
     historyError.value = ''
+    const key = queryKey()
+    let summary: HistorySummary | undefined
     try {
-      const summary = await backend()?.getHistorySummary(historyProjectFilter.value || undefined, historyRange.value)
-      // Keep the previous numbers on screen if a refresh comes back empty.
-      if (summary) historySummary.value = summary
-      else if (!historySummary.value) historyError.value = t('historyDataUnavailable')
+      summary = await backend()?.getHistorySummary(historyProjectFilter.value || undefined, historyRange.value)
     } catch {
-      if (!historySummary.value) historyError.value = t('historyDataUnavailable')
-    } finally {
-      historyLoading.value = false
+      summary = undefined
     }
-  }
+    historyLoading.value = false
+    if (key !== queryKey()) return
+    if (summary) {
+      historySummary.value = summary
+      shownKey = key
+    } else if (!historySummary.value || shownKey !== key) {
+      // 同一條件的重新整理失敗時保留原本的數字；換了條件就不能沿用舊數字。
+      historySummary.value = null
+      historyError.value = t('historyDataUnavailable')
+    }
+  })
 
   function onProjectChange(value: string): void {
     historyProjectFilter.value = value
@@ -107,7 +118,7 @@ export function useHistorySummary(active: () => boolean) {
   }
 
   watch(active, active => {
-    if (active && !historySummary.value) void refreshHistory()
+    if (active && (!historySummary.value || shownKey !== queryKey())) void refreshHistory()
   })
   watch(() => store.projectPets, projects => {
     if (historyProjectFilter.value && !projects.some(project => project.projectId === historyProjectFilter.value)) {

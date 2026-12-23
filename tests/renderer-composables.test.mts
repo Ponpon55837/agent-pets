@@ -200,3 +200,25 @@ test('project MCP actions report a rejected call and release the busy flag', asy
   assert.equal(result.removingProject.value, null)
   unmount()
 })
+
+test('a range chosen while loading is the one whose summary ends up on screen', async () => {
+  const pending: Array<{ range: unknown; resolve: (value: unknown) => void; reject: (error: Error) => void }> = []
+  fakeBackend({ getHistorySummary: (_project, range) => new Promise((resolve, reject) => pending.push({ range, resolve, reject })) })
+  const { result, unmount } = mount(() => useHistorySummary(() => true))
+  void result.refreshHistory()
+  result.selectRange(90)
+  pending[0].resolve({ rangeDays: 7 })
+  await flush()
+  assert.equal(pending[1]?.range, 90)
+  pending[1].resolve({ rangeDays: 90 })
+  await flush()
+  assert.deepEqual(result.historySummary.value, { rangeDays: 90 })
+  // 換了條件卻讀不到：舊條件的數字不能留在新條件底下。
+  result.selectRange(30)
+  await flush()
+  pending[2].reject(new Error('down'))
+  await flush()
+  assert.equal(result.historySummary.value, null)
+  assert.notEqual(result.historyError.value, '')
+  unmount()
+})
