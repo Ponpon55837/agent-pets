@@ -10,6 +10,7 @@ import { PLUGIN_PANEL_CONTROLLER } from '../src/composables/plugin/context.ts'
 
 const { useAgentStore } = await import('../src/stores/agentStore.ts')
 const { default: SettingsPets } = await import('../src/components/status-panel/SettingsPets.vue')
+const { default: NumberField } = await import('../src/components/ui/NumberField.vue')
 const { default: PluginNotificationInbox } = await import('../src/components/plugin-panel/PluginNotificationInbox.vue')
 
 test('the inbox falls back to all plugins when the filtered plugin is cleared', async () => {
@@ -81,4 +82,17 @@ test('a rejected sprite import re-enables the button and says so', async () => {
   assert.equal(findAll(root, node => node.props.role === 'alert').length, 1)
   unmount()
   installBackend(undefined)
+})
+
+test('a typed number is committed', () => {
+  const commits: number[] = []
+  const { root, unmount } = mountComponent(NumberField, {
+    label: 'wait', modelValue: 30, onCommit: (value: number) => commits.push(value),
+  })
+  const [input] = findAll(root, node => node.type === 'input')
+  input.value = '45'
+  fire(input, 'input')
+  fire(input, 'change')
+  assert.deepEqual(commits, [45])
+  unmount()
 })

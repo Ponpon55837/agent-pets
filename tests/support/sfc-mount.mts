@@ -10,6 +10,8 @@ Object.assign(globalThis, {
   requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
   window: globalThis,
   HTMLElement: class {},
+  Document: class {},
+  ShadowRoot: class {},
   getComputedStyle: () => ({}),
   cancelAnimationFrame: clearTimeout,
   addEventListener() {},

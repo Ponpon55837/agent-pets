@@ -38,7 +38,8 @@ function rangeMessage(): string {
 }
 
 function commit(): void {
-  const raw = draft.value.trim()
+  // type="number" 的 v-model 打字後給的是數字，不是字串。
+  const raw = String(draft.value).trim()
   const parsed = Number(raw)
   const outOfRange = (props.min !== undefined && parsed < props.min) || (props.max !== undefined && parsed > props.max)
   if (raw === '' || !Number.isFinite(parsed) || outOfRange) {
