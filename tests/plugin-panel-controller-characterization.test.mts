@@ -57,16 +57,16 @@ const EXPECTED_API: Record<string, string> = {
   markAllNotificationsRead: 'function', markNotificationRead: 'function', notificationSource: 'function',
   notificationTime: 'function', notifications: 'ref', notify: 'function', onlineCatalogEnabled: 'ref',
   openNotificationLink: 'function', openPluginDetail: 'function', openPluginDetailFromPanel: 'function',
-  openPluginPanelView: 'function', panelViewBoundsObserver: 'null', panelViewContent: 'ref', panelViewError: 'ref',
+  openPluginPanelView: 'function', panelViewContent: 'ref', panelViewError: 'ref',
   panelViewFrame: 'ref', panelViewMaximized: 'ref', panelViewOpenToken: 'ref', panelViewPlugin: 'ref',
-  panelViewPluginId: 'ref', panelViewRequestSequence: 'number', pendingLeave: 'ref', pendingPermissionSections: 'ref',
+  panelViewPluginId: 'ref', pendingLeave: 'ref', pendingPermissionSections: 'ref',
   pendingPlan: 'ref', pendingPluginName: 'ref', pendingRemove: 'ref', pendingReportPluginId: 'ref',
   pendingSecretConsentKey: 'ref', pendingSecretRemoveKey: 'ref', permissionHint: 'function', permissionLabel: 'function',
   petOptions: 'ref', planKindLabel: 'function', pluginBusy: 'function', pluginIconUrl: 'function', pluginName: 'function',
   pluginSettings: 'ref', pluginStatusLabel: 'function', pluginStatusTone: 'function', plugins: 'ref',
   readPluginPanelViewBounds: 'function', refreshDiagnostics: 'function', refreshNotifications: 'function',
   refreshPanel: 'function', refreshPluginSettings: 'function', reloadPluginPanelView: 'function',
-  removeNotificationsListener: 'null', removePanelClosedListener: 'null', removePluginSecret: 'function',
+  removePluginSecret: 'function',
   reportPluginIssue: 'function', requestRemove: 'function', requestReport: 'function', resetSettingsDraft: 'function',
   resetSettingsToDefaults: 'function', resourceBoundText: 'function', resourceFields: 'array',
   resourceInputValue: 'function', restoreCatalogUrl: 'function', revokeGrantedHost: 'function',
@@ -89,11 +89,6 @@ test('the controller exposes exactly the same members with the same kinds', asyn
     return [key, kind]
   }))
   assert.deepEqual(kinds, EXPECTED_API)
-  // 這四個欄位一直是回傳當下的初始值（不是 ref），元件不讀它們；保留原樣。
-  assert.equal(controller.removeNotificationsListener, null)
-  assert.equal(controller.removePanelClosedListener, null)
-  assert.equal(controller.panelViewBoundsObserver, null)
-  assert.equal(controller.panelViewRequestSequence, 0)
   assert.deepEqual(harness.controller.resourceFields.map(field => field.key), [
     'maxEnabledPlugins', 'memoryMbPerPlugin', 'netMaxResponseBytes', 'netTimeoutSeconds',
     'netRequestsPerMinute', 'storageBytesPerPlugin', 'globalFeedPer10Min', 'scheduleMinIntervalSeconds',

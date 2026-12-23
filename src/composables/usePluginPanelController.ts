@@ -32,14 +32,6 @@ let consumedPanelRequestNonce = 0
 
 export type PluginDetailSection = PluginDetailRequestSection
 
-// 元件不讀這四個欄位；保留只為了不改對外欄位與型別。
-interface LegacyInitialValues {
-  removeNotificationsListener: null
-  removePanelClosedListener: null
-  panelViewBoundsObserver: null
-  panelViewRequestSequence: number
-}
-
 export function usePluginPanelController(props: { requestedPluginId?: string; requestNonce?: number }) {
 
 const snapshot = ref<PluginPanelSnapshot | null>(null)
@@ -97,13 +89,6 @@ const {
 const {
   logs, diagnostics, refreshDiagnostics, diagnosticTime, diagnosticCodeLabel, diagnosticTechnical,
 } = usePluginDiagnostics({ selectedPluginId, maxEnabledPlugins, feedback })
-
-const legacyInitialValues: LegacyInitialValues = {
-  removeNotificationsListener: null,
-  removePanelClosedListener: null,
-  panelViewBoundsObserver: null,
-  panelViewRequestSequence: 0,
-}
 
 // 順序有依賴：目錄 → 已安裝清單 → 偏好 → 安裝／移除。
 
@@ -342,7 +327,6 @@ onUnmounted(() => {
     catalogSearch,
     catalogUrlDraft,
     keepData,
-    ...legacyInitialValues,
     plugins,
     selectedPlugin,
     panelViewPlugin,

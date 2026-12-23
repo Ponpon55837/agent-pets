@@ -4,7 +4,6 @@ import {
   isCurrentPluginPanelViewClose,
   maximizedPluginPanelWindowSize,
   pluginPanelViewCloseError,
-  shouldResetPluginPanelMaximized,
 } from '#src/utils/plugin-panel-view.ts'
 import { backend } from '#src/backend.ts'
 import { createLatestRequest } from '#src/utils/async-refresh.ts'
@@ -37,7 +36,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
   let panelViewBoundsObserver: ResizeObserver | null = null
   let panelViewScrollContainer: HTMLElement | null = null
   let panelViewScrollTop: number | null = null
-  let panelViewWindowSizeBeforeMaximize: { width: number; height: number } | null = null
+  let panelViewResizedWindow = false
   let removePanelClosedListener: (() => void) | null = null
 
   function readPluginPanelViewBounds(): { frame: DOMRect; content: DOMRect } | null {
@@ -70,9 +69,9 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
   async function restorePluginPanelViewMaximized(restoreWindowSize = false): Promise<void> {
     if (!panelViewMaximized.value) return
     panelViewMaximized.value = false
-    const previousSize = panelViewWindowSizeBeforeMaximize
-    panelViewWindowSizeBeforeMaximize = null
-    if (restoreWindowSize && previousSize) backend()?.resizePanel({ release: true })
+    const resized = panelViewResizedWindow
+    panelViewResizedWindow = false
+    if (restoreWindowSize && resized) backend()?.resizePanel({ release: true })
     const scrollContainer = panelViewScrollContainer
     const scrollTop = panelViewScrollTop
     panelViewScrollContainer = null
@@ -93,7 +92,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     const current = { width: window.outerWidth, height: window.outerHeight }
     const target = maximizedPluginPanelWindowSize(current, { width: window.screen.availWidth, height: window.screen.availHeight })
     if (target.width !== current.width || target.height !== current.height) {
-      panelViewWindowSizeBeforeMaximize = current
+      panelViewResizedWindow = true
       backend()?.resizePanel({ height: target.height, width: target.width })
     }
     panelViewMaximized.value = true
@@ -188,10 +187,8 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     panelViewError.value = pluginPanelViewCloseError(event.reason)
   }
 
-  watch(panelViewPluginId, async (pluginId, previousPluginId) => {
-    if (shouldResetPluginPanelMaximized(previousPluginId, pluginId)) {
-      await restorePluginPanelViewMaximized()
-    }
+  watch(panelViewPluginId, async pluginId => {
+    await restorePluginPanelViewMaximized()
     stopWatchingBounds()
     if (!pluginId) return
     await nextTick()

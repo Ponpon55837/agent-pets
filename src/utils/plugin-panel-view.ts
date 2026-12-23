@@ -8,10 +8,6 @@ export function isCurrentPluginPanelViewClose(
   return Boolean(event && event.pluginId === pluginId && event.openToken === openToken)
 }
 
-export function shouldResetPluginPanelMaximized(previousPluginId: string, nextPluginId: string): boolean {
-  return previousPluginId !== nextPluginId || !nextPluginId
-}
-
 export interface PluginPanelWindowSize { width: number; height: number }
 
 // 暫時的最小尺寸：不會覆寫使用者自己調整的面板大小，且不會比目前更小。
