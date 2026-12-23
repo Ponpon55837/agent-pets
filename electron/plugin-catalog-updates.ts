@@ -4,7 +4,6 @@ import {
   selectLatestCompatiblePluginVersion,
 } from './plugin-catalog.ts'
 import type { PluginCatalogDocument, PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
-import { asRecord } from '#shared/utils/value-guards.ts'
 
 export interface InstalledPluginUpdateState {
   id: string
@@ -34,7 +33,6 @@ export function buildPluginCatalogPanelItems(
           installedVersion: installed.get(plugin.id)?.currentVersion ?? null,
           updateAvailable: false,
           catalogOlder: false,
-          permissionsIncreased: null,
           signingKeyChange: 'unknown',
           requiresAppVersion: required,
         })
@@ -46,7 +44,6 @@ export function buildPluginCatalogPanelItems(
     const comparison = installedVersion === null ? null : comparePluginSemver(latestVersion.version, installedVersion)
     const updateAvailable = comparison !== null && comparison > 0
     const catalogOlder = comparison !== null && comparison < 0
-    const permissionsIncreased = null
     const trustedFingerprint = installedPlugin?.trustedKeyFingerprint
       ?? (installedPlugin?.signatureStatus === 'valid' ? installedPlugin.signatureFingerprint : undefined)
     const signingKeyChange = updateAvailable && trustedFingerprint && plugin.publicKeyFingerprint
@@ -58,7 +55,6 @@ export function buildPluginCatalogPanelItems(
       installedVersion,
       updateAvailable,
       catalogOlder,
-      permissionsIncreased,
       signingKeyChange,
     })
   }
@@ -72,18 +68,6 @@ function lowestRequiredAppVersion(versions: PluginCatalogDocument['plugins'][num
     if (lowest === null || (comparePluginSemver(version.minAppVersion, lowest) ?? 1) < 0) lowest = version.minAppVersion
   }
   return lowest
-}
-
-export function comparePluginPermissionUnits(grantedPermissions: unknown, requestedUnits: unknown): boolean | null {
-  const grantedUnits = readGrantedPermissionUnits(grantedPermissions)
-  if (!grantedUnits || !Array.isArray(requestedUnits) || requestedUnits.some(unit => typeof unit !== 'string')) return null
-  return requestedUnits.some(unit => !grantedUnits.has(unit))
-}
-
-function readGrantedPermissionUnits(value: unknown): Set<string> | null {
-  const units = asRecord(value)?.units
-  if (!Array.isArray(units) || units.some(unit => typeof unit !== 'string')) return null
-  return new Set(units as string[])
 }
 
 export interface PluginCatalogAutoCheckDependencies {

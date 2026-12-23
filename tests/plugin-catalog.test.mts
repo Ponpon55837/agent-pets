@@ -16,14 +16,11 @@ import {
 } from '../electron/plugin-catalog.ts'
 import { PluginNetworkClient } from '../electron/plugin-net.ts'
 import type { PluginCatalogPlugin, PluginCatalogVersion } from '#shared/types/plugin-catalog.ts'
-import { DEFAULT_PLUGIN_CATALOG_URL, shouldShowCatalogPermissionCheck } from '#shared/types/plugin-catalog.ts'
+import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
 
-test('default catalog URL is the public index and unknown permission changes require post-download confirmation', () => {
+test('default catalog URL is the public index', () => {
   assert.equal(DEFAULT_PLUGIN_CATALOG_URL,
     'https://raw.githubusercontent.com/Ponpon55837/agent-pets-plugins/main/index.json')
-  assert.equal(shouldShowCatalogPermissionCheck(null, true), true)
-  assert.equal(shouldShowCatalogPermissionCheck(false, true), false)
-  assert.equal(shouldShowCatalogPermissionCheck(null, false), false)
 })
 
 function version(overrides: Partial<PluginCatalogVersion> = {}): PluginCatalogVersion {
