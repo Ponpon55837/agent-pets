@@ -1,8 +1,7 @@
 import { portPlatform } from './port-inventory/platforms.ts'
 import type { ProcessControlDependencies, ProcessTarget } from './port-inventory/types.ts'
 
-export type { ProcessControlDependencies, ProcessTarget }
-export type { ProcessSignalOutcome } from './port-inventory/types.ts'
+export type { ProcessTarget }
 
 export interface ProcessControl {
   /** 指定要結束的程序（pid 加啟動時間）；程序是否真的結束要用 isAlive 判斷。 */
