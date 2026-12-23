@@ -21,9 +21,10 @@ function setup(t: TestContext) {
   t.after(() => removeTempTree(root))
   writePlugin(root, ID, { contributes: { panelView: PANEL_VIEW } })
   const calls: string[] = []
-  const state = { developerMode: false, plugins: { [ID]: pluginPreference() } as Record<string, PluginInstancePreferences>, panelVisible: true, token: 1 }
+  const state = { developerMode: false, plugins: { [ID]: pluginPreference() } as Record<string, PluginInstancePreferences>, panelVisible: true, token: 1, statusWritable: true }
   const plan = { ok: true, value: { token: 'plan', kind: 'upgrade', requiresReconsent: false, pluginId: ID } }
   let watched: (() => Promise<void> | void) | null = null
+  let disableCrashed: ((pluginId: string) => boolean) | null = null
   let created = 0
   let service: PluginService | null = null
   const record = (name: string) => (...args: unknown[]) => { calls.push([name, ...args.filter(arg => typeof arg === 'string')].join(':')) }
@@ -31,12 +32,15 @@ function setup(t: TestContext) {
   const suite = {
     registry: {
       list: () => [registryEntry(ID)],
+      setStatus: () => state.statusWritable,
       planInstallDirectory: async () => plan,
-      install: () => { calls.push('install'); return { ok: true } },
+      plan: () => plan.value,
+      install: () => { calls.push('install'); return { ok: true, sourceFolder: '/dev/demo' } },
       discardPlan: record('discardPlan'),
     },
-    preferences: { get: () => pluginPreferences({ ...state.plugins }, { developerMode: state.developerMode }), getPlugin: () => pluginPreference() },
+    preferences: { get: () => pluginPreferences({ ...state.plugins }, { developerMode: state.developerMode }), getPlugin: () => pluginPreference(), updatePlugin: record('preferences.update') },
     developerWatcher: {
+      unwatch: record('developerWatcher.unwatch'),
       isWatching: () => watched !== null,
       watch: (_id: string, _folder: string, onChange: () => void) => { watched = onChange; calls.push('watch') },
       clear: () => { watched = null; calls.push('unwatch') },
@@ -64,11 +68,11 @@ function setup(t: TestContext) {
     windows: fakeWindowPair(windows),
     versionRoot: (id, version) => join(root, id, version),
     dndEnabled: () => false,
-    createSuite: () => { created += 1; return suite },
+    createSuite: (_contexts, _live, _sync, disable) => { created += 1; disableCrashed = disable; return suite },
     onSkinsChanged: () => { calls.push('skins') },
     onSynced: () => { calls.push('synced') },
   })
-  return { service, calls, state, plan, created: () => created, change: async () => { await watched?.() } }
+  return { service, calls, state, plan, crash: () => disableCrashed!(ID), created: () => created, change: async () => { await watched?.() } }
 }
 
 test('dispose releases the controllers in the established order and can run twice', async t => {
@@ -137,13 +141,13 @@ test('a plugin view opens only for an enabled plugin, a visible panel, the curre
 test('developer folders are watched only in developer mode and reload without asking for new permissions', async t => {
   const { service, calls, state, plan, change } = setup(t)
   await service.start()
-  service.developerSourceFolders.set(ID, '/dev/demo')
-  await service.sync()
+  await service.install('plan', { permissions: false, signature: false })
   assert.ok(!calls.includes('watch'))
   state.developerMode = true
   await service.sync()
   await service.sync()
   assert.equal(calls.filter(call => call === 'watch').length, 1)
+  calls.length = 0
 
   await change()
   assert.equal(calls.filter(call => call === 'install').length, 1)
@@ -161,4 +165,18 @@ test('developer folders are watched only in developer mode and reload without as
     `diagnostic:${ID}:invalid_request:developer.reload`,
     `diagnostic:${ID}:invalid_request:developer.reload`,
   ])
+})
+
+test('a crashed plugin is disabled even when its status cannot be written, and the failure is reported', async t => {
+  const { service, calls, state, crash } = setup(t)
+  await service.start()
+  calls.length = 0
+  assert.equal(crash(), true)
+  state.statusWritable = false
+  assert.equal(crash(), false)
+  assert.equal(calls.filter(call => call === `preferences.update:${ID}`).length, 2)
+  assert.ok(!calls.includes('synced'), 'the sync is deferred out of the crash callback')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await service.sync()
+  assert.ok(calls.includes('synced'))
 })

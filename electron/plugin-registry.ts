@@ -13,7 +13,7 @@ import { rasterImageTypeIn, type RasterImageType } from '#shared/utils/raster-im
 import { checkPanelThemePackagedImage, isWoff2, panelThemeAssetPaths, PANEL_THEME_FONT_MAX_BYTES, PANEL_THEME_IMAGE_MAX_BYTES } from '#shared/panel-theme/panel-themes.ts'
 import { verifyPluginSignature } from './plugin-signature.ts'
 import { comparePluginSemver } from './plugin-catalog.ts'
-import type { PluginManifest, PluginRuntimeState } from '#shared/types/plugin.ts'
+import type { PluginInstallKind, PluginInstallPlan, PluginManifest, PluginRuntimeState } from '#shared/types/plugin.ts'
 import type { PluginRegistryError } from '#shared/types/ipc.ts'
 import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
@@ -28,8 +28,8 @@ export const PLUGIN_ARCHIVE_SKIN_MAX_BYTES = 25 * 1024 * 1024
 export const PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES = 20 * 1024 * 1024
 export const PLUGIN_ARCHIVE_MAX_FILES = 64
 export const PLUGIN_REGISTRY_FILENAME = 'registry.json'
-
-export type PluginInstallKind = 'new' | 'update' | 'downgrade' | 'reinstall' | 'incompatible'
+/** 等待確認的安裝計畫把檔案留在記憶體裡；超過總量就丟掉最舊的。至少要容得下一個最大的套件。 */
+export const PLUGIN_PENDING_PLANS_MAX_BYTES = 2 * PLUGIN_ARCHIVE_SKIN_MAX_BYTES
 
 export interface PluginRegistryEntry {
   id: string
@@ -42,36 +42,21 @@ export interface PluginRegistryEntry {
   trustedKeyFingerprint?: string
 }
 
-export interface PluginInstallPlan {
-  token: string
-  kind: PluginInstallKind
-  pluginId?: string
-  name?: PluginManifest['name']
-  version?: string
-  author?: string
-  previousVersion?: string
-  permissions?: PluginManifest['permissions']
-  contributes?: PluginManifest['contributes']
-  addedPermissions: string[]
-  requiresReconsent: boolean
-  signatureStatus?: 'unsigned' | 'valid'
-  signatureFingerprint?: string
-  previousTrustedFingerprint?: string
-  signatureChange?: 'first-trust' | 'unsigned-to-signed' | 'key-changed' | 'signed-to-unsigned' | 'unchanged' | 'developer-unverified'
-  requiresSignatureConfirmation?: boolean
-  developerMode?: boolean
-}
-
 export type { PluginRegistryError } from '#shared/types/ipc.ts'
 
 export type PluginRegistryResult<T> = { ok: true; value: T } | { ok: false; error: PluginRegistryError; diagnostic?: string }
 
 interface PreparedPlan {
   publicPlan: PluginInstallPlan
-  files: Map<string, Uint8Array>
-  manifest: PluginManifest | null
+  /** 不相容的計畫沒有可安裝的內容。 */
+  payload: { manifest: PluginManifest; files: Map<string, Uint8Array>; sourceFolder?: string } | null
+  bytes: number
   createdAt: number
 }
+
+export type PluginRegistryInstallResult = PluginRegistryResult<PluginRegistryEntry> & { sourceFolder?: string }
+
+type UnkeyedPlan<Plan = PluginInstallPlan> = Plan extends unknown ? Omit<Plan, 'token'> : never
 
 const ALLOWED_EXTENSIONS = ['.js', '.json', '.png', '.webp', '.html', '.css', '.woff2'] as const
 const PLAN_TTL_MS = 10 * 60 * 1_000
@@ -227,7 +212,7 @@ export class PluginRegistry {
     return this.planInstallArchive(archive, false)
   }
 
-  private planInstallArchive(archive: Uint8Array, developerMode: boolean): PluginRegistryResult<PluginInstallPlan> {
+  private planInstallArchive(archive: Uint8Array, developerMode: boolean, sourceFolder?: string): PluginRegistryResult<PluginInstallPlan> {
     if (!(archive instanceof Uint8Array) || archive.byteLength > PLUGIN_ARCHIVE_SKIN_MAX_BYTES) {
       return { ok: false, error: 'archive_too_large' }
     }
@@ -266,7 +251,7 @@ export class PluginRegistry {
           signatureChange: developerMode ? 'developer-unverified' : 'unchanged',
           requiresSignatureConfirmation: false,
           developerMode,
-        }, guarded.files, null)
+        }, null)
       }
       if (parsed.error === 'invalid_panel_theme') {
         return {
@@ -379,7 +364,7 @@ export class PluginRegistry {
       signatureChange,
       requiresSignatureConfirmation,
       developerMode,
-    }, guarded.files, manifest)
+    }, { manifest, files: guarded.files, ...(sourceFolder ? { sourceFolder } : {}) })
   }
 
   async planInstallDirectory(directory: string): Promise<PluginRegistryResult<PluginInstallPlan>> {
@@ -429,25 +414,28 @@ export class PluginRegistry {
     if (!await collect(rootReal, '') || fileCount === 0) return { ok: false, error: 'invalid_archive' }
     try {
       const archive = zipSync(files, { level: 0 })
-      return this.planInstallArchive(archive, true)
+      return this.planInstallArchive(archive, true, directory)
     } catch {
       return { ok: false, error: 'invalid_archive' }
     }
   }
 
-  install(planToken: string, acceptAdditionalPermissions = false, acceptSignatureChange = false): PluginRegistryResult<PluginRegistryEntry> {
+  /** 查詢尚未過期的計畫。 */
+  plan(planToken: string): PluginInstallPlan | null {
+    return this.getPlan(planToken)?.publicPlan ?? null
+  }
+
+  install(planToken: string, acceptAdditionalPermissions = false, acceptSignatureChange = false): PluginRegistryInstallResult {
     const prepared = this.getPlan(planToken)
     if (!prepared) return { ok: false, error: 'plan_not_found' }
-    if (prepared.publicPlan.kind === 'incompatible' || !prepared.manifest || !prepared.publicPlan.pluginId) {
-      return { ok: false, error: 'incompatible' }
-    }
+    if (!prepared.payload) return { ok: false, error: 'incompatible' }
     if (prepared.publicPlan.requiresReconsent && !acceptAdditionalPermissions) {
       return { ok: false, error: 'permission_reconsent_required' }
     }
     if (prepared.publicPlan.requiresSignatureConfirmation && !acceptSignatureChange) {
       return { ok: false, error: 'signature_confirmation_required' }
     }
-    const manifest = prepared.manifest
+    const { manifest, files, sourceFolder } = prepared.payload
     const pluginId = manifest.id
     const now = readClock(this.now)
     if (now === null) return { ok: false, error: 'install_failed' }
@@ -471,7 +459,7 @@ export class PluginRegistry {
         if (!stat.isDirectory() || stat.isSymbolicLink()) throw unsafePath('unsafe plugin version directory')
       }
       ensureDirectory(stagingDirectory)
-      for (const [relativePath, bytes] of prepared.files) {
+      for (const [relativePath, bytes] of files) {
         const output = path.resolve(stagingDirectory, relativePath)
         if (!isPathInside(stagingDirectory, output)) throw unsafePath('unsafe plugin file path')
         ensureDirectory(path.dirname(output))
@@ -519,7 +507,7 @@ export class PluginRegistry {
         }
       }
     } catch {}
-    return { ok: true, value: { ...entry } }
+    return { ok: true, value: { ...entry }, ...(sourceFolder ? { sourceFolder } : {}) }
   }
 
   discardPlan(planToken: string): void {
@@ -600,19 +588,24 @@ export class PluginRegistry {
     } catch {}
   }
 
-  private keepPlan(
-    publicPlan: Omit<PluginInstallPlan, 'token'>,
-    files: Map<string, Uint8Array>,
-    manifest: PluginManifest | null,
-  ): PluginRegistryResult<PluginInstallPlan> {
+  private keepPlan(publicPlan: UnkeyedPlan, payload: PreparedPlan['payload']): PluginRegistryResult<PluginInstallPlan> {
     const now = readClock(this.now)
     if (now === null) return { ok: false, error: 'install_failed' }
+    const bytes = payload ? [...payload.files.values()].reduce((total, file) => total + file.byteLength, 0) : 0
+    let held = bytes
     for (const [token, plan] of this.plans) {
       if (now - plan.createdAt > PLAN_TTL_MS) this.plans.delete(token)
+      else held += plan.bytes
+    }
+    for (const [token, plan] of this.plans) {
+      if (held <= PLUGIN_PENDING_PLANS_MAX_BYTES) break
+      if (plan.bytes === 0) continue
+      this.plans.delete(token)
+      held -= plan.bytes
     }
     const token = this.createToken()
-    const plan = { ...publicPlan, token }
-    this.plans.set(token, { publicPlan: plan, files, manifest, createdAt: now })
+    const plan: PluginInstallPlan = { ...publicPlan, token }
+    this.plans.set(token, { publicPlan: plan, payload, bytes, createdAt: now })
     return { ok: true, value: plan }
   }
 

@@ -120,8 +120,7 @@ test('the runtime follows the active slot and the panel mode, coalescing and de-
     context.sync()
     context.flush()
     assert.equal(context.sent.length, 0, 'no slot set: still the built-in snapshot that was never sent')
-    context.runtime.store.setSlot('dark', { pluginId: 'theme-pack', themeId: 'aurora' })
-    context.runtime.publish()
+    context.runtime.setSlot('dark', { pluginId: 'theme-pack', themeId: 'aurora' })
     context.flush()
     assert.equal(context.sent.length, 0, 'the dark slot does not affect a light panel')
 

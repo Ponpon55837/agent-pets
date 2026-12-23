@@ -33,9 +33,11 @@ import type { PresentationController } from '../presentation-controller.ts'
 import { denySessionPermissions } from '../plugin-isolation.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
 import { PanelThemeRuntime } from './panel-theme-runtime.ts'
-import type { PluginContexts } from './plugin-contexts.ts'
+import type { PluginContext, PluginContexts } from './plugin-contexts.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
 
+/** Electron 的型別沒有公開 `webContents.destroy`，這裡補上控制器需要的成員。 */
+type PanelNativeView = WebContentsView & PluginPanelNativeView
 type RequestHost = NonNullable<PluginBrokerOptions['onRequestHost']>
 
 /** 插件服務用到的控制器；一次全部建好、一次全部釋放，所以其他地方只需判斷整組在不在。 */
@@ -56,7 +58,7 @@ export interface PluginSuite {
   broker: PluginBroker
   host: PluginHostWindowController
   commands: PluginCommandController
-  panelView: PluginPanelViewController
+  panelView: PluginPanelViewController<PanelNativeView>
   externalLinks: PluginExternalLinkController
   localPorts: PluginLocalPortsController
   messageGuard: PluginUiMessageGuard
@@ -92,6 +94,7 @@ export interface PluginSuiteDeps {
   submitReaction(pluginId: string, input: unknown): ReturnType<PresentationController['submitPluginReaction']> | null
   /** 偏好、授權或安裝狀態改變之後重新套用。 */
   sync(): Promise<void>
+  disableCrashed(pluginId: string): boolean
   send: {
     badges(badges: PluginBadgeView[]): void
     feedItem(item: PluginFeedItem): void
@@ -190,10 +193,7 @@ function createCrashHandler(deps: PluginSuiteDeps) {
       deps.translate(hostGone ? 'pluginHostUnavailableTitle' : 'pluginCrashDisabledTitle'),
       deps.translate(hostGone ? 'pluginHostUnavailableBody' : 'pluginCrashDisabledBody', params),
     )
-    try { suite.registry.setStatus(pluginId, 'disabled_crashed') } catch {}
-    try { suite.preferences.updatePlugin(pluginId, { enabled: false }) } catch {}
-    deps.contexts.markDisabled(pluginId)
-    setTimeout(() => { void deps.sync() }, 0)
+    if (!deps.disableCrashed(pluginId)) deps.log('warn', 'plugin-host', 'plugin crash state could not be saved', { pluginId })
   }
 }
 
@@ -235,17 +235,20 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
   const secretConsent = new PluginSecretConsentStore(userDataDirectory)
   const settings = new PluginSettingsStore(userDataDirectory)
 
-  const badges = new PluginBadgeController({
-    getContext: pluginId => {
+  /** 各控制器只看自己需要的欄位；沒有這個插件時一律是 null。 */
+  function contextOf<T>(extra: (context: PluginContext) => T) {
+    return (pluginId: string) => {
       const context = contexts.get(pluginId)
-      return context ? {
-        enabled: context.enabled,
-        pluginsEnabled: context.pluginsEnabled,
-        contributesBadge: context.manifest.contributes.badge === true,
-        pluginName: context.manifest.name,
-        targetPetId: context.targetPetId,
-      } : null
-    },
+      return context ? { enabled: context.enabled, pluginsEnabled: context.pluginsEnabled, ...extra(context) } : null
+    }
+  }
+
+  const badges = new PluginBadgeController({
+    getContext: contextOf(context => ({
+      contributesBadge: context.manifest.contributes.badge === true,
+      pluginName: context.manifest.name,
+      targetPetId: context.targetPetId,
+    })),
     onChanged: deps.send.badges,
   })
 
@@ -259,17 +262,16 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
     },
   })
 
+  const eventSourceContext = contextOf(context => ({
+    pluginName: context.manifest.name,
+    contribution: context.manifest.contributes.eventSource,
+  }))
   const eventSource = new PluginEventSourceController({
     getContext: pluginId => {
-      const context = contexts.get(pluginId)
-      const contribution = context?.manifest.contributes.eventSource
-      return context && contribution ? {
-        enabled: context.enabled,
-        pluginsEnabled: context.pluginsEnabled,
-        pluginName: context.manifest.name,
-        family: contribution.family,
-        displayName: contribution.displayName,
-      } : null
+      const context = eventSourceContext(pluginId)
+      if (!context?.contribution) return null
+      const { contribution, ...rest } = context
+      return { ...rest, family: contribution.family, displayName: contribution.displayName }
     },
     onChanged: deps.send.eventSources,
   })
@@ -389,18 +391,11 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
   })
 
   const commands = new PluginCommandController({
-    getContext: pluginId => {
-      const context = contexts.get(pluginId)
-      return context ? {
-        enabled: context.enabled,
-        pluginsEnabled: context.pluginsEnabled,
-        commandIds: (context.manifest.contributes.commands ?? []).map(command => command.id),
-      } : null
-    },
+    getContext: contextOf(context => ({ commandIds: (context.manifest.contributes.commands ?? []).map(command => command.id) })),
     dispatch: (pluginId, commandId) => live()?.host.invokeCommand(pluginId, commandId) ?? false,
   })
 
-  const panelView = new PluginPanelViewController({
+  const panelView = new PluginPanelViewController<PanelNativeView>({
     preloadPath: deps.uiPreloadPath,
     tokensCss: deps.tokensCss,
     getThemeSnapshot: () => themes.getPluginTheme(),
@@ -410,23 +405,17 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
       return {
         isDestroyed: () => parent.isDestroyed(),
         isVisible: () => parent.isVisible(),
-        // The controller exposes a structural test seam; this adapter only receives the WebContentsView it creates.
-        // This asserted boundary is limited to the real WebContentsView created below; the controller interface stays structural for unit tests.
-        addChildView: view => parent.contentView.addChildView(view as unknown as WebContentsView),
-        // The controller exposes a structural test seam; this adapter only receives the WebContentsView it creates.
-        // This asserted boundary is limited to the real WebContentsView created below; the controller interface stays structural for unit tests.
-        removeChildView: view => parent.contentView.removeChildView(view as unknown as WebContentsView),
+        addChildView: (view: PanelNativeView) => parent.contentView.addChildView(view),
+        removeChildView: (view: PanelNativeView) => parent.contentView.removeChildView(view),
       }
     },
     // Electron's concrete Session satisfies the narrower controller seam; keep the seam independently mockable in tests.
     createSession: partition => session.fromPartition(partition) as PluginPanelViewSession,
-    // The structural controller seam intentionally omits Electron's full event surface; the factory always creates the native type.
     createView: options => {
       const view = deps.createWebContentsView(options)
       // 原生 view 不受網頁 overflow 裁切；底色透明，插件才能自己畫出與外框一致的圓角。
       view.setBackgroundColor('#00000000')
-      // The structural controller seam intentionally omits Electron's full event surface; the factory always creates the native type.
-      return view as unknown as PluginPanelNativeView
+      return view as PanelNativeView
     },
     createToken: tokens.create,
     revokeToken: tokens.revoke,
@@ -451,29 +440,19 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
   })
 
   const externalLinks = new PluginExternalLinkController({
-    getContext: pluginId => {
-      const context = contexts.get(pluginId)
-      return context ? {
-        enabled: context.enabled,
-        pluginsEnabled: context.pluginsEnabled,
-        hosts: context.manifest.permissions.links?.hosts ?? [],
-      } : null
-    },
+    getContext: contextOf(context => ({ hosts: context.manifest.permissions.links?.hosts ?? [] })),
     openExternal,
   })
 
   const localPorts = new PluginLocalPortsController({
-    getContext: pluginId => {
-      const context = contexts.get(pluginId)
-      const grants = context?.manifest.permissions.localPorts
-      return context ? {
-        enabled: context.enabled,
-        pluginsEnabled: context.pluginsEnabled,
+    getContext: contextOf(context => {
+      const grants = context.manifest.permissions.localPorts
+      return {
         list: grants?.list === true,
         openInBrowser: grants?.openInBrowser === true,
         terminate: grants?.terminate === true,
-      } : null
-    },
+      }
+    }),
     inventory: createPortInventory(),
     ownPids: () => [process.pid, process.ppid, ...app.getAppMetrics().map(metric => metric.pid)],
     ownPorts: deps.ownPorts,

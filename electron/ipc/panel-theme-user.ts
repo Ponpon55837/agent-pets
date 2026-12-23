@@ -1,6 +1,7 @@
-import { USER_PANEL_THEME_MAX_BYTES, isUserPanelThemeId, type PanelThemeValidation, type UserPanelThemeRecord } from '#shared/types/panel-theme-user.ts'
+import { USER_PANEL_THEME_MAX_BYTES, isUserPanelThemeId, type PanelThemeValidation } from '#shared/types/panel-theme-user.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
-import { UserPanelThemeStoreError, type UserPanelThemeStore, type UserPanelThemeStoreErrorCode } from '../panel-theme-user-store.ts'
+import { UserPanelThemeStoreError, type UserPanelThemeStoreErrorCode } from '../panel-theme-user-store.ts'
+import type { UserPanelThemes } from '../main/panel-theme-runtime.ts'
 import { parseUserPanelThemeExport, USER_PANEL_THEME_NAME_INPUT_MAX, userPanelThemeExport } from '#shared/panel-theme/user-theme.ts'
 import { pickFailure, type PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
@@ -8,13 +9,12 @@ import type { IpcGroupHandlers } from './register.ts'
 // 每個頻道都只接受設定面板的 main frame；payload 有大小上限並在主程序嚴格解析，寫入前一律經過與插件主題相同的驗證器。
 
 export interface UserPanelThemeRuntime {
-  readonly userThemes: UserPanelThemeStore
+  readonly users: UserPanelThemes
   validate(definition: unknown): PanelThemeValidation
-  refreshUserThemes(): void
 }
 
 export interface UserPanelThemeIpcDependencies {
-  getRuntime(): UserPanelThemeRuntime | null
+  themes(): UserPanelThemeRuntime | null
   paths: PathPicker
   translate(key: 'design.themeEditor.importDialogTitle' | 'design.themeEditor.exportDialogTitle' | 'design.themeEditor.fileFilter'): string
   readImportFile(filePath: string): { ok: true; value: unknown } | { ok: false }
@@ -64,32 +64,29 @@ export function createUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): Ip
   const jsonFilter = () => [{ name: deps.translate('design.themeEditor.fileFilter'), extensions: ['json'] }]
   const listResult = (runtime: UserPanelThemeRuntime, id?: string) => ({
     ok: true as const,
-    value: { themes: runtime.userThemes.list() as UserPanelThemeRecord[], ...(id ? { id } : {}) },
+    value: { themes: runtime.users.list(), ...(id ? { id } : {}) },
   })
 
   const mutate = (run: (runtime: UserPanelThemeRuntime) => string | undefined) => {
-    const runtime = deps.getRuntime()
+    const runtime = deps.themes()
     if (!runtime) return { ok: false as const, error: 'plugin_service_unavailable' as const }
-    let id: string | undefined
     try {
-      id = run(runtime)
+      return listResult(runtime, run(runtime))
     } catch (error) {
       return failure(error)
     }
-    runtime.refreshUserThemes()
-    return listResult(runtime, id)
   }
 
   return {
     validatePanelTheme: (_context, definition, ...rest: unknown[]) => {
-      const runtime = deps.getRuntime()
+      const runtime = deps.themes()
       if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
       if (rest.length > 0 || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
       return { ok: true, value: runtime.validate(definition) }
     },
 
     listUserPanelThemes: (_context, ...rest: unknown[]) => {
-      const runtime = deps.getRuntime()
+      const runtime = deps.themes()
       if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
       if (rest.length > 0) return { ok: false, error: 'invalid_request' }
       return listResult(runtime)
@@ -97,40 +94,39 @@ export function createUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): Ip
 
     createUserPanelTheme: (_context, name, definition, ...rest: unknown[]) => {
       if (rest.length > 0 || !isNameArgument(name) || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
-      return mutate(runtime => runtime.userThemes.create(name, definition).id)
+      return mutate(runtime => runtime.users.create(name, definition).id)
     },
 
     // `name` 與定義一次原子寫入，「儲存」不會只改到一半。
     updateUserPanelTheme: (_context, id, definition, ...rest: unknown[]) => {
       const [name, ...extra] = rest
       if (extra.length > 0 || !isUserPanelThemeId(id) || (name !== undefined && !isNameArgument(name)) || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
-      return mutate(runtime => runtime.userThemes.update(id, definition, name).id)
+      return mutate(runtime => runtime.users.update(id, definition, name).id)
     },
 
     renameUserPanelTheme: (_context, id, name, ...rest: unknown[]) => {
       if (rest.length > 0 || !isUserPanelThemeId(id) || !isNameArgument(name)) return { ok: false, error: 'invalid_request' }
-      return mutate(runtime => runtime.userThemes.rename(id, name).id)
+      return mutate(runtime => runtime.users.rename(id, name).id)
     },
 
     duplicateUserPanelTheme: (_context, id, name, ...rest: unknown[]) => {
       if (rest.length > 0 || !isUserPanelThemeId(id) || !isNameArgument(name)) return { ok: false, error: 'invalid_request' }
-      return mutate(runtime => runtime.userThemes.duplicate(id, name).id)
+      return mutate(runtime => runtime.users.duplicate(id, name).id)
     },
 
-    // refreshUserThemes 的修剪會清掉指向它的插槽與背景圖。
     deleteUserPanelTheme: (_context, id, ...rest: unknown[]) => {
       if (rest.length > 0 || !isUserPanelThemeId(id)) return { ok: false, error: 'invalid_request' }
       return mutate(runtime => {
-        if (!runtime.userThemes.delete(id)) throw new UserPanelThemeStoreError('not_found')
+        if (!runtime.users.delete(id)) throw new UserPanelThemeStoreError('not_found')
         return undefined
       })
     },
 
     exportUserPanelTheme: async (_context, id, ...rest: unknown[]) => {
-      const runtime = deps.getRuntime()
+      const runtime = deps.themes()
       if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
       if (rest.length > 0 || !isUserPanelThemeId(id)) return { ok: false, error: 'invalid_request' }
-      const record = runtime.userThemes.get(id)
+      const record = runtime.users.get(id)
       if (!record) return { ok: false, error: 'theme_not_found' }
       const picked = await deps.paths.save({
         title: deps.translate('design.themeEditor.exportDialogTitle'),
@@ -147,7 +143,7 @@ export function createUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): Ip
     },
 
     importUserPanelTheme: async (_context, ...rest: unknown[]) => {
-      if (!deps.getRuntime()) return { ok: false, error: 'plugin_service_unavailable' }
+      if (!deps.themes()) return { ok: false, error: 'plugin_service_unavailable' }
       if (rest.length > 0) return { ok: false, error: 'invalid_request' }
       const picked = await deps.paths.open({
         title: deps.translate('design.themeEditor.importDialogTitle'),
@@ -159,7 +155,7 @@ export function createUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): Ip
       if (!read.ok) return { ok: false, error: 'theme_import_invalid' }
       const parsed = parseUserPanelThemeExport(read.value)
       if (!parsed.ok) return { ok: false, error: 'theme_import_invalid' }
-      return mutate(runtime => runtime.userThemes.create(parsed.value.name, parsed.value.definition).id)
+      return mutate(runtime => runtime.users.create(parsed.value.name, parsed.value.definition).id)
     },
   }
 }

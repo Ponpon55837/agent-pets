@@ -16,12 +16,12 @@ import type { PluginPanelNativeView, PluginPanelViewControllerOptions, PluginPan
 export { isPluginPanelResourceAllowed, PLUGIN_PANEL_MESSAGE_MAX_BYTES, PLUGIN_PANEL_PARTITION_PREFIX, pluginPanelPartition } from './plugin-panel/policy.ts'
 export type * from './plugin-panel/types.ts'
 
-interface ActivePanelView {
+interface ActivePanelView<View extends PluginPanelNativeView> {
   pluginId: string
   revision: string
   token: string
-  parent: PluginPanelViewParent
-  view: PluginPanelNativeView
+  parent: PluginPanelViewParent<View>
+  view: View
   openToken: number
   attached: boolean
   acknowledged: boolean
@@ -29,14 +29,14 @@ interface ActivePanelView {
   insets: PluginPanelInsets | null
 }
 
-export class PluginPanelViewController {
-  private readonly options: PluginPanelViewControllerOptions
+export class PluginPanelViewController<View extends PluginPanelNativeView = PluginPanelNativeView> {
+  private readonly options: PluginPanelViewControllerOptions<View>
   private readonly sessions = new PluginSessionIsolation()
   private readonly sequence = new PluginPanelOpenSequence()
-  private active: ActivePanelView | null = null
+  private active: ActivePanelView<View> | null = null
   private requestSequence = 0
 
-  constructor(options: PluginPanelViewControllerOptions) {
+  constructor(options: PluginPanelViewControllerOptions<View>) {
     this.options = options
   }
 
@@ -69,7 +69,7 @@ export class PluginPanelViewController {
       return errorResult('disabled')
     }
 
-    let view: PluginPanelNativeView | null = null
+    let view: View | null = null
     try {
       view = this.options.createView({
         webPreferences: {
@@ -79,7 +79,7 @@ export class PluginPanelViewController {
           devTools: false,
         },
       })
-      const active: ActivePanelView = {
+      const active: ActivePanelView<View> = {
         pluginId, revision: descriptor.revision, token, parent, view, openToken, attached: false, acknowledged: false, ackTimeout: null, insets: null,
       }
       this.active = active
@@ -168,7 +168,7 @@ export class PluginPanelViewController {
   }
 
   // 尺寸暫時不合法只隱藏內容、保留插件狀態；真正無法顯示時交給 ack timeout 與視窗隱藏事件關閉。
-  private applyLayout(active: ActivePanelView, windowSize: PluginPanelSize): boolean {
+  private applyLayout(active: ActivePanelView<View>, windowSize: PluginPanelSize): boolean {
     const bounds = active.insets ? layoutPluginPanelView(active.insets, windowSize) : null
     if (!bounds) {
       try { active.view.setVisible(false) } catch {}
@@ -250,7 +250,7 @@ export class PluginPanelViewController {
     }
   }
 
-  private armAckTimeout(active: ActivePanelView, timeoutMs: number): void {
+  private armAckTimeout(active: ActivePanelView<View>, timeoutMs: number): void {
     if (active.ackTimeout) clearTimeout(active.ackTimeout)
     active.ackTimeout = setTimeout(() => {
       if (this.active === active && !active.acknowledged) this.close('renderer_unavailable', active.openToken)
@@ -274,7 +274,7 @@ export class PluginPanelViewController {
     })
   }
 
-  private configureWebContents(active: ActivePanelView): void {
+  private configureWebContents(active: ActivePanelView<View>): void {
     const contents = active.view.webContents
     isolatePluginContents(contents)
     contents.on('render-process-gone', () => {

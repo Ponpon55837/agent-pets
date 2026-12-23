@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { forgetPlugin } from '../electron/main/plugin-forget.ts'
+import { createPluginOperations } from '../electron/main/plugin-operations.ts'
+import type { PluginSuite } from '../electron/main/plugin-suite.ts'
 import { PluginCommandController } from '../electron/plugin-commands.ts'
 import { PluginExternalLinkController } from '../electron/plugin-external-links.ts'
 import { PluginHostGrantController } from '../electron/plugin-host-grants.ts'
@@ -55,11 +56,23 @@ test('forgetting a removed plugin clears every limit held for it and leaves othe
   assert.deepEqual(await isBlocked(controllers, 'sample'), every(true))
 
   const removed: string[] = []
-  forgetPlugin({
+  const suite = {
     ...controllers,
-    localPorts: { clearPlugin: id => { removed.push(`ports:${id}`) } },
-    themes: { removePlugin: id => { removed.push(`themes:${id}`) } },
-  }, 'sample')
+    localPorts: { clearPlugin: (id: string) => { removed.push(`ports:${id}`) } },
+    themes: { removePlugin: (id: string) => { removed.push(`themes:${id}`) } },
+    registry: { list: () => [{ id: 'sample' }], remove: () => ({ ok: true, value: { removed: true, keptData: true } }) },
+    secrets: { remove: () => {} },
+    broker: { removePlugin: () => {} },
+    developerWatcher: { unwatch: () => {} },
+  } as unknown as PluginSuite
+  const operations = createPluginOperations({
+    suite: () => suite,
+    // 移除流程不讀插件的執行條件。
+    contexts: {} as Parameters<typeof createPluginOperations>[0]['contexts'],
+    sync: async () => {},
+    sourceFolders: new Map(),
+  })
+  assert.equal((await operations.remove('sample', true)).ok, true)
 
   assert.deepEqual(removed, ['ports:sample', 'themes:sample'])
   assert.deepEqual(await isBlocked(controllers, 'sample'), every(false))

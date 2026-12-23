@@ -5,6 +5,7 @@ import { createPluginFeedIpc, type PluginFeedIpcDependencies } from '../electron
 import type { PluginBadgeController } from '../electron/plugin-badges.ts'
 import type { PluginEventSourceController } from '../electron/plugin-event-source.ts'
 import type { PluginFeedController } from '../electron/plugin-feed.ts'
+import type { PluginContext } from '../electron/main/plugin-contexts.ts'
 import { fakeService } from './support/fake-service.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { registerIpc } from '../electron/ipc/register.ts'
@@ -12,20 +13,16 @@ import { fakeIpcSource, ipcEvent, ipcWindows, trustedIpcEvent } from './support/
 
 function baseDeps(): PluginFeedIpcDependencies {
   return {
-    getPluginFeedController: () => null,
-    getPluginBadgeController: () => null,
-    getPluginEventSourceController: () => null,
-    isPluginPanelPluginId: (value): value is string => typeof value === 'string',
-    isPluginSkinPetId: (value): value is string => typeof value === 'string',
-    getPendingSkinFallbacks: () => new Map(),
-    getEnabledPluginSkinIds: () => new Set<string>(),
+    suite: () => null,
+    contexts: { get: () => null, isLinkHostAllowed: () => false, takeSkinFallbacks: () => [] },
     fallbackCopy: () => ({ title: '', body: '' }),
-    addSystemNotification: () => false,
-    broadcastUnreadCount: () => undefined,
-    hasPluginContext: () => false,
-    isPluginLinkHostAllowed: () => false,
     openExternal: async () => undefined,
   }
+}
+
+// 只放本組測試會呼叫的控制器方法。
+function suiteOf(members: { feed?: unknown; badges?: unknown; eventSource?: unknown }) {
+  return () => members as NonNullable<ReturnType<PluginFeedIpcDependencies['suite']>>
 }
 
 test('plugin feed IPC keeps pet and panel sender scopes and bounded payload checks', async () => {
@@ -33,7 +30,7 @@ test('plugin feed IPC keeps pet and panel sender scopes and bounded payload chec
   const completed: string[] = []
   const opened: string[] = []
   const notifications: string[] = []
-  const pendingFallbacks = new Map([['plugin-skin:plugin-a:blue-cat', {
+  const pendingFallbacks = new Map([['plugin:plugin-a:blue-cat', {
     pluginId: 'plugin-a',
     pluginName: { 'zh-TW': '範例', 'en-US': 'Example' },
     skinName: { 'zh-TW': '藍貓', 'en-US': 'Blue Cat' },
@@ -45,26 +42,31 @@ test('plugin feed IPC keeps pet and panel sender scopes and bounded payload chec
     markRead: (id: string) => id === 'feed-item-123',
     markAllRead: (pluginId?: string) => pluginId === undefined ? 7 : 2,
     clear: (pluginId?: string) => pluginId === undefined ? 4 : 1,
+    addSystemNotification: (pluginId: string, _pluginName: unknown, title: string, body: string) => {
+      notifications.push(`${pluginId}:${title}:${body}`)
+      return true
+    },
   }
   const badges = { list: () => [{ id: 'badge' }] }
   const eventSource = { list: () => [{ id: 'source' }] }
   registerIpc(ipcMain, ipcWindows, { pluginFeed: createPluginFeedIpc({
     ...baseDeps(),
-    getPluginFeedController: () => fakeService<PluginFeedController>(feed),
-    getPluginBadgeController: () => fakeService<PluginBadgeController>(badges),
-    getPluginEventSourceController: () => fakeService<PluginEventSourceController>(eventSource),
-    isPluginPanelPluginId: (value): value is string => typeof value === 'string' && value === 'plugin-a',
-    isPluginSkinPetId: (value): value is string => typeof value === 'string' && value.startsWith('plugin-skin:'),
-    getPendingSkinFallbacks: () => pendingFallbacks,
-    getEnabledPluginSkinIds: () => new Set<string>(),
-    fallbackCopy: () => ({ title: 'Fallback', body: 'Plugin skin changed' }),
-    addSystemNotification: (pluginId, _pluginName, title, body) => {
-      notifications.push(`${pluginId}:${title}:${body}`)
-      return true
+    suite: suiteOf({
+      feed: fakeService<PluginFeedController>(feed),
+      badges: fakeService<PluginBadgeController>(badges),
+      eventSource: fakeService<PluginEventSourceController>(eventSource),
+    }),
+    contexts: {
+      // IPC 只判斷插件在不在。
+      get: pluginId => (pluginId === 'plugin-a' ? ({} as PluginContext) : null),
+      isLinkHostAllowed: (pluginId, host) => pluginId === 'plugin-a' && host === 'example.test',
+      takeSkinFallbacks: petIds => petIds.flatMap(petId => {
+        const info = pendingFallbacks.get(petId)
+        pendingFallbacks.delete(petId)
+        return info ? [info] : []
+      }),
     },
-    broadcastUnreadCount: () => notifications.push('unread:changed'),
-    hasPluginContext: pluginId => pluginId === 'plugin-a',
-    isPluginLinkHostAllowed: (pluginId, host) => pluginId === 'plugin-a' && host === 'example.test',
+    fallbackCopy: () => ({ title: 'Fallback', body: 'Plugin skin changed' }),
     openExternal: async url => { opened.push(url) },
   }) })
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)
@@ -96,10 +98,9 @@ test('plugin feed IPC keeps pet and panel sender scopes and bounded payload chec
   assert.deepEqual(await invoke(IPC.pluginFeed.markAllPluginNotificationsRead.channel, 'plugin-a'), { ok: true, value: { marked: 2 } })
   assert.deepEqual(await invoke(IPC.pluginFeed.markAllPluginNotificationsRead.channel, { bad: true }), { ok: false, error: 'invalid_request' })
   assert.deepEqual(await invoke(IPC.pluginFeed.clearPluginNotifications.channel), { ok: true, value: { removed: 4 } })
-  assert.equal(await invoke(IPC.pluginFeed.notifyPluginSkinFallback.channel, ['plugin-skin:plugin-a:blue-cat']), 1)
+  assert.equal(await invoke(IPC.pluginFeed.notifyPluginSkinFallback.channel, ['plugin:plugin-a:blue-cat']), 1)
   assert.deepEqual(notifications, [
     'plugin-a:Fallback:Plugin skin changed',
-    'unread:changed',
   ])
   assert.equal(pendingFallbacks.size, 0)
   assert.equal(await invoke(IPC.pluginFeed.openPluginFeedLink.channel, 'feed-item-123'), true)
@@ -112,7 +113,7 @@ test('plugin badges can be read by the pet and by the panel (dashboard plugin ta
   const badges = { list: () => [{ id: 'badge' }] }
   registerIpc(ipcMain, ipcWindows, { pluginFeed: createPluginFeedIpc({
     ...baseDeps(),
-    getPluginBadgeController: () => fakeService<PluginBadgeController>(badges),
+    suite: suiteOf({ badges: fakeService<PluginBadgeController>(badges) }),
   }) })
   const get = handlers.get(IPC.pluginFeed.getPluginBadges.channel)!
   assert.deepEqual(await get(ipcEvent('pet')), [{ id: 'badge' }])

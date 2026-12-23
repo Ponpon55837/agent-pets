@@ -38,7 +38,6 @@ function createFixture() {
     initialTheme: (sender: WebContents): unknown => themes.get(sender) ?? null,
   }
   const deps: PluginPanelUiIpcDependencies = {
-    isPluginPanelPluginId: (value): value is string => typeof value === 'string' && /^[a-z0-9-]{3,48}$/.test(value),
     getPluginPanelSnapshot: () => ({ ok: true, value: { preferences: DEFAULT_PLUGIN_PREFERENCES, plugins: [] } }),
     invokePluginCommand: (pluginId, commandId) => { calls.push(`command:${pluginId}:${commandId}`); return { ok: true, value: { accepted: true } } },
     openPluginPanelView: async (pluginId, openToken, frame, content) => {

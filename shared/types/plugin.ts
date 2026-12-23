@@ -295,17 +295,11 @@ export type PluginInstallKind = 'new' | 'update' | 'downgrade' | 'reinstall' | '
 export type PluginSignatureStatus = 'unsigned' | 'valid' | 'unverified'
 export type PluginSignatureChange = 'first-trust' | 'unsigned-to-signed' | 'key-changed' | 'signed-to-unsigned' | 'unchanged' | 'developer-unverified'
 
-export interface PluginInstallPlan {
+interface PluginInstallPlanBase {
   token: string
-  kind: PluginInstallKind
   source?: 'local' | 'catalog'
-  pluginId?: string
-  name?: PluginLocalizedText
-  version?: string
   author?: string
   previousVersion?: string
-  permissions?: PluginManifest['permissions']
-  contributes?: PluginManifest['contributes']
   addedPermissions: string[]
   requiresReconsent: boolean
   signatureStatus?: 'unsigned' | 'valid'
@@ -315,6 +309,27 @@ export interface PluginInstallPlan {
   requiresSignatureConfirmation?: boolean
   developerMode?: boolean
 }
+
+/** 不相容的插件只讀得出部分資訊，不能安裝；其他種類的欄位一定齊全。 */
+export type PluginInstallPlan = PluginInstallPlanBase & (
+  | {
+    kind: 'incompatible'
+    pluginId?: string
+    name?: PluginLocalizedText
+    version?: string
+    permissions?: never
+    contributes?: never
+  }
+  | {
+    kind: Exclude<PluginInstallKind, 'incompatible'>
+    pluginId: string
+    name: PluginLocalizedText
+    version: string
+    author: string
+    permissions: PluginManifest['permissions']
+    contributes: PluginManifest['contributes']
+  }
+)
 
 export interface PluginPanelPlugin {
   id: string

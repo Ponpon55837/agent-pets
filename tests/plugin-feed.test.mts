@@ -585,3 +585,9 @@ test('retention: center records are cloned on insert and on list', () => {
   listed.item.title = 'mutated'
   assert.equal(harness.controller.listNotifications()[0]?.item.title, 'original')
 })
+
+test('a system notification reports the new unread count by itself', () => {
+  const harness = createHarness()
+  addNotice(harness.controller, 'sample', 'skin changed')
+  assert.deepEqual(harness.unreadUpdates, [1])
+})

@@ -46,26 +46,26 @@ function setup() {
   const folder = path.join(userData, USER_PANEL_THEMES_DIRECTORY)
   const applied = (definition: UserPanelThemeDefinition = withImage()) => {
     const runtime = runtimeIn()
-    const record = runtime.userThemes.create('Mine', definition)
+    const record = runtime.users.create('Mine', definition)
     const prepared = prepareUserImage(png(300, 200))
     if (!prepared.ok) throw new Error('fixture')
     storeUserImage(userData, USER_PANEL_THEME_OWNER, prepared)
     const ref = { pluginId: USER_PANEL_THEME_OWNER, themeId: record.id }
-    runtime.store.setSlot('light', ref)
-    runtime.store.setUserImage(ref, 'light', {
+    runtime['store'].setSlot('light', ref)
+    runtime['store'].setUserImage(ref, 'light', {
       file: prepared.file, type: prepared.type, width: 300, height: 200, bytes: 1, fit: 'cover', position: 'center', dim: 0.9, blur: 0, importedAt: STAMP,
     })
     sync(runtime)
     const image = path.join(userData, 'panel-theme-images', USER_PANEL_THEME_OWNER, prepared.file)
-    assert.equal(runtime.store.get().slots.light?.themeId, record.id, 'fixture slot survives a normal sync')
+    assert.equal(runtime['store'].get().slots.light?.themeId, record.id, 'fixture slot survives a normal sync')
     assert.ok(fs.existsSync(image), 'fixture image survives a normal sync')
     return { record, image, file: path.join(folder, `${record.id}.json`) }
   }
   const kept = (image: string, id: string) => {
     const runtime = runtimeIn()
     sync(runtime)
-    assert.equal(runtime.store.get().slots.light?.themeId, id)
-    assert.equal(Object.keys(runtime.store.get().userImages[USER_PANEL_THEME_OWNER] ?? {}).length, 1)
+    assert.equal(runtime['store'].get().slots.light?.themeId, id)
+    assert.equal(Object.keys(runtime['store'].get().userImages[USER_PANEL_THEME_OWNER] ?? {}).length, 1)
     assert.ok(fs.existsSync(image))
     return runtime
   }
@@ -80,8 +80,8 @@ test('a store directory that becomes unsafe keeps every My-themes slot and image
     fs.renameSync(context.folder, moved)
     fs.symlinkSync(moved, context.folder)
     const runtime = context.kept(image, record.id)
-    assert.equal(runtime.userThemes.isUnsafe(), true)
-    assert.deepEqual(runtime.userThemes.list(), [])
+    assert.equal(runtime['userThemes'].isUnsafe(), true)
+    assert.deepEqual(runtime['userThemes'].list(), [])
   } finally { context.cleanup() }
 })
 
@@ -92,7 +92,7 @@ test('a truncated scan keeps slots for themes it did not reach; unrelated entrie
     fs.writeFileSync(path.join(context.folder, '.DS_Store'), '')
     for (let index = 0; index < USER_PANEL_THEME_SCAN_LIMIT + 20; index += 1) fs.writeFileSync(path.join(context.folder, `note-${index}.txt`), '')
     const runtime = context.kept(image, record.id)
-    assert.deepEqual(runtime.userThemes.list().map(theme => theme.id), [record.id])
+    assert.deepEqual(runtime['userThemes'].list().map(theme => theme.id), [record.id])
 
     for (let index = 0; index <= USER_PANEL_THEME_SCAN_LIMIT; index += 1) {
       const id = `u-${(index + 1).toString(16).padStart(12, 'f')}`
@@ -111,12 +111,11 @@ test('a record that a tightened validator rejects keeps its slot and image; expl
     unreadable.modes.light.colors.text = unreadable.modes.light.colors.bg
     fs.writeFileSync(file, recordFile(record.id, unreadable))
     const runtime = context.kept(image, record.id)
-    assert.equal(runtime.userThemes.get(record.id)?.id, record.id)
+    assert.equal(runtime['userThemes'].get(record.id)?.id, record.id)
     assert.equal(runtime.getSources().find(source => source.pluginId === USER_PANEL_THEME_OWNER)?.themes.length, 0)
 
-    assert.equal(runtime.userThemes.delete(record.id), true)
-    runtime.refreshUserThemes()
-    assert.equal(runtime.store.get().slots.light, null)
+    assert.equal(runtime.users.delete(record.id), true)
+    assert.equal(runtime['store'].get().slots.light, null)
     assert.equal(fs.existsSync(image), false)
   } finally { context.cleanup() }
 })
@@ -126,9 +125,8 @@ test('saving a theme with its background image turned off prunes the image but k
   try {
     const { record, image } = context.applied()
     const runtime = context.runtimeIn()
-    runtime.userThemes.update(record.id, builtinDefinition())
-    runtime.refreshUserThemes()
-    assert.equal(runtime.store.get().slots.light?.themeId, record.id)
+    runtime.users.update(record.id, builtinDefinition())
+    assert.equal(runtime['store'].get().slots.light?.themeId, record.id)
     assert.equal(fs.existsSync(image), false)
   } finally { context.cleanup() }
 })
@@ -140,10 +138,10 @@ test('a record from a newer schemaVersion is left untouched, hidden, never prune
     const future = recordFile(record.id, { somethingNew: true }, 2)
     fs.writeFileSync(file, future)
     const runtime = context.kept(image, record.id)
-    assert.deepEqual(runtime.userThemes.list(), [])
+    assert.deepEqual(runtime['userThemes'].list(), [])
     assert.equal(fs.readFileSync(file, 'utf8'), future)
     assert.ok(!fs.readdirSync(context.folder).some(name => name.includes('.corrupt-')))
-    assert.equal(runtime.userThemes.delete(record.id), false)
+    assert.equal(runtime.users.delete(record.id), false)
     const store = new UserPanelThemeStore(context.userData, { randomHex: () => record.id.slice(2) })
     const created = store.create('Other', builtinDefinition())
     assert.notEqual(created.id, record.id)
@@ -158,7 +156,7 @@ test('unreadable theme files are not treated as deleted', { skip: process.platfo
     fs.chmodSync(file, 0o000)
     try {
       const runtime = context.kept(image, record.id)
-      assert.deepEqual(runtime.userThemes.list(), [])
+      assert.deepEqual(runtime['userThemes'].list(), [])
     } finally {
       fs.chmodSync(file, 0o600)
     }

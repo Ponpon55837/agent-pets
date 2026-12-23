@@ -1,44 +1,30 @@
-import type { PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugin.ts'
 import type { PluginBroker } from '../plugin-broker.ts'
-import type { PluginDeveloperModeWatcher } from '../plugin-developer-mode.ts'
-import type { PluginFeedController } from '../plugin-feed.ts'
+import type { PluginOperations } from '../main/plugin-operations.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
-import type { PendingPluginInstalls } from '../plugin-pending-installs.ts'
-import type { PluginRegistry } from '../plugin-registry.ts'
-import type { PluginSecretsStore } from '../plugin-secrets.ts'
+import { PLUGIN_ARCHIVE_SKIN_MAX_BYTES, type PluginRegistry } from '../plugin-registry.ts'
+import { isPluginPanelInstallConfirmation, isPluginPanelPluginId } from '../plugin-panel-validation.ts'
 import { pickFailure, type PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
-import type { IpcErrorCode } from '#shared/types/ipc.ts'
 
 type InstallFileSystem = Pick<typeof import('node:fs/promises'), 'lstat' | 'readFile'>
 
 export interface PluginInstallIpcDependencies {
-  getRegistry(): PluginRegistry | null
-  getPreferencesStore(): PluginPreferencesStore | null
+  suite(): {
+    registry: Pick<PluginRegistry, 'list' | 'planInstall' | 'planInstallDirectory'>
+    preferences: Pick<PluginPreferencesStore, 'get'>
+    broker: Pick<PluginBroker, 'listLogs' | 'listDiagnostics'>
+  } | null
+  plugins: Pick<PluginOperations, 'install' | 'remove'>
   paths: PathPicker
   translate(key: 'pluginNativePickerTitle' | 'pluginDeveloperFolderPickerTitle'): string
   fs: InstallFileSystem
-  maxArchiveBytes: number
-  pendingInstalls: PendingPluginInstalls
-  developerSourceFolders: Map<string, string>
-  getDeveloperModeWatcher(): PluginDeveloperModeWatcher | null
-  getSecretsStore(): PluginSecretsStore | null
-  getPluginBroker(): PluginBroker | null
-  getPluginFeedController(): PluginFeedController | null
-  isInstallConfirmation(token: unknown, acceptAdditionalPermissions: unknown, acceptSignatureChange: unknown): token is string
-  isPluginPanelPluginId(value: unknown): value is string
-  pluginPanelError(error: unknown): IpcErrorCode
-  syncPluginHost(): void | Promise<void>
-  pluginPanelSnapshot(): PluginPanelResult<PluginPanelSnapshot> | Promise<PluginPanelResult<PluginPanelSnapshot>>
-  /** 清掉各控制器記住的這個插件；登錄檔、秘密與通知由這裡自己處理。 */
-  forgetPlugin(pluginId: string): void
 }
 
 export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcGroupHandlers<'pluginInstall'> {
   return {
     selectPluginArchive: async () => {
-      const registry = deps.getRegistry()
-      if (!registry) return { ok: false, error: 'plugin_service_unavailable' }
+      const suite = deps.suite()
+      if (!suite) return { ok: false, error: 'plugin_service_unavailable' }
       const picked = await deps.paths.open({
         title: deps.translate('pluginNativePickerTitle'),
         filters: [{ name: 'Agent Pets Plugins', extensions: ['agentpet-plugin'] }],
@@ -49,38 +35,29 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
       try {
         const stat = await deps.fs.lstat(archivePath)
         if (!stat.isFile() || stat.isSymbolicLink()) return { ok: false, error: 'invalid_archive' }
-        if (stat.size > deps.maxArchiveBytes) return { ok: false, error: 'archive_too_large' }
+        if (stat.size > PLUGIN_ARCHIVE_SKIN_MAX_BYTES) return { ok: false, error: 'archive_too_large' }
         const archive = await deps.fs.readFile(archivePath)
-        if (archive.length > deps.maxArchiveBytes) return { ok: false, error: 'archive_too_large' }
-        const planned = registry.planInstall(archive)
-        if (!planned.ok) return { ok: false, error: planned.error }
-        if (planned.value.pluginId && planned.value.kind !== 'incompatible') {
-          deps.pendingInstalls.remember(planned.value.token, { pluginId: planned.value.pluginId })
-        }
-        return { ok: true, value: planned.value }
+        if (archive.length > PLUGIN_ARCHIVE_SKIN_MAX_BYTES) return { ok: false, error: 'archive_too_large' }
+        const planned = suite.registry.planInstall(archive)
+        return planned.ok ? { ok: true, value: planned.value } : { ok: false, error: planned.error }
       } catch {
         return { ok: false, error: 'invalid_archive' }
       }
     },
 
     selectPluginFolder: async () => {
-      const registry = deps.getRegistry()
-      const preferences = deps.getPreferencesStore()
-      if (!registry || !preferences) return { ok: false, error: 'plugin_service_unavailable' }
-      if (preferences.get().developerMode !== true) return { ok: false, error: 'not_permitted' }
+      const suite = deps.suite()
+      if (!suite) return { ok: false, error: 'plugin_service_unavailable' }
+      if (suite.preferences.get().developerMode !== true) return { ok: false, error: 'not_permitted' }
       const picked = await deps.paths.open({
         title: deps.translate('pluginDeveloperFolderPickerTitle'),
         properties: ['openDirectory'],
       })
       if (picked.status !== 'picked') return pickFailure(picked.status, 'plugin_action_failed')
-      const sourceFolder = picked.path
       try {
-        const planned = await registry.planInstallDirectory(sourceFolder)
+        const planned = await suite.registry.planInstallDirectory(picked.path)
         if (!planned.ok) {
           return { ok: false, error: planned.error, ...(planned.diagnostic ? { diagnostic: planned.diagnostic } : {}) }
-        }
-        if (planned.value.pluginId && planned.value.kind !== 'incompatible') {
-          deps.pendingInstalls.remember(planned.value.token, { pluginId: planned.value.pluginId, sourceFolder })
         }
         return { ok: true, value: planned.value }
       } catch {
@@ -89,77 +66,28 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
     },
 
     installPluginPlan: async (_context, token, acceptAdditionalPermissions, acceptSignatureChange) => {
-      const registry = deps.getRegistry()
-      const preferences = deps.getPreferencesStore()
-      if (!registry || !preferences) return { ok: false, error: 'plugin_service_unavailable' }
-      if (!deps.isInstallConfirmation(token, acceptAdditionalPermissions, acceptSignatureChange)
-        || typeof acceptAdditionalPermissions !== 'boolean' || typeof acceptSignatureChange !== 'boolean') {
+      if (!isPluginPanelInstallConfirmation(token, acceptAdditionalPermissions, acceptSignatureChange)) {
         return { ok: false, error: 'invalid_request' }
       }
-      const pending = deps.pendingInstalls.get(token)
-      if (!pending) return { ok: false, error: 'plan_not_found' }
-      const { pluginId, sourceFolder } = pending
-      try {
-        preferences.updatePlugin(pluginId, {})
-      } catch (error) {
-        return { ok: false, error: deps.pluginPanelError(error) }
-      }
-      const installed = registry.install(token, acceptAdditionalPermissions, acceptSignatureChange)
-      if (!installed.ok) return { ok: false, error: installed.error }
-      deps.pendingInstalls.forget(token)
-      if (sourceFolder) deps.developerSourceFolders.set(pluginId, sourceFolder)
-      else {
-        deps.developerSourceFolders.delete(pluginId)
-        deps.getDeveloperModeWatcher()?.unwatch(pluginId)
-      }
-      await deps.syncPluginHost()
-      const snapshot = await deps.pluginPanelSnapshot()
-      if (!snapshot.ok) return snapshot
-      const plugin = snapshot.value.plugins.find(item => item.id === pluginId)
-      return plugin ? { ok: true, value: plugin } : { ok: false, error: 'plugin_action_failed' }
+      return deps.plugins.install(token, {
+        permissions: acceptAdditionalPermissions === true,
+        signature: acceptSignatureChange === true,
+      })
     },
 
     removeInstalledPlugin: async (_context, pluginId, keepData) => {
-      const registry = deps.getRegistry()
-      const preferences = deps.getPreferencesStore()
-      if (!registry || !preferences) return { ok: false, error: 'plugin_service_unavailable' }
-      if (!deps.isPluginPanelPluginId(pluginId) || typeof keepData !== 'boolean') return { ok: false, error: 'invalid_request' }
-      if (!registry.list().some(entry => entry.id === pluginId)) return { ok: false, error: 'plugin_not_found' }
-      try { deps.getSecretsStore()?.remove(pluginId) } catch (error) {
-        return { ok: false, error: deps.pluginPanelError(error) }
-      }
-      if (!keepData) {
-        try { preferences.updatePlugin(pluginId, {}) } catch (error) {
-          return { ok: false, error: deps.pluginPanelError(error) }
-        }
-      }
-      const removed = registry.remove(pluginId, keepData)
-      if (!removed.ok) return { ok: false, error: removed.error }
-      deps.developerSourceFolders.delete(pluginId)
-      deps.getDeveloperModeWatcher()?.unwatch(pluginId)
-      deps.getPluginBroker()?.removePlugin(pluginId, keepData)
-      deps.forgetPlugin(pluginId)
-      if (!keepData) {
-        try { preferences.removePlugin(pluginId) } catch (error) {
-          return { ok: false, error: deps.pluginPanelError(error) }
-        }
-        deps.getPluginFeedController()?.clear(pluginId)
-      }
-      await deps.syncPluginHost()
-      return { ok: true, value: removed.value }
+      if (!isPluginPanelPluginId(pluginId) || typeof keepData !== 'boolean') return { ok: false, error: 'invalid_request' }
+      return deps.plugins.remove(pluginId, keepData)
     },
 
     getPluginDiagnostics: (_context, pluginId) => {
-      const registry = deps.getRegistry()
-      if (!deps.isPluginPanelPluginId(pluginId) || !registry?.list().some(entry => entry.id === pluginId)) {
+      const suite = deps.suite()
+      if (!isPluginPanelPluginId(pluginId) || !suite?.registry.list().some(entry => entry.id === pluginId)) {
         return { ok: false, error: 'invalid_request' }
       }
       return {
         ok: true,
-        value: {
-          logs: deps.getPluginBroker()?.listLogs(pluginId) ?? [],
-          diagnostics: deps.getPluginBroker()?.listDiagnostics(pluginId) ?? [],
-        },
+        value: { logs: suite.broker.listLogs(pluginId), diagnostics: suite.broker.listDiagnostics(pluginId) },
       }
     },
   }

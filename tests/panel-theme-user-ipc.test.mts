@@ -9,7 +9,6 @@ import { PanelThemeRuntime } from '../electron/main/panel-theme-runtime.ts'
 import { exportFileName, createUserPanelThemeIpc } from '../electron/ipc/panel-theme-user.ts'
 import { createPanelThemeIpc } from '../electron/ipc/panel-theme.ts'
 import { IPC } from '#shared/ipc/contract.ts'
-import { prepareUserImage, storeUserImage, deleteUserImage } from '../electron/panel-theme-images.ts'
 import { readUserPanelThemeImportFile, writeUserPanelThemeExportFile } from '../electron/panel-theme-user-store.ts'
 import { USER_PANEL_THEME_NAME_MAX, USER_PANEL_THEME_OWNER, type PanelThemeValidateIpcResult, type UserPanelThemeIpcResult } from '#shared/types/panel-theme-user.ts'
 import type { PanelThemeIpcResult } from '#shared/types/panel-theme.ts'
@@ -56,7 +55,7 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
   const window = { isDestroyed: () => false } as unknown as BrowserWindow
   const dialogFilters: string[] = []
   registerIpc(ipcMain, ipcWindows, { userPanelTheme: createUserPanelThemeIpc({
-    getRuntime: () => runtime,
+    themes: () => runtime,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async (_window, options) => {
@@ -74,12 +73,7 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
     writeExportFile: writeUserPanelThemeExportFile,
   }) })
   registerIpc(ipcMain, ipcWindows, { panelTheme: createPanelThemeIpc({
-    setPanelAppearance: () => {},
-    getPetStatus: () => runtime.getPetStatus(),
-    getStore: () => runtime.store,
-    getSources: () => runtime.getSources(),
-    getState: () => runtime.getState(),
-    publish: () => runtime.publish(),
+    themes: () => runtime,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async (_window, options) => {
@@ -90,11 +84,19 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
     }, () => window),
     translate: key => key,
     readUserImage: async filePath => ({ ok: true, bytes: new Uint8Array(fs.readFileSync(filePath)) }),
-    prepareUserImage,
-    storeUserImage: (pluginId, prepared) => storeUserImage(userData, pluginId, prepared),
-    deleteUserImage: (pluginId, file) => deleteUserImage(userData, pluginId, file),
-    pluginPanelError: () => 'plugin_action_failed',
-    now: () => Date.parse('2026-11-08T00:00:00.000Z'),
+  }) })
+  registerIpc(ipcMain, ipcWindows, { panelTheme: createPanelThemeIpc({
+    themes: () => runtime,
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async (_window, options) => {
+        dialogFilters.push(...options.filters!.map(filter => filter.name))
+        return dialog.open?.length ? { canceled: false, filePaths: [dialog.open.shift()!] } : { canceled: true, filePaths: [] }
+      },
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }, () => window),
+    translate: key => key,
+    readUserImage: async filePath => ({ ok: true, bytes: new Uint8Array(fs.readFileSync(filePath)) }),
   }) })
   const invoke = (channel: string, ...args: unknown[]): unknown => handlers.get(channel)!(ipcEvent('panel'), ...args)
   const validate = (...args: unknown[]) => invoke(IPC.userPanelTheme.validatePanelTheme.channel, ...args) as PanelThemeValidateIpcResult
@@ -191,7 +193,7 @@ test('user background images reuse the host import, are served with panel CORS f
     context.runtime.sweep()
     assert.equal(fs.readdirSync(directory).length, 1)
     assert.equal(context.user(IPC.userPanelTheme.deleteUserPanelTheme.channel, ref.themeId).ok, true)
-    assert.deepEqual(context.runtime.store.get().userImages, {})
+    assert.deepEqual(context.runtime['store'].get().userImages, {})
     assert.equal(fs.existsSync(directory) ? fs.readdirSync(directory).length : 0, 0)
   } finally {
     context.cleanup()
@@ -229,7 +231,7 @@ test('export writes only name and definition; import is strictly validated and c
       assert.equal(rejected.error, 'invalid_panel_theme')
       assert.equal(rejected.validation?.valid, false)
       assert.equal(failure(await importer.userAsync(IPC.userPanelTheme.importUserPanelTheme.channel)).error, 'cancelled')
-      assert.equal(importer.runtime.userThemes.list().length, 1)
+      assert.equal(importer.runtime['userThemes'].list().length, 1)
     } finally { importer.cleanup() }
   } finally {
     context.cleanup()
@@ -253,7 +255,7 @@ test('names are size-checked before normalisation on every channel that takes on
     ]
     for (const [channel, ...args] of calls) assert.deepEqual(context.invoke(channel, ...args), { ok: false, error: 'invalid_request' }, channel)
     assert.equal(failure(context.user(IPC.userPanelTheme.renameUserPanelTheme.channel, id, 'x'.repeat(USER_PANEL_THEME_NAME_MAX + 1))).error, 'invalid_request')
-    assert.deepEqual(context.runtime.userThemes.list().map(theme => theme.name), ['Mine'])
+    assert.deepEqual(context.runtime['userThemes'].list().map(theme => theme.name), ['Mine'])
   } finally { context.cleanup() }
 })
 
@@ -261,7 +263,7 @@ test('update can rename in the same atomic write; a bad name or definition leave
   const context = setup()
   try {
     const id = okValue(context.user(IPC.userPanelTheme.createUserPanelTheme.channel, 'Mine', builtinDefinition())).id as string
-    const file = path.join(context.runtime.userThemes.directory, `${id}.json`)
+    const file = path.join(context.runtime['userThemes'].directory, `${id}.json`)
     const definition = builtinDefinition()
     definition.shape = { radiusSm: 2, radiusMd: 4, radiusLg: 6 }
     const saved = okValue(context.user(IPC.userPanelTheme.updateUserPanelTheme.channel, id, definition, '  Renamed  '))

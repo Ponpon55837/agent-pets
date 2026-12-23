@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type { PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugin.ts'
 import { pluginPanelViewInsets, readPluginPanelRect, type PluginPanelInsets, type PluginPanelRect, type PluginPanelSize } from '../plugin-panel-window.ts'
+import { isPluginPanelPluginId } from '../plugin-panel-validation.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import { finiteNumber } from '#shared/utils/number.ts'
 import { isRecord, recordOrEmpty } from '#shared/utils/value-guards.ts'
@@ -21,7 +22,6 @@ type PluginPanelContextPort = {
 }
 
 export interface PluginPanelUiIpcDependencies {
-  isPluginPanelPluginId(value: unknown): value is string
   getPluginPanelSnapshot(): PluginPanelResult<PluginPanelSnapshot> | Promise<PluginPanelResult<PluginPanelSnapshot>>
   invokePluginCommand(pluginId: unknown, commandId: unknown): PluginPanelResult<{ accepted: true }> | Promise<PluginPanelResult<{ accepted: true }>> | undefined
   openPluginPanelView(pluginId: string, openToken: number, frame: unknown, content: unknown): Promise<PluginPanelResult<{ opened: true; openToken: number }>>
@@ -49,12 +49,12 @@ export function createPluginPanelUiIpc(deps: PluginPanelUiIpcDependencies): IpcG
     },
 
     openPluginPanelView: async (_context, pluginId, payload) => {
-      if (!deps.isPluginPanelPluginId(pluginId) || !isRecord(payload)) return { ok: false, error: 'invalid_request' }
+      if (!isPluginPanelPluginId(pluginId) || !isRecord(payload)) return { ok: false, error: 'invalid_request' }
       return deps.openPluginPanelView(pluginId, ++lastOpenToken, payload.frame, payload.content)
     },
 
     openPluginPanelFromPet: (_context, pluginId) => {
-      if (!deps.isPluginPanelPluginId(pluginId)) return false
+      if (!isPluginPanelPluginId(pluginId)) return false
       const context = deps.getPluginPanelContext(pluginId)
       if (!context?.pluginsEnabled || !context.enabled || !context.manifest.contributes.panelView
         || !deps.enabledPluginRoot(pluginId)) return false
