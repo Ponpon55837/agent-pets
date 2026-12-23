@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { backend } from '#src/backend.ts'
 import { resolvedTheme } from '#src/composables/useTheme.ts'
 import { isPanelThemeFit, isPanelThemePosition, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition, type PanelThemeState } from '#shared/types/panel-theme.ts'
+import { PANEL_THEME_OVERLAY_CEILING, PANEL_THEME_OVERLAY_FLOOR } from '#shared/panel-theme/panel-themes.ts'
 import {
   activePanelTheme,
   diffPanelThemeProperties,
@@ -70,7 +71,7 @@ export function validBackdrop(view: PanelThemeBackdropView | null): PanelThemeBa
   if (!view || !isPanelThemeAssetUrl(view.url) || !isPanelThemePropertyValue('--organic-bg', view.overlayColor)) return null
   if (!isPanelThemeFit(view.fit) || !isPanelThemePosition(view.position)) return null
   const inRange = (value: number, min: number, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
-  if (!inRange(view.opacity, 0.2, 1) || !inRange(view.overlayOpacity, 0.5, 0.95) || !Number.isInteger(view.blur) || !inRange(view.blur, 0, 24)) return null
+  if (!inRange(view.opacity, 0.2, 1) || !inRange(view.overlayOpacity, PANEL_THEME_OVERLAY_FLOOR, PANEL_THEME_OVERLAY_CEILING) || !Number.isInteger(view.blur) || !inRange(view.blur, 0, 24)) return null
   return view
 }
 

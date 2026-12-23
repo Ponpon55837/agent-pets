@@ -6,6 +6,7 @@ import Button from '#src/components/ui/Button.vue'
 import Select from '#src/components/ui/Select.vue'
 import SegmentedControl from '#src/components/ui/SegmentedControl.vue'
 import { usePanelThemeActions } from '#src/composables/usePanelThemeActions.ts'
+import { PANEL_THEME_OVERLAY_CEILING } from '#shared/panel-theme/panel-themes.ts'
 import {
   PANEL_THEME_FITS,
   PANEL_THEME_POSITIONS,
@@ -39,7 +40,7 @@ const positionOptions = computed(() => PANEL_THEME_POSITIONS.map(position => ({ 
 const blurOptions = computed(() => PANEL_THEME_USER_BLURS.map(blur => ({ value: String(blur), label: blur === 0 ? t('design.panelTheme.image.blurNone') : String(blur) })))
 const dimOptions = computed(() => {
   const minimum = props.userImage.minDim
-  const values = [...new Set([minimum, minimum + 0.05, minimum + 0.1, 0.95].map(value => Math.min(0.95, Math.round(value * 100) / 100)))]
+  const values = [...new Set([minimum, minimum + 0.05, minimum + 0.1, PANEL_THEME_OVERLAY_CEILING].map(value => Math.min(PANEL_THEME_OVERLAY_CEILING, Math.round(value * 100) / 100)))]
   return values.map(value => ({ value: String(value), label: t('design.panelTheme.image.dimValue', { percent: Math.round(value * 100) }) }))
 })
 

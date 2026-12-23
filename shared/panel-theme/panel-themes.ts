@@ -59,6 +59,8 @@ export const PANEL_THEME_USER_IMAGE_MAX_SIDE = 8192
 export const PANEL_THEME_USER_IMAGE_MAX_PIXELS = 16_777_216
 export const PANEL_THEME_OVERLAY_FLOOR = 0.5
 export const PANEL_THEME_OVERLAY_CEILING = 0.95
+export const PANEL_THEME_FONT_SCALE_MIN = 0.92
+export const PANEL_THEME_FONT_SCALE_MAX = 1.15
 export const PANEL_THEME_DIAGNOSTIC_MAX_LENGTH = 200
 
 type TokenKind = 'required' | 'derived' | 'builtin'

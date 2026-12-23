@@ -9,6 +9,7 @@ import NumberField from '#src/components/ui/NumberField.vue'
 import Select from '#src/components/ui/Select.vue'
 import PanelThemeColorField, { type ColorFieldIssue } from '#src/components/panel-theme/PanelThemeColorField.vue'
 import PanelThemeImageControls from '#src/components/panel-theme/PanelThemeImageControls.vue'
+import { PANEL_THEME_MAX_STOPS, PANEL_THEME_OVERLAY_CEILING, PANEL_THEME_OVERLAY_FLOOR } from '#shared/panel-theme/panel-themes.ts'
 import { PANEL_THEME_FITS, PANEL_THEME_POSITIONS, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition } from '#shared/types/panel-theme.ts'
 import type { UserPanelThemeModeDefinition } from '#shared/types/panel-theme-user.ts'
 
@@ -39,7 +40,6 @@ const POSITION_LABEL: Record<PanelThemePosition, TranslationKey> = {
   'top-left': 'design.panelTheme.image.positionTopLeft', 'top-right': 'design.panelTheme.image.positionTopRight',
   'bottom-left': 'design.panelTheme.image.positionBottomLeft', 'bottom-right': 'design.panelTheme.image.positionBottomRight',
 }
-const MAX_STOPS = 5
 const MIN_STOPS = 2
 
 const kind = computed<BackgroundKind>(() => {
@@ -93,7 +93,7 @@ function setStop(index: number, patch: { color?: string; at?: number }): void {
 
 function addStop(): void {
   emitWith(next => {
-    if (next.background.type !== 'gradient' || next.background.stops.length >= MAX_STOPS) return
+    if (next.background.type !== 'gradient' || next.background.stops.length >= PANEL_THEME_MAX_STOPS) return
     const last = next.background.stops.at(-1)!
     next.background.stops.push({ color: last.color, at: 100 })
   })
@@ -160,7 +160,7 @@ function setImage(patch: Partial<NonNullable<UserPanelThemeModeDefinition['image
             <Icon name="close" :size="14" />
           </Button>
         </div>
-        <Button size="sm" variant="secondary" :disabled="stops.length >= MAX_STOPS" @click="addStop">{{ te('themeEditor.addStop') }}</Button>
+        <Button size="sm" variant="secondary" :disabled="stops.length >= PANEL_THEME_MAX_STOPS" @click="addStop">{{ te('themeEditor.addStop') }}</Button>
       </fieldset>
     </template>
 
@@ -177,8 +177,8 @@ function setImage(patch: Partial<NonNullable<UserPanelThemeModeDefinition['image
       <NumberField
         :model-value="definition.image.dim"
         :label="te('themeEditor.defaultDim')"
-        :min="0.5"
-        :max="0.95"
+        :min="PANEL_THEME_OVERLAY_FLOOR"
+        :max="PANEL_THEME_OVERLAY_CEILING"
         :step="0.01"
         :help="minDim === null ? undefined : te('themeEditor.minDim', { percent: Math.round(minDim * 100) })"
         @commit="value => setImage({ dim: Math.round(value * 100) / 100 })"
