@@ -36,6 +36,7 @@ const emit = defineEmits<{ select: [id: Id] }>()
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
 const menuId = `action-menu-${useId()}`
 
 function menuButtons(): HTMLButtonElement[] {
@@ -61,6 +62,7 @@ async function toggle(): Promise<void> {
   open.value = true
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
   await nextTick()
+  menu.value?.showPopover()
   menuButtons()[0]?.focus()
 }
 
@@ -115,7 +117,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocumentPointerD
     >
       <slot />
     </Button>
-    <div v-if="open" :id="menuId" class="menu" :class="`align-${align}`" role="menu" :aria-label="ariaLabel">
+    <div v-if="open" :id="menuId" ref="menu" popover="manual" class="menu" :class="`align-${align}`" role="menu" :aria-label="ariaLabel">
       <button
         v-for="item in items"
         :key="item.id"
@@ -138,17 +140,21 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocumentPointerD
 
 <style scoped>
 .action-menu {
-  position: relative;
   display: inline-flex;
+  anchor-name: --action-menu;
+  anchor-scope: --action-menu;
 }
 
 .menu {
-  position: absolute;
-  top: calc(100% + var(--space-1));
-  z-index: var(--z-popover);
+  /* 在最上層由瀏覽器依實際空間選方向：不會被捲動區裁切，也不會超出視窗。 */
+  position: fixed;
+  inset: auto;
+  position-anchor: --action-menu;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
   display: flex;
   min-width: 180px;
   flex-direction: column;
+  margin: var(--space-1) 0;
   padding: var(--space-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -157,11 +163,11 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocumentPointerD
 }
 
 .align-end {
-  right: 0;
+  position-area: bottom span-left;
 }
 
 .align-start {
-  left: 0;
+  position-area: bottom span-right;
 }
 
 .menu-item {

@@ -76,6 +76,39 @@ async function checkThemeEditor() {
   panel.close()
 }
 
+/** 選單依實際空間選方向：觸發按鈕靠左、靠近底部時，每一項仍要完整看得到、點得到。 */
+async function checkThemeMenu() {
+  const panel = await connectTarget(debugPort, isPanel)
+  const press = selector => waitFor(selector, () => panel.evaluate(`(() => { const button = document.querySelector(${JSON.stringify(selector)}); if (!button || button.disabled) return false; button.click(); return true })()`))
+  await panel.evaluate(`document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('agent').openSettings()`)
+  await press('#settings-tab-general')
+  await press('[data-testid="my-theme-new"]')
+  await waitFor('editor', () => panel.evaluate(`(() => { const input = document.querySelector('[data-editor-name] input'); if (!input) return false; input.value = 'menu'; input.dispatchEvent(new Event('input', { bubbles: true })); return true })()`))
+  await press('[data-testid="editor-save"]')
+  const trigger = '[data-testid^="my-theme-menu-"]'
+  await waitFor('saved theme', () => panel.evaluate(`Boolean(document.querySelector('${trigger}'))`))
+  await panel.evaluate(`document.querySelector('.scrim .head button')?.click()`)
+  await waitFor('nothing on top', () => panel.evaluate(`!document.querySelector('.scrim, .setup-overlay')`))
+  for (const block of ['start', 'end']) {
+    const seen = await panel.evaluate(`(async () => {
+      const node = document.querySelector('${trigger}'), button = node.closest('button') ?? node.querySelector('button')
+      button.scrollIntoView({ block: '${block}' })
+      button.click()
+      await new Promise(done => setTimeout(done, 100))
+      const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => {
+        const box = item.getBoundingClientRect()
+        return [box.left + 2, box.right - 2].every(x => item.contains(document.elementFromPoint(x, box.top + box.height / 2)))
+      })
+      button.click()
+      return items
+    })()`)
+    check(`every item of a theme's menu is visible with its button at the ${block}`, seen.length === 4 && seen.every(Boolean), JSON.stringify(seen))
+  }
+  await panel.evaluate(`document.querySelector('.panel-header button').click()`)
+  await waitFor('sessions', () => panel.evaluate(`Boolean(document.querySelector('.dashboard-nav'))`))
+  panel.close()
+}
+
 /** 疊在一起時只有最上層能用；底下換頁也不會多出可以聚焦的東西；關閉後焦點回到觸發的按鈕。 */
 async function checkDialogStack() {
   const panel = await connectTarget(debugPort, isPanel)
@@ -398,6 +431,7 @@ try {
   await waitFor('panel', () => evaluateIn(debugPort, isPanel, `Boolean(document.querySelector('.dashboard-nav'))`))
   await showPanel()
   await checkThemeEditor()
+  await checkThemeMenu()
   await checkDialogStack()
   await checkPermissionBubble()
 } catch (error) {
