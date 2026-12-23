@@ -166,10 +166,13 @@ test('undo steps back one change and reset restores the saved name and colours',
 
 test('the draft is rebuilt once a theme that was not yet listed arrives', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  useFakeBackend({ listUserPanelThemes: () => Promise.resolve(themes([record('Loaded later')])) })
+  const late = record('Loaded later')
+  late.definition.modes.light.colors.accent = '#ff0000'
+  useFakeBackend({ listUserPanelThemes: () => Promise.resolve(themes([late])) })
   const { result, unmount } = mountComposable(() => usePanelThemeEditor({ id: ID, nonce: 1 }, () => {}))
   assert.equal(result.draft.value.id, null)
   await flush()
   assert.deepEqual([result.draft.value.id, result.draft.value.name], [ID, 'Loaded later'])
+  assert.equal(result.seed.value, '#ff0000')
   unmount()
 })

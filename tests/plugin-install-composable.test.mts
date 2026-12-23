@@ -134,6 +134,24 @@ test('update all opens one confirmation at a time and never installs on its own'
   h.unmount()
 })
 
+test('update all moves on after a failed download and after a completed install', async () => {
+  const h = setup({
+    installPluginFromCatalog: (id: never) => Promise.resolve(id === 'one' ? { ok: false, error: 'catalog_unavailable' } : ok(plan(id))),
+    installPluginPlan: () => Promise.resolve(ok(plugin)),
+  }, [item('one'), item('two'), item('three')])
+  h.install.updateAllCatalogPlugins()
+  await flush()
+  assert.deepEqual(h.catalogCalls(), ['one', 'two'])
+  assert.equal(h.errors.length, 1)
+  assert.equal(h.install.pendingPluginName.value, 'two')
+  await h.install.confirmInstall()
+  await flush()
+  assert.deepEqual(h.catalogCalls(), ['one', 'two', 'three'])
+  assert.equal(h.install.pendingPluginName.value, 'three')
+  assert.equal(h.fake.callsOf('installPluginPlan').length, 1)
+  h.unmount()
+})
+
 test('an update shows the added permissions apart from the ones already granted', async () => {
   const permissions = { network: { hosts: ['old.example', 'new.example'] } }
   const h = setup({
