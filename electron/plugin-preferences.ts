@@ -2,6 +2,7 @@ import * as path from 'node:path'
 import type { PluginInstancePreferences, PluginPreferences, PluginResourceLimits } from '#shared/types/plugin.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
+import { CodedError } from './coded-error.ts'
 import { isPluginCatalogUrl } from './plugin-catalog.ts'
 import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
 import { RecoverableJsonFile } from './storage/json-file.ts'
@@ -199,7 +200,7 @@ function parseGlobalPatch(value: unknown): {
   if (value.catalogUrl !== undefined) {
     if (typeof value.catalogUrl !== 'string' || value.catalogUrl.length > 2_048
       || (value.catalogUrl !== '' && !isPluginCatalogUrl(value.catalogUrl))) {
-      throw new TypeError('Plugin catalog URL is invalid')
+      throw new CodedError('catalog_url_invalid', 'Plugin catalog URL is invalid')
     }
     patch.catalogUrl = value.catalogUrl
   }

@@ -304,3 +304,17 @@ test('the sweep keeps the only copy of a plugin left behind by an interrupted up
     assert.equal(fs.existsSync(path.join(plugins, '.sample-plugin.removing-crashed')), true)
   })
 })
+
+test('a redirected plugin directory is reported as filesystem_unsafe', { skip: SKIP_WITHOUT_FILE_SYMLINKS }, () => {
+  withUserData((root) => {
+    const userData = path.join(root, 'userData')
+    fs.mkdirSync(userData)
+    const registry = new PluginRegistry(userData)
+    assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+    const update = plan(registry, makeArchive({ version: '1.1.0' }))
+    fs.renameSync(userData, path.join(root, 'moved'))
+    fs.symlinkSync(path.join(root, 'moved'), userData, 'dir')
+    assert.deepEqual(registry.install(update.token), { ok: false, error: 'filesystem_unsafe' })
+    assert.deepEqual(registry.remove('sample-plugin', false), { ok: false, error: 'filesystem_unsafe' })
+  })
+})

@@ -38,7 +38,7 @@ export function pluginPanelErrorCode(error: unknown): IpcErrorCode {
     && ['secret_unavailable', 'secret_not_found', 'settings_invalid', 'too_large', 'not_permitted'].includes(error.code)) {
     return error.code
   }
-  if (error instanceof TypeError && error.message === 'Plugin catalog URL is invalid') return 'catalog_url_invalid'
+  if (error && typeof error === 'object' && 'code' in error && error.code === 'catalog_url_invalid') return 'catalog_url_invalid'
   if (error instanceof TypeError) return 'invalid_request'
   return 'plugin_action_failed'
 }

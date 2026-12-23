@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { CodedError } from './coded-error.ts'
 import { isPathInside } from './path-inside.ts'
 import { writeFileAtomicSync } from './storage/atomic-file-write.ts'
 import { renameSyncWithRetry } from './storage/fs-rename.ts'
@@ -99,6 +100,15 @@ function regularDirectory(directory: string): boolean {
   }
 }
 
+function unsafePath(message: string): CodedError<'filesystem_unsafe'> {
+  return new CodedError('filesystem_unsafe', message)
+}
+
+// ELOOP 是 O_NOFOLLOW 或 symlink 迴圈回報的系統錯誤。
+function isUnsafePathError(error: unknown): boolean {
+  return isErrorCode(error, 'filesystem_unsafe') || isErrorCode(error, 'ELOOP')
+}
+
 function ensureDirectory(directory: string): void {
   try {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -106,13 +116,13 @@ function ensureDirectory(directory: string): void {
     if (!isErrorCode(error, 'EEXIST')) throw error
   }
   const stat = fs.lstatSync(directory)
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TypeError('unsafe plugin directory')
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw unsafePath('unsafe plugin directory')
 }
 
 function assertSafeExistingDirectory(directory: string): void {
-  if (!regularDirectory(directory)) throw new TypeError('unsafe plugin directory')
+  if (!regularDirectory(directory)) throw unsafePath('unsafe plugin directory')
   const real = fs.realpathSync(directory)
-  if (path.resolve(real) !== path.resolve(directory)) throw new TypeError('plugin directory path is redirected')
+  if (path.resolve(real) !== path.resolve(directory)) throw unsafePath('plugin directory path is redirected')
 }
 
 // 只用在提交點之後與暫存目錄：刪不掉就留給下一次清掃，不影響已完成的操作。
@@ -132,7 +142,7 @@ function atomicWriteJson(filePath: string, value: unknown): void {
 function readRegistry(filePath: string): Record<string, PluginRegistryEntry> {
   const read = readRegularJson(filePath, REGISTRY_MAX_BYTES)
   if (read.status === 'missing') return {}
-  if (read.status === 'unsafe') throw read.error ?? new TypeError('unsafe plugin registry')
+  if (read.status === 'unsafe') throw read.error ?? unsafePath('unsafe plugin registry')
   const value = read.status === 'ok' ? read.value : null
   if (!isRecord(value) || !isRecord(value.plugins)) throw new TypeError('invalid plugin registry')
   const entries: Record<string, PluginRegistryEntry> = {}
@@ -478,12 +488,12 @@ export class PluginRegistry {
       const existingTarget = fs.existsSync(versionDirectory)
       if (existingTarget) {
         const stat = fs.lstatSync(versionDirectory)
-        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TypeError('unsafe plugin version directory')
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw unsafePath('unsafe plugin version directory')
       }
       ensureDirectory(stagingDirectory)
       for (const [relativePath, bytes] of prepared.files) {
         const output = path.resolve(stagingDirectory, relativePath)
-        if (!isPathInside(stagingDirectory, output)) throw new TypeError('unsafe plugin file path')
+        if (!isPathInside(stagingDirectory, output)) throw unsafePath('unsafe plugin file path')
         ensureDirectory(path.dirname(output))
         fs.writeFileSync(output, bytes, { flag: 'wx', mode: 0o600 })
       }
@@ -519,10 +529,7 @@ export class PluginRegistry {
       if (backedUpExisting) {
         try { renameSyncWithRetry(backupDirectory, versionDirectory) } catch {}
       }
-      if (isErrorCode(error, 'ELOOP') || (error instanceof TypeError && error.message.includes('unsafe'))) {
-        return { ok: false, error: 'filesystem_unsafe' }
-      }
-      return { ok: false, error: 'install_failed' }
+      return { ok: false, error: isUnsafePathError(error) ? 'filesystem_unsafe' : 'install_failed' }
     }
     this.plans.delete(planToken)
     if (backedUpExisting) discardDirectory(backupDirectory)
@@ -558,7 +565,7 @@ export class PluginRegistry {
       const existingDataNames = PLUGIN_STORAGE_DIRECTORY_NAMES.filter(name => fs.existsSync(path.join(pluginDirectory, name)))
       for (const name of existingDataNames) {
         const stat = fs.lstatSync(path.join(pluginDirectory, name))
-        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TypeError('unsafe plugin data directory')
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw unsafePath('unsafe plugin data directory')
       }
       const keptDataNames = keepData ? existingDataNames : []
       renameSyncWithRetry(pluginDirectory, removalDirectory)
@@ -584,10 +591,7 @@ export class PluginRegistry {
           renameSyncWithRetry(removalDirectory, pluginDirectory)
         }
       } catch {}
-      return {
-        ok: false,
-        error: error instanceof TypeError && error.message.includes('unsafe') ? 'filesystem_unsafe' : 'install_failed',
-      }
+      return { ok: false, error: isUnsafePathError(error) ? 'filesystem_unsafe' : 'install_failed' }
     }
     discardDirectory(removalDirectory)
     return { ok: true, value: { removed: true, keptData: keepData } }
