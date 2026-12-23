@@ -840,3 +840,36 @@ test('model ids that look like paths, drives or placeholders are rejected', () =
     assert.equal(safeModelId(bad), '', String(bad))
   }
 })
+
+test('history v3 migration moves per-pet token usage into the shared local-usage bucket', (t) => {
+  const now = Date.UTC(2026, 7, 13, 1, 0, 0)
+  const database = databasePath(t)
+  const first = new HistoryStore(database.filePath, { now: () => now })
+  first.recordTokenUsage({ adapterId: 'codex', agentId: 'codex', sessionId: 's', sourceEventId: 'u', occurredAt: now, input: 10, output: 5, quality: 'exact' })
+  first.close()
+  const raw = new DatabaseSync(database.filePath)
+  raw.exec("UPDATE events SET pet_id = 'wolf'; UPDATE daily_stats SET pet_id = 'wolf'; DELETE FROM schema_migrations WHERE version = 3;")
+  raw.close()
+
+  const migrated = new HistoryStore(database.filePath, { now: () => now })
+  t.after(() => migrated.close())
+  assert.equal(migrated.getSummary('another-pet').totals.tokenInput, 10)
+  const pets = rawDatabase(migrated).prepare("SELECT pet_id FROM events UNION SELECT pet_id FROM daily_stats").all().map(row => row.pet_id)
+  assert.deepEqual(pets, ['local-usage'])
+})
+
+test('history v4 migration marks a session with a success event as succeeded', (t) => {
+  const now = Date.UTC(2026, 7, 13, 1, 0, 0)
+  const database = databasePath(t)
+  const first = new HistoryStore(database.filePath, { now: () => now })
+  first.recordEvent(event({ eventId: 'finish', state: 'success', timestamp: now }))
+  first.close()
+  const raw = new DatabaseSync(database.filePath)
+  raw.exec("UPDATE sessions SET terminal_state = 'error', ended_at = NULL, pet_id = 'stale'; DELETE FROM schema_migrations WHERE version = 4;")
+  raw.close()
+
+  const repaired = new HistoryStore(database.filePath, { now: () => now })
+  t.after(() => repaired.close())
+  const session = rawDatabase(repaired).prepare('SELECT terminal_state, ended_at, pet_id FROM sessions').get()!
+  assert.deepEqual([session.terminal_state, session.ended_at, session.pet_id], ['success', now, 'aang-airbender'])
+})

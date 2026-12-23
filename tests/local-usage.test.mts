@@ -263,6 +263,8 @@ test('clear history establishes a local usage cutoff and later log entries can b
   assert.equal((await reader.scan()).recordsImported, 1)
   store.clear()
   assert.equal((await reader.scan()).recordsImported, 0)
+  // 重開 app 後的 reader 沒有檔案快取，會整份重讀；清除底線要擋住舊紀錄。
+  assert.equal((await new LocalUsageReader({ homeDir: fixture.home, history: store, now: () => now }).scan()).recordsImported, 0)
   assert.equal(store.getSummary().totals.tokenInput, 0)
 
   now += 2_000
@@ -920,4 +922,27 @@ test('the Codex thread id survives a chunk boundary and falls back to the older 
   const [record] = parseUsageChunk(USAGE_FORMATS.codex, 'k', bytes.subarray(split), split, 4_096, state)
   assert.equal(record?.sessionId, 'thread-1')
   assert.equal(parseWholeUsage('codex', 'k', bytes.toString('utf8'), 4_096)[0]?.sessionId, 'thread-1')
+})
+
+test('a scan that fails after reading does not advance the cached parser state', async t => {
+  const fixture = setup(t)
+  const now = Date.UTC(2026, 7, 13, 1, 0, 0)
+  const store = new HistoryStore(fixture.database, { now: () => now, localDate: () => '2026-08-13' })
+  t.after(() => store.close())
+  const filePath = path.join(fixture.home, '.codex', 'sessions', 'session.jsonl')
+  const record = (total: number) => `${JSON.stringify({
+    type: 'event_msg',
+    timestamp: new Date(now).toISOString(),
+    payload: { type: 'token_count', info: { last_token_usage: { input_tokens: total }, total_token_usage: { input_tokens: total, output_tokens: 1 } } },
+  })}\n`
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, record(10), 'utf8')
+  const reader = new LocalUsageReader({ homeDir: fixture.home, history: store, now: () => now })
+  await reader.scan()
+
+  fs.appendFileSync(filePath, record(25), 'utf8')
+  t.mock.method(store, 'recordTokenUsageBatch', () => { throw new Error('database busy') }, { times: 1 })
+  await assert.rejects(reader.scan(), /database busy/)
+  await reader.scan()
+  assert.equal(store.getSummary().totals.tokenInput, 25)
 })

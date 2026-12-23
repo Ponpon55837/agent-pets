@@ -140,3 +140,12 @@ test('history batch commits nested writes once and rolls back as a unit', (t) =>
   assert.equal(store.recordTokenUsage(usage('a')), false)
   assert.equal(store.getSummary().totals.tokenInput, 30)
 })
+
+test('a migration and its marker commit together: a marker that cannot be written undoes the step', t => {
+  const store = openStore(t).open()
+  store.migrate([], () => 1)
+  store.exec("CREATE TRIGGER refuse_marker BEFORE INSERT ON schema_migrations BEGIN SELECT RAISE(ABORT, 'marker refused'); END")
+  assert.throws(() => store.migrate([{ version: 1, name: 'step', up: () => { store.exec('CREATE TABLE t(v INTEGER)') } }], () => 1), /marker refused/)
+  assert.equal(store.hasTable('t'), false)
+  assert.equal(store.hasMigration(1), false)
+})

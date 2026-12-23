@@ -7,7 +7,7 @@ import {
   evaluateAchievements,
   type AchievementEvaluationContext,
 } from '#shared/types/achievement.ts'
-import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import { INTEGRATION_TEST_EVENT, type AgentStatusEvent } from '#shared/types/agent.ts'
 import type { ProgressionSnapshot } from '#shared/types/progression.ts'
 import { tempDirectory } from './support/temp-dir.mts'
 import type { TestContext } from 'node:test'
@@ -345,5 +345,14 @@ test('ledger syncs without evaluation, then one evaluation per scan unlocks', (t
     const unlocks = store.evaluateTokenAchievements('wolf')
     assert.equal(unlocks.find(unlock => unlock.achievementId === 'one_million')?.tokenQuality, 'exact')
     assert.deepEqual(store.evaluateTokenAchievements('wolf'), [])
+  })
+})
+
+test('integration test events unlock nothing and count no completion', (t) => {
+  withStore(t, (store) => {
+    const test = event('success', BASE_TIME, 'probe', { originalEvent: INTEGRATION_TEST_EVENT })
+    assert.deepEqual(store.recordEvent(test, 'wolf'), [])
+    assert.equal(store.getSnapshot('wolf').totalUnlocked, 0)
+    assert.ok(store.recordEvent(event('success', BASE_TIME, 'real'), 'wolf').length > 0)
   })
 })

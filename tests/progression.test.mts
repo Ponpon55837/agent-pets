@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { ProgressionStore } from '../electron/progression.ts'
 import {
   evolutionStageForLevel,
@@ -263,4 +264,24 @@ test('stale session activity is pruned without changing XP or allowing double pa
   } finally {
     store.close()
   }
+})
+
+test('v2 migration scopes old idempotency keys to their pet, so a replayed event pays nothing', (t) => {
+  const file = join(tempDirectory(t, 'agent-pets-progression-v2-'), 'progression.sqlite')
+  const completed = event('success', 1_700_000_000_000)
+  const first = new ProgressionStore(file, { now: () => 1_700_000_000_000 })
+  assert.ok(first.handleEvent(completed, 'wolf').awards.length > 0)
+  first.close()
+  const raw = new DatabaseSync(file)
+  raw.exec("UPDATE xp_ledger SET idempotency_key = substr(idempotency_key, length(pet_id) + 2); DELETE FROM schema_migrations WHERE version = 2;")
+  raw.close()
+
+  const migrated = new ProgressionStore(file, { now: () => 1_700_000_000_000 })
+  t.after(() => migrated.close())
+  assert.deepEqual(migrated.handleEvent(completed, 'wolf').awards, [])
+  const check = new DatabaseSync(file)
+  const keys = check.prepare('SELECT pet_id, idempotency_key FROM xp_ledger').all()
+  check.close()
+  assert.ok(keys.length > 0)
+  for (const row of keys) assert.ok(String(row.idempotency_key).startsWith(`${row.pet_id}:`), String(row.idempotency_key))
 })

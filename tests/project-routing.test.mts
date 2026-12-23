@@ -161,3 +161,17 @@ test('invalid and missing project paths fail closed without touching the filesys
     store.close()
   }
 })
+
+test('an archived project comes back when its workspace is seen again', (t) => {
+  const database = databasePath(t)
+  const available = new Set(['aang-airbender'])
+  let now = 1_700_000_000_000
+  const store = new ProjectRoutingStore(database.filePath, { now: () => now })
+  t.after(() => store.close())
+  const registered = store.registerPath(database.project, now, available)!
+  assert.equal(store.archiveProject(registered.projectId), true)
+
+  now += 24 * 60 * 60 * 1000
+  store.trackSeen(database.project, now)
+  assert.deepEqual(store.listProjects(available).map(project => project.projectId), [registered.projectId])
+})

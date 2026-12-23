@@ -26,6 +26,7 @@ function setup(t: TestContext, options: { failOpens?: number; scan?: () => ScanR
     pruneInBatches: async () => { calls.push('prune') },
   })
   let quitting = false
+  let ticks = 0
   let readerOptions: LocalUsageReaderOptions | null = null
   const service = createHistoryService({
     isQuitting: () => quitting,
@@ -51,7 +52,8 @@ function setup(t: TestContext, options: { failOpens?: number; scan?: () => ScanR
     },
     homeDir: () => 'home',
     configDirs: () => ({ claude: 'c', codex: 'x' }),
-    isOnBatteryPower: () => false,
+    // 每個掃描 tick 都會問一次電源狀態。
+    isOnBatteryPower: () => { ticks += 1; return false },
     onRecovered: () => calls.push('recovered'),
     onHistoryUpdated: () => calls.push('historyUpdated'),
     onLocalRecordsImported: (_records, retentionDays) => calls.push(`imported:${retentionDays}`),
@@ -60,7 +62,7 @@ function setup(t: TestContext, options: { failOpens?: number; scan?: () => ScanR
     logError: message => calls.push(`error:${message}`),
   })
   t.after(() => service.dispose())
-  return { service, quit: () => { quitting = true }, calls, scans: () => scans, readerOptions: () => readerOptions }
+  return { service, ticks: () => ticks, quit: () => { quitting = true }, calls, scans: () => scans, readerOptions: () => readerOptions }
 }
 
 async function settle(): Promise<void> {
@@ -199,4 +201,34 @@ test('dispose cancels a pending open retry', t => {
   service.dispose()
   t.mock.timers.tick(HISTORY_STORE_RETRY_DELAYS_MS[0] * 2)
   assert.equal(calls.filter(call => call.startsWith('open:')).length, opens)
+})
+
+// 上面的測試看不出 timer 是否清掉：dispose 同時把 reader 與 store 設成 null，殘留的回呼什麼都不做。
+test('dispose clears the scan tick', t => {
+  const { service, ticks } = setup(t)
+  service.start()
+  t.mock.timers.tick(LOCAL_USAGE_TICK_MS)
+  assert.equal(ticks(), 1)
+  service.dispose()
+  t.mock.timers.tick(LOCAL_USAGE_TICK_MS * 3)
+  assert.equal(ticks(), 1)
+})
+
+test('dispose clears a scheduled catch-up scan, so it cannot run against a restarted service', async t => {
+  const { service, scans } = setup(t, { scan: () => ({ recordsImported: 0, bytesRead: 10, pending: true }) })
+  service.start()
+  await service.refreshLocalUsage({ catchUp: true })
+  service.dispose()
+  service.start()
+  t.mock.timers.tick(LOCAL_USAGE_CATCH_UP_DELAY_MS)
+  await settle()
+  assert.equal(scans(), 1)
+})
+
+test('dispose clears the XP activity prune along with the history prune', t => {
+  const { service, calls } = setup(t)
+  service.start()
+  service.dispose()
+  t.mock.timers.tick(HISTORY_PRUNE_INTERVAL_MS)
+  assert.ok(!calls.includes('xp-prune'))
 })
