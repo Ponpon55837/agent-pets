@@ -152,7 +152,7 @@ test('limits stop the scan and say so', async (t) => {
   for (let index = 0; index <= places; index += 1) f.skill(`.agents/skills/s${index}`, index % 2 ? header(`s${index}`) : '---\nname: [\n---\n')
   for (let index = 0; index <= places; index += 1) f.link('.agents/skills/s1', `.gemini/skills/l${index}`)
   f.skill('.claude/skills/one', header('one'))
-  const full = await f.scan()
+  const full = await f.scan(() => 0)
   assert.equal(full.truncated, true)
   assert.equal(full.unread.length + full.skills.flatMap(skill => skill.locations).length, places * 2 + 1)
   assert.equal(full.skills.filter(skill => skill.name === 'one').length, 1)
