@@ -4,6 +4,7 @@ import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
+import type { ResolvedAddress } from './plugin-network-relay.ts'
 import { KeyedLimiter } from './keyed-limiter.ts'
 import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
@@ -30,8 +31,9 @@ export interface PluginNetResponse {
 }
 
 export interface PluginNetDependencies {
-  lookupAll: (host: string) => Promise<Array<{ address: string; family: number }>>
-  request: (url: string, init: RequestInit) => Promise<Response>
+  lookupAll: (host: string) => Promise<ResolvedAddress[]>
+  /** 只能連到 `addresses`：它們剛通過檢查，重查一次可能得到別的位址。 */
+  request: (url: string, init: RequestInit, addresses: readonly ResolvedAddress[]) => Promise<Response>
   now: () => number
 }
 
@@ -241,6 +243,7 @@ async function readResponse(response: Response, maxBytes: number): Promise<Plugi
 export class PluginNetworkClient {
   private readonly dependencies: PluginNetDependencies
   private readonly requests = new KeyedLimiter(60_000, PLUGIN_RESOURCE_BOUNDS.netRequestsPerMinute.default)
+  private readonly running = new Map<string, Set<AbortController>>()
 
   constructor(dependencies: Partial<PluginNetDependencies> = {}) {
     this.dependencies = {
@@ -252,6 +255,8 @@ export class PluginNetworkClient {
 
   clearPlugin(pluginId: string): void {
     this.requests.forget(pluginId)
+    for (const controller of this.running.get(pluginId) ?? []) controller.abort()
+    this.running.delete(pluginId)
   }
 
   async fetch(
@@ -282,17 +287,20 @@ export class PluginNetworkClient {
     const onAbort = () => rejectTimeout(new Error('timeout'))
     controller.signal.addEventListener('abort', onAbort, { once: true })
     const timeout = setTimeout(() => controller.abort(), limits.timeoutMs)
+    const running = this.running.get(pluginId) ?? new Set()
+    this.running.set(pluginId, running.add(controller))
     try {
       for (let redirects = 0; redirects <= PLUGIN_NET_MAX_REDIRECTS; redirects += 1) {
         const validated = validatePluginNetUrl(currentUrl.href, allowedHosts)
         if (!validated) return { ok: false, error: 'host_not_allowed' }
-        let addresses: Array<{ address: string; family: number }>
+        let addresses: ResolvedAddress[]
         try { addresses = await Promise.race([this.dependencies.lookupAll(validated.hostname), timeoutPromise]) } catch {
           return { ok: false, error: controller.signal.aborted ? 'timeout' : 'host_not_allowed' }
         }
         if (addresses.length === 0 || addresses.some(item => isPluginNetIpBlocked(item.address))) {
           return { ok: false, error: 'host_not_allowed' }
         }
+        if (controller.signal.aborted) return { ok: false, error: 'timeout' }
         let response: Response
         try {
           response = await Promise.race([this.dependencies.request(validated.href, {
@@ -301,7 +309,7 @@ export class PluginNetworkClient {
             ...(request.body === undefined ? {} : { body: request.body }),
             redirect: 'manual',
             signal: controller.signal,
-          }), timeoutPromise])
+          }, addresses), timeoutPromise])
         } catch {
           return { ok: false, error: controller.signal.aborted ? 'timeout' : 'invalid_request' }
         }
@@ -332,6 +340,8 @@ export class PluginNetworkClient {
     } finally {
       clearTimeout(timeout)
       controller.signal.removeEventListener('abort', onAbort)
+      running.delete(controller)
+      if (running.size === 0 && this.running.get(pluginId) === running) this.running.delete(pluginId)
     }
   }
 }

@@ -37,6 +37,7 @@ import type { PresentationController } from '../presentation-controller.ts'
 import { denySessionPermissions } from '../plugin-isolation.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
 import { PanelThemeRuntime } from './panel-theme-runtime.ts'
+import type { ResolvedAddress } from '../plugin-network-relay.ts'
 import type { PluginContext, PluginContexts } from './plugin-contexts.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
 
@@ -89,7 +90,7 @@ export interface PluginSuiteDeps {
   showDialog(parent: BrowserWindow | null, options: MessageBoxOptions): Promise<MessageBoxReturnValue>
   createWebContentsView(options: ConstructorParameters<typeof WebContentsView>[0]): WebContentsView
   createHostWindow(options: ConstructorParameters<typeof PluginHostWindowController>[0]): PluginHostWindowController
-  requestNetwork(networkSession: Session, url: string, init: RequestInit): Promise<Response>
+  requestNetwork(networkSession: Session, url: string, init: RequestInit, addresses: readonly ResolvedAddress[]): Promise<Response>
   /** 省略時查系統 DNS。 */
   lookupAll?: PluginNetDependencies['lookupAll']
   ports: { inventory: PortInventory; processControl: ProcessControl }
@@ -165,7 +166,7 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
     if (!decision.ok) return decision
     if (decision.alreadyGranted) return { granted: true, host: decision.host }
     if (!await isPublicPluginNetworkHost(decision.host, deps.lookupAll)) {
-      hostGrants.finish(pluginId, decision.host, true)
+      decision.finish(true)
       return { ok: false, error: 'host_not_allowed' }
     }
     try {
@@ -185,20 +186,20 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
       })
       // 答覆只屬於提出請求的那次安裝；等待期間被移除、更新或重裝都作廢，否則會算到下一次安裝。
       if (deps.contexts.revision(pluginId) !== installation) {
-        hostGrants.finish(pluginId, decision.host, true)
+        decision.finish(true)
         return { ok: false, error: 'disabled' }
       }
       if (response !== 0) {
-        hostGrants.finish(pluginId, decision.host, false)
+        decision.finish(false)
         return { ok: false, error: 'denied' }
       }
       const { grantedHosts } = preferences.getPlugin(pluginId)
       preferences.updatePlugin(pluginId, { grantedHosts: [...new Set([...grantedHosts, decision.host])] })
-      hostGrants.finish(pluginId, decision.host, true)
+      decision.finish(true)
       await deps.sync()
       return { granted: true, host: decision.host }
     } catch {
-      hostGrants.finish(pluginId, decision.host, true)
+      decision.finish(true)
       return { ok: false, error: 'disabled' }
     }
   }
@@ -344,7 +345,7 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
   })
 
   const networkSession = createNetworkSession(deps)
-  const network = new PluginNetworkClient({ lookupAll: deps.lookupAll, request: (url, init) => deps.requestNetwork(networkSession, url, init) })
+  const network = new PluginNetworkClient({ lookupAll: deps.lookupAll, request: (url, init, addresses) => deps.requestNetwork(networkSession, url, init, addresses) })
 
   const broker = new PluginBroker({
     userDataDirectory,

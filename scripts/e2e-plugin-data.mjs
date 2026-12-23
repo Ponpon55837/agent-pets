@@ -111,6 +111,34 @@ async function sendTurn(sessionId) {
   }
 }
 
+// proxy 管不到 DNS 查詢；頁面能把資料編進主機名送出去的三條路都要真的走一次，再看網路程序的紀錄。
+async function checkNoDns(view) {
+  const file = join(app.root, 'net-log.json')
+  const main = code => evaluateIn(inspectPort, () => true, `(async () => { const { netLog } = process.mainModule.require('electron'); ${code} })()`)
+  await main(`await netLog.startLogging(${JSON.stringify(file)}, { captureMode: 'everything' })`)
+  await view.evaluate(`(async () => {
+    const link = Object.assign(document.createElement('link'), { rel: 'dns-prefetch', href: '//prefetch.leak.test' })
+    document.head.append(link)
+    const caller = new RTCPeerConnection({ iceServers: [{ urls: ['turn:turn.leak.test?transport=tcp', 'stun:stun.leak.test'], username: 'a', credential: 'b' }] })
+    const callee = new RTCPeerConnection()
+    caller.createDataChannel('x')
+    await caller.setLocalDescription()
+    await callee.setRemoteDescription(caller.localDescription)
+    await callee.setLocalDescription(await callee.createAnswer())
+    await caller.setRemoteDescription(callee.localDescription)
+    await caller.addIceCandidate({ candidate: 'candidate:1 1 udp 2122260223 candidate.leak.test 5000 typ host', sdpMid: '0', sdpMLineIndex: 0 })
+    await new Promise(resolve => setTimeout(resolve, 2_000))
+    caller.close(); callee.close()
+  })()`)
+  await main('await netLog.stopLogging()')
+  const { constants, events } = JSON.parse(readFileSync(file, 'utf8'))
+  const dnsTypes = new Set(Object.entries(constants.logEventTypes).filter(([name]) => /^(DNS_|HOST_RESOLVER)/.test(name)).map(([, type]) => type))
+  const lookups = events.filter(event => dnsTypes.has(event.type)).map(event => JSON.stringify(event.params ?? {}))
+  const leaked = lookups.filter(params => params.includes('leak.test'))
+  // 對照：請求真的到了 Chromium 的解析器，並且被改成不存在的主機。
+  check('a panel cannot send data out inside a DNS lookup', leaked.length === 0 && lookups.some(params => params.includes('~notfound')), leaked.length ? leaked.slice(0, 4).join(' ') : `${lookups.length} resolver events`)
+}
+
 async function main() {
   await run.ready({ timeoutMs: 40_000 })
   await waitFor('pet window', () => call(isPet, 'return typeof window.electronAPI?.togglePanel === "function"'))
@@ -153,6 +181,7 @@ async function main() {
   for (const [side, log] of [['panel', skillPanel], ['worker', await workerLog(skills)]]) {
     check(`${side} lists the installed skills and nothing else`, isDeepStrictEqual(log.calls['skills.list'].ok, expected) && log.calls['usage.list'].code === 'not_permitted', JSON.stringify(log.calls['skills.list']))
   }
+  await checkNoDns(skills)
   skills.close()
 
   const all = await openView('probe-all')

@@ -3,6 +3,7 @@ import { checkPanelApiCall } from '../electron/plugin-panel/policy.ts'
 import test from 'node:test'
 import type { CancelableEvent } from '../electron/plugin-isolation.ts'
 import { pluginNoEgressProxy } from '../electron/plugin-session-egress.ts'
+import { fakeProxiedSession } from './support/fake-proxied-session.mts'
 import {
   PluginPanelViewController,
   PLUGIN_PANEL_MESSAGE_MAX_BYTES,
@@ -74,10 +75,10 @@ function fakeController(options: {
     setPermissionRequestHandler: (handler: typeof permissionRequest) => { permissionRequest = handler },
     setPermissionCheckHandler: (handler: typeof permissionCheck) => { permissionCheck = handler },
     clearStorageData: async () => { cleared.push([...sessions].find(([, session]) => session === created)![0]) },
-    setProxy: async config => {
+    ...fakeProxiedSession(async config => {
       if (options.failProxyOnce && !proxyFailed) { proxyFailed = true; throw new Error('proxy failed') }
       proxyConfigs.push(config)
-    },
+    }),
     on: (_event: 'will-download', listener: typeof willDownload) => { willDownload = listener },
     }
     return created

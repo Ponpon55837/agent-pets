@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { PluginPanelViewController, type PluginPanelNativeView, type PluginPanelViewSession } from '../electron/plugin-panel-view.ts'
 import { PluginUiMessageGuard } from '../electron/plugin-ui-messages.ts'
 import { seededRandom } from './support/seeded.mts'
+import { fakeProxiedSession } from './support/fake-proxied-session.mts'
 
 const bounds = { x: 0, y: 0, width: 100, height: 100 }
 
@@ -29,7 +30,7 @@ test('seeded random open/close races keep one live view, one token and one proto
         setPermissionRequestHandler: () => {},
         setPermissionCheckHandler: () => {},
         clearStorageData: async () => {},
-        setProxy: async () => { if (random.chance(0.1)) throw new Error('proxy') },
+        ...fakeProxiedSession(async () => { if (random.chance(0.1)) throw new Error('proxy') }),
         on: () => {},
       }),
       createView: () => ({

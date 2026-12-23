@@ -167,3 +167,19 @@ test('a response body that never ends is reported as a timeout result instead of
     maxResponseBytes: 8, timeoutMs: 20, requestsPerMinute: 30,
   }), { ok: false, error: 'timeout' })
 })
+
+test('a request sends only to the addresses it checked, and clearing the plugin stops one still looking them up', async () => {
+  const sent: unknown[] = []
+  const checked = [{ address: '93.184.216.34', family: 4 }]
+  let duringLookup = () => {}
+  const client = new PluginNetworkClient({
+    lookupAll: async () => { duringLookup(); return checked },
+    request: async (_url, _init, addresses) => { sent.push(addresses); return new Response('ok', { headers: { 'content-type': 'text/plain' } }) },
+  })
+  const fetch = () => client.fetch('demo-plugin', 'https://api.example.com', undefined, ['api.example.com'], { maxResponseBytes: 1024, timeoutMs: 1000, requestsPerMinute: 30 })
+  assert.equal((await fetch()).ok, true)
+  assert.deepEqual(sent, [checked])
+  duringLookup = () => client.clearPlugin('demo-plugin')
+  assert.equal((await fetch()).ok, false)
+  assert.equal(sent.length, 1)
+})
