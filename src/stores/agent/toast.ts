@@ -27,7 +27,6 @@ export function useToastQueue() {
   const toast = ref<PetToast | null>(null)
   const toastPaused = ref(false)
   const toastRemainingMs = ref(0)
-  let toastPausedRemainingMs: number | null = null
   let toastTimer: ReturnType<typeof setTimeout> | null = null
   let toastProgressTimer: ReturnType<typeof setTimeout> | null = null
   let toastSequence = 0
@@ -61,12 +60,10 @@ export function useToastQueue() {
     toast.value = null
     toastRemainingMs.value = 0
     toastPaused.value = false
-    toastPausedRemainingMs = null
   }
 
   function pauseToast() {
     if (!toast.value || toastPaused.value) return
-    toastPausedRemainingMs = toastRemainingMs.value
     toastPaused.value = true
     clearToastTimers()
   }
@@ -74,9 +71,9 @@ export function useToastQueue() {
   function resumeToast() {
     const current = toast.value
     if (!current || !toastPaused.value) return
-    const remaining = toastPausedRemainingMs ?? 0
+    // 暫停期間計時器已停，toastRemainingMs 就是剩下的時間。
+    const remaining = toastRemainingMs.value
     toastPaused.value = false
-    toastPausedRemainingMs = null
     if (remaining <= 0) dismissToast()
     else armToastTimers(current.id, remaining)
   }
@@ -108,7 +105,6 @@ export function useToastQueue() {
 
     toast.value = nextToast
     toastPaused.value = false
-    toastPausedRemainingMs = null
     armToastTimers(nextToast.id, durationMs)
   }
 

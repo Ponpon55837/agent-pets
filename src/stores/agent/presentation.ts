@@ -80,11 +80,15 @@ export function normalizePresentationIntent(value: unknown, now = Date.now()): P
 export function usePresentationQueue(gate: PresentationGate) {
   const presentationQueue = ref<PresentationIntent[]>([])
   const presentationActive = ref<PresentationIntent | null>(null)
-  const presentationReaction = ref<{
-    id: string
-    reaction: PresentationReaction
-    petId?: string
-  } | null>(null)
+  const presentationReaction = computed(() => {
+    const active = presentationActive.value
+    if (active?.kind !== 'react' || !active.reaction) return null
+    return {
+      id: active.id,
+      reaction: active.reaction,
+      ...(active.petId ? { petId: active.petId } : {}),
+    }
+  })
   let presentationTimer: ReturnType<typeof setTimeout> | null = null
 
   const presentationSay = computed(() => (
@@ -105,16 +109,12 @@ export function usePresentationQueue(gate: PresentationGate) {
     clearPresentationTimer()
     presentationQueue.value = []
     presentationActive.value = null
-    presentationReaction.value = null
   }
 
   function clearMcpPresentation(): void {
     clearPresentationTimer()
     presentationQueue.value = presentationQueue.value.filter(intent => intent.source === 'plugin')
-    if (presentationActive.value?.source !== 'plugin') {
-      presentationActive.value = null
-      presentationReaction.value = null
-    }
+    if (presentationActive.value?.source !== 'plugin') presentationActive.value = null
     pumpPresentation()
   }
 
@@ -144,16 +144,8 @@ export function usePresentationQueue(gate: PresentationGate) {
     }
     const next = presentationQueue.value.shift() ?? null
     presentationActive.value = next
-    presentationReaction.value = null
     if (!next) return
 
-    if (next.kind === 'react' && next.reaction) {
-      presentationReaction.value = {
-        id: next.id,
-        reaction: next.reaction,
-        ...(next.petId ? { petId: next.petId } : {}),
-      }
-    }
     presentationTimer = setTimeout(pumpPresentation, Math.max(1, next.expiresAt - now))
   }
 
