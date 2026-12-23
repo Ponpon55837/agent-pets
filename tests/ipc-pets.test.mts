@@ -48,7 +48,7 @@ function makeDeps(t: TestContext): { deps: PetsIpcDependencies; pluginRoot: stri
     pluginContexts: () => contexts,
     enabledPluginRoot: pluginId => pluginId === 'skin-plugin' ? pluginRoot : null,
     locale: () => 'en-US',
-    pluginVersion: () => '1.2.3',
+    pluginRevision: () => '1.2.3',
   }
   return { deps, pluginRoot }
 }

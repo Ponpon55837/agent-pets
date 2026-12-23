@@ -151,6 +151,7 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
     if (!reason || !suite) return { ok: false, error: 'invalid_request' }
     const { hostGrants, preferences } = suite
     const installation = deps.contexts.revision(pluginId)
+    if (!installation) return { ok: false, error: 'disabled' }
     const decision = hostGrants.begin(pluginId, rawHost, reason, context.grantedHosts)
     if (!decision.ok) return decision
     if (decision.alreadyGranted) return { granted: true, host: decision.host }
@@ -169,14 +170,14 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
         cancelId: 1,
         noLink: true,
       })
-      if (response !== 0) {
-        hostGrants.finish(pluginId, decision.host, false)
-        return { ok: false, error: 'denied' }
-      }
-      // 同意只給提出請求的那次安裝；等待期間被移除、更新或重裝都作廢，否則會留給下一次安裝。
+      // 答覆只屬於提出請求的那次安裝；等待期間被移除、更新或重裝都作廢，否則會算到下一次安裝。
       if (deps.contexts.revision(pluginId) !== installation) {
         hostGrants.finish(pluginId, decision.host, true)
         return { ok: false, error: 'disabled' }
+      }
+      if (response !== 0) {
+        hostGrants.finish(pluginId, decision.host, false)
+        return { ok: false, error: 'denied' }
       }
       const { grantedHosts } = preferences.getPlugin(pluginId)
       preferences.updatePlugin(pluginId, { grantedHosts: [...new Set([...grantedHosts, decision.host])] })

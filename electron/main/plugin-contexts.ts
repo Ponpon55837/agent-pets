@@ -7,7 +7,7 @@ import type { PluginHostDescriptor } from '../plugin-host-window.ts'
 import { parsePluginManifest } from '../plugin-manifest.ts'
 import { pluginPanelErrorCode } from '../plugin-panel-validation.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
-import type { PluginRegistry } from '../plugin-registry.ts'
+import type { PluginRegistry, PluginRegistryEntry } from '../plugin-registry.ts'
 import { effectivePluginScheduleMinimum } from '../plugin-schedule.ts'
 import type { PluginTrayCommandItem } from '../plugin-tray.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
@@ -28,7 +28,7 @@ export interface PluginSkinFallbackInfo {
   pluginName: PluginLocalizedText
   skinName: PluginLocalizedText
 }
-type PluginSkinRecord = PluginSkinFallbackInfo & { spritesheet: string; version: string }
+type PluginSkinRecord = PluginSkinFallbackInfo & { spritesheet: string; revision: string }
 
 interface SourceStores {
   registry: Pick<PluginRegistry, 'list'>
@@ -59,7 +59,6 @@ export interface PluginContexts {
   refresh(): Promise<PluginSkinChanges>
   root(pluginId: string): string | null
   revision(pluginId: string): string | undefined
-  version(pluginId: string): string
   hostDescriptors(): PluginHostDescriptor[]
   trayCommands(): PluginTrayCommandItem[]
   reportTrayOverflow(pluginIds: readonly string[]): void
@@ -91,12 +90,16 @@ function createOnceReporter(report: (pluginId: string) => void): (pluginIds: rea
   }
 }
 
+function revisionOf(entry: PluginRegistryEntry): string {
+  return `${entry.currentVersion}:${entry.installedAt}`
+}
+
 function sameText(left: PluginLocalizedText, right: PluginLocalizedText): boolean {
   return left['zh-TW'] === right['zh-TW'] && left['en-US'] === right['en-US']
 }
 
 function sameSkin(left: PluginSkinRecord, right: PluginSkinRecord | undefined): boolean {
-  return right !== undefined && left.spritesheet === right.spritesheet && left.version === right.version
+  return right !== undefined && left.spritesheet === right.spritesheet && left.revision === right.revision
     && sameText(left.pluginName, right.pluginName) && sameText(left.skinName, right.skinName)
 }
 
@@ -106,7 +109,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   let refreshTail: Promise<unknown> = Promise.resolve()
   let enableOrder: readonly string[] = []
   let selectedHosts: PluginHostDescriptor[] = []
-  // 上次重新整理的結果；事後重算會讀到新的版號，看不出外觀更新過。
+  // 上次重新整理的結果；事後重算會讀到新的安裝，看不出外觀更新過。
   let skins: ReadonlyMap<string, PluginSkinRecord> = new Map()
   const pendingSkinFallbacks = new Map<string, PluginSkinFallbackInfo>()
   const reportTooManyEnabled = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.limit'))
@@ -139,7 +142,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   function skinRecords(): Map<string, PluginSkinRecord> {
     const records = new Map<string, PluginSkinRecord>()
     if (!preferences?.pluginsEnabled) return records
-    const versions = new Map(entries().map(entry => [entry.id, entry.currentVersion] as const))
+    const revisions = new Map(entries().map(entry => [entry.id, revisionOf(entry)] as const))
     for (const [pluginId, context] of contexts) {
       if (!context.enabled) continue
       for (const skin of context.manifest.contributes.skins ?? []) {
@@ -150,7 +153,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
           pluginName: { ...context.manifest.name },
           skinName: { ...skin.displayName },
           spritesheet: skin.spritesheet,
-          version: versions.get(pluginId) ?? '',
+          revision: revisions.get(pluginId) ?? '',
         })
       }
     }
@@ -227,7 +230,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
 
   function revision(pluginId: string): string | undefined {
     const entry = installedEntry(pluginId)
-    return entry ? `${entry.currentVersion}:${entry.installedAt}` : undefined
+    return entry ? revisionOf(entry) : undefined
   }
 
   // 只在重新整理時計算，查詢不會改動啟用順序，也不會回報。
@@ -322,7 +325,6 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     refresh,
     root,
     revision,
-    version: pluginId => installedEntry(pluginId)?.currentVersion ?? '',
     hostDescriptors,
     trayCommands,
     reportTrayOverflow,

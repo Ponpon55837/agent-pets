@@ -75,6 +75,7 @@ test('forgetting a removed plugin clears every limit held for it and leaves othe
     localPorts: { clearPlugin: (id: string) => { removed.push(`ports:${id}`) } },
     themes: { removePlugin: (id: string) => { removed.push(`themes:${id}`) } },
     registry: { list: () => [{ id: 'sample' }], remove: () => ({ ok: true, value: { removed: true, keptData: true } }) },
+    preferences: { getPlugin: () => ({ enabled: true, grantedHosts: [] }) },
     secrets: { remove: () => {} },
     broker: { removePlugin: () => {} },
     developerWatcher: { unwatch: () => {} },

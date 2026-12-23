@@ -34,6 +34,7 @@ function fixture() {
   const removal = { ok: true }
   const registry = {
     list: () => [plugin],
+    read: () => [plugin],
     planInstall: () => { plans.add(plan.token); return { ok: true, value: plan } },
     planInstallDirectory: () => ({ ok: true, value: { ...plan, token: 'folder-plan' } }),
     plan: (token: string) => (plans.has(token) ? { ...plan, token } : null),
@@ -49,6 +50,7 @@ function fixture() {
   }
   const preferences = {
     get: () => ({ developerMode: true }),
+    getPlugin: () => ({ enabled: true, grantedHosts: ['api.example.com'] }),
     updatePlugin: (pluginId: string) => { calls.push(`preferences:update:${pluginId}`) },
     removePlugin: (pluginId: string) => {
       if (failures.preferences) throw new Error('read-only')

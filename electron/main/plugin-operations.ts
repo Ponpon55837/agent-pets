@@ -58,10 +58,12 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
     if (!plan || plan.kind === 'incompatible') return { ok: false, error: 'plan_not_found' }
     const { pluginId } = plan
     // 空的更新只確認偏好檔寫得進去，避免裝好了卻無法啟用。
+    const registered = suite.registry.read()
+    if (!registered) return { ok: false, error: 'registry_unavailable' }
     try {
       suite.preferences.updatePlugin(pluginId, {})
       // 沒安裝的插件不該有秘密；上次移除時沒刪成的在這裡補刪，刪不掉就不裝。
-      if (!isInstalled(suite, pluginId)) suite.secrets.remove(pluginId)
+      if (!registered.some(entry => entry.id === pluginId)) suite.secrets.remove(pluginId)
     } catch (error) {
       return failure(error)
     }
@@ -82,11 +84,18 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
   // 提交點是 registry 寫入：它失敗時什麼都沒少；成功之後的清理一定做完，再回報第一個失敗。
   const remove: PluginOperations['remove'] = (pluginId, keepData) => withSuite(async suite => {
     if (!isInstalled(suite, pluginId)) return { ok: false, error: 'plugin_not_found' }
+    const { enabled, grantedHosts } = suite.preferences.getPlugin(pluginId)
     if (!keepData) {
-      try { suite.preferences.updatePlugin(pluginId, {}) } catch (error) { return failure(error) }
+      // 先撤銷再移除：之後就算偏好刪不掉，重裝的插件也不會自動啟用或繼承網域。
+      try { suite.preferences.updatePlugin(pluginId, { enabled: false, grantedHosts: [] }) } catch (error) { return failure(error) }
     }
     const removed = suite.registry.remove(pluginId, keepData)
-    if (!removed.ok) return { ok: false, error: removed.error }
+    if (!removed.ok) {
+      if (!keepData) {
+        try { suite.preferences.updatePlugin(pluginId, { enabled, grantedHosts }) } catch {}
+      }
+      return { ok: false, error: removed.error }
+    }
     sourceFolders.delete(pluginId)
     suite.developerWatcher.unwatch(pluginId)
     suite.broker.removePlugin(pluginId, keepData)

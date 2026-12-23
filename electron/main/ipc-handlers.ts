@@ -201,7 +201,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       pluginContexts: plugins.contexts.all,
       enabledPluginRoot: plugins.contexts.root,
       locale: () => locale.value,
-      pluginVersion: plugins.contexts.version,
+      pluginRevision: plugins.contexts.revision,
     }),
 
     petAssets: createPetAssetIpc({

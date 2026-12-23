@@ -46,7 +46,8 @@ export interface PetsIpcDependencies {
   pluginContexts(): Iterable<[string, PluginPetContext]>
   enabledPluginRoot(pluginId: string): string | null
   locale(): string
-  pluginVersion(pluginId: string): string
+  /** 每次安裝都不同；同版號重裝也要換掉快取的圖。 */
+  pluginRevision(pluginId: string): string | undefined
 }
 
 export async function loadPets(deps: PetsIpcDependencies): Promise<PetLoadItem[]> {
@@ -121,7 +122,7 @@ export async function loadPets(deps: PetsIpcDependencies): Promise<PetLoadItem[]
             pluginId,
             pluginName: context.manifest.name[locale],
             spriteUrl: `agent-pets://plugin/${pluginId}/${encodedPath}`,
-            cacheKey: `${pluginId}:${deps.pluginVersion(pluginId)}:${skin.spritesheet}`,
+            cacheKey: `${pluginId}:${deps.pluginRevision(pluginId) ?? ''}:${skin.spritesheet}`,
             kind: skin.kind,
           },
         })

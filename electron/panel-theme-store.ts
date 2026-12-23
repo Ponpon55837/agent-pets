@@ -251,10 +251,10 @@ export class PanelThemeStore {
     return removed.filter(file => !stillReferenced.has(file))
   }
 
-  /** 檔案讀不出來時引用清單是空的，不能拿它來判斷哪些圖片沒人用。 */
-  isUnreadable(): boolean {
+  /** 引用清單可能不完整時，不能拿它來判斷哪些圖片沒人用。 */
+  mayMissReferences(): boolean {
     this.load()
-    return this.file.unreadable
+    return this.file.mayMissData()
   }
 
   referencedFiles(): Set<string> {

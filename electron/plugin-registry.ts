@@ -187,12 +187,17 @@ export class PluginRegistry {
     this.sweepLeftovers()
   }
 
-  list(): PluginRegistryEntry[] {
+  /** 讀不到時是 null。要依「沒安裝」刪東西的地方只能用這個，`list()` 分不出沒有插件與讀不到。 */
+  read(): PluginRegistryEntry[] | null {
     try {
       return Object.values(readRegistry(this.registryPath)).map(entry => ({ ...entry }))
     } catch {
-      return []
+      return null
     }
+  }
+
+  list(): PluginRegistryEntry[] {
+    return this.read() ?? []
   }
 
   setStatus(pluginId: string, status: PluginRuntimeState): boolean {

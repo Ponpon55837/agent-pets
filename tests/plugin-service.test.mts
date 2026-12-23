@@ -29,6 +29,7 @@ function setup(t: TestContext) {
   const suite = {
     registry: {
       list: () => [registryEntry(ID)],
+      read: () => [registryEntry(ID)],
       setStatus: () => state.statusWritable,
       planInstallDirectory: async () => plan,
       plan: () => plan.value,
@@ -184,6 +185,18 @@ test('a plugin removed while its developer folder is being read is not installed
   await reloading
   assert.ok(!calls.includes('install'))
   assert.ok(calls.includes('discardPlan:plan'))
+})
+
+test('a developer folder read when developer mode is turned off is not installed', async t => {
+  const { service, calls, state, suite, change } = setup(t)
+  state.developerMode = true
+  await service.start()
+  await service.install('plan', { permissions: false, signature: false })
+  const read = suite.registry.planInstallDirectory.bind(suite.registry)
+  suite.registry.planInstallDirectory = async folder => { state.developerMode = false; return read(folder) }
+  calls.length = 0
+  await change()
+  assert.ok(!calls.includes('install'))
 })
 
 test('a crashed plugin is disabled even when its status cannot be written, and the failure is reported', async t => {

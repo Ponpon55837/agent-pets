@@ -64,8 +64,11 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
   }
 
   function syncThemes(): void {
+    const registry = current?.registry.read()
+    // 佈景同步會清掉已移除插件的圖片；讀不到清單時維持現狀。
+    if (!registry) return
     current?.themes.sync({
-      registry: current.registry.list(),
+      registry,
       contexts: contexts.all(),
       pluginsEnabled: contexts.preferences()?.pluginsEnabled === true,
     })
@@ -73,8 +76,9 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
 
   async function reloadDeveloperPlugin(pluginId: string, sourceFolder: string): Promise<void> {
     const suite = current
-    if (!suite || reloading.has(pluginId) || developerSourceFolders.get(pluginId) !== sourceFolder
-      || contexts.preferences()?.developerMode !== true) return
+    const wanted = () => current === suite && developerSourceFolders.get(pluginId) === sourceFolder
+      && suite?.preferences.get().developerMode === true
+    if (!suite || reloading.has(pluginId) || !wanted()) return
     const report = (error: 'invalid_request' | 'not_permitted') => suite.broker.recordSystemDiagnostic(pluginId, error, 'developer.reload')
     reloading.add(pluginId)
     try {
@@ -91,8 +95,8 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
         report(refused)
         return
       }
-      // 讀資料夾期間可能被移除，或改裝成別的來源。
-      if (developerSourceFolders.get(pluginId) !== sourceFolder) {
+      // 讀資料夾期間可能被移除、改裝成別的來源，或關掉開發者模式。
+      if (!wanted()) {
         suite.registry.discardPlan(token)
         return
       }

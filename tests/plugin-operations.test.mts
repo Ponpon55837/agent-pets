@@ -18,7 +18,7 @@ test('a fresh install never inherits secrets an earlier removal failed to delete
   // 只有安裝會碰到的方法。
   const suite = {
     registry: {
-      list: () => (installed ? [registryEntry(ID)] : []),
+      read: () => (installed ? [registryEntry(ID)] : []),
       plan: () => ({ kind: 'new', pluginId: ID }),
       install: () => { installed = true; mkdirSync(join(root, 'plugins', ID), { recursive: true }); return { ok: true } },
     },

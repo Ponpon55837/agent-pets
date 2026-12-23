@@ -94,9 +94,15 @@ export class RecoverableJsonFile<T> {
     return this.state === 'unsafe'
   }
 
-  /** 檔案存在但內容讀不出來；此時讀到的「空的」不代表真的沒有資料。 */
-  get unreadable(): boolean {
-    return this.state !== 'clean'
+  /** 讀不出來，或曾經損毀而留有備份：目前的內容可能少了舊資料，不能拿來判斷什麼沒人用。 */
+  mayMissData(): boolean {
+    if (this.state !== 'clean') return true
+    const backupPrefix = `${path.basename(this.filePath)}.corrupt-`
+    try {
+      return fs.readdirSync(path.dirname(this.filePath)).some(name => name.startsWith(backupPrefix))
+    } catch (error) {
+      return !isErrorCode(error, 'ENOENT')
+    }
   }
 
   read(): T | null {
