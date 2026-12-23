@@ -274,28 +274,26 @@ window.addEventListener('message', (event) => {
         try {
           const worker = new Worker(workerUrl, { type: 'module', name: pluginId })
           workers.set(pluginId, worker)
+          // 同一插件重啟後舊 worker 還活著一小段時間，只有目前登記的那個能代表這個 id。
+          const current = () => workers.get(pluginId) === worker
+          const retire = () => {
+            if (!current()) return
+            workers.delete(pluginId)
+            try { worker.terminate() } catch {}
+            port.postMessage({ type: 'worker-crash', pluginId })
+          }
           worker.onmessage = ({ data: message }) => {
             if (!message || typeof message !== 'object') return
             if (message.type === 'rpc') port.postMessage({ type: 'rpc', pluginId, token, request: message.request })
-            else if (message.type === 'pong') port.postMessage({ type: 'pong', pluginId, at: message.at })
-            else if (message.type === 'ready') port.postMessage({ type: 'worker-ready', pluginId })
-            else if (message.type === 'activation-error') {
-              workers.delete(pluginId)
-              try { worker.terminate() } catch {}
-              port.postMessage({ type: 'worker-crash', pluginId })
-            }
+            else if (message.type === 'pong') { if (current()) port.postMessage({ type: 'pong', pluginId, at: message.at }) }
+            else if (message.type === 'ready') { if (current()) port.postMessage({ type: 'worker-ready', pluginId }) }
+            else if (message.type === 'activation-error') retire()
           }
           worker.onerror = (event) => {
             event.preventDefault()
-            workers.delete(pluginId)
-            try { worker.terminate() } catch {}
-            port.postMessage({ type: 'worker-crash', pluginId })
+            retire()
           }
-          worker.onmessageerror = () => {
-            workers.delete(pluginId)
-            try { worker.terminate() } catch {}
-            port.postMessage({ type: 'worker-crash', pluginId })
-          }
+          worker.onmessageerror = retire
           worker.postMessage({
             type: 'activate', pluginId, token, entry: data.entry,
             scheduleEnabled: data.scheduleEnabled,
