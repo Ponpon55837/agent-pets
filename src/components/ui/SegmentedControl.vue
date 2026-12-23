@@ -225,7 +225,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 .segment {
   position: relative;
   display: inline-flex;
-  min-width: 0;
+  min-width: max-content;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
@@ -253,6 +253,11 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 .size-sm .segment {
   padding: 5px var(--space-3);
   font-size: var(--font-body-sm, var(--font-xs));
+}
+
+/* 平分寬度時留白本來就由剩餘空間決定；放不下就捲動，不截斷名稱。 */
+.fill .segment {
+  padding-inline: var(--space-1);
 }
 
 .segment:hover:not(.active) {
@@ -285,6 +290,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
 }
 
 .segment.truncate {
+  min-width: 0;
   max-width: 14ch;
 }
 
