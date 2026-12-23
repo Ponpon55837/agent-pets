@@ -214,22 +214,24 @@ test('a failed commit puts the batch back at the front and backs off up to five 
   assert.equal(queue.size, 0)
 })
 
-// 以下固定「重建 = 重播」不成立的情況；這些是沿用的行為，改動它們要連同這裡一起改。
 const base = (overrides: Partial<AgentStatusEvent>): AgentStatusEvent =>
   ({ adapterId: 'codex', source: 'codex', sessionId: 's', state: 'thinking', timestamp: NOW - 1000, ...overrides })
 const completions = (database: SqliteStore) => database
   .prepare('SELECT local_date, pet_id, project_id, sessions_completed, sessions_failed FROM daily_stats WHERE sessions_completed + sessions_failed > 0 ORDER BY 1, 2, 3')
   .all().map(row => Object.values(row))
 
-test('premise: a project name without a project id is dropped from rebuilt completions', t => {
+test('a project known only by name keeps its own completions through a rebuild', t => {
   const { store, database } = open(t)
   store.recordEvent(base({ state: 'success', project: 'demo' }))
-  const [live] = completions(database)
-  assert.match(String(live![2]), /^[a-f0-9]{24}$/)
+  store.recordEvent(base({ state: 'success', project: 'other' }))
+  const live = completions(database)
+  assert.equal(live.length, 2)
+  for (const row of live) assert.match(String(row[2]), /^[a-f0-9]{24}$/)
   store.rebuildDailyStats()
-  assert.ok(completions(database).some(row => row[2] === '' && row[3] === 1))
+  assert.deepEqual(completions(database), live)
 })
 
+// 以下固定「重建 = 重播」不成立的情況；這些是沿用的行為，改動它們要連同這裡一起改。
 test('premise: a session that changes pets before failing is rebuilt under its first pet', t => {
   const { store, database } = open(t)
   store.recordEvent(base({}), 'aang-airbender')

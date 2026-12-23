@@ -222,11 +222,14 @@ export function retractFailure(database: SqliteStore, key: DailyKey): void {
   `).run(key.localDate, key.petId, key.projectId, key.adapterId)
 }
 
-/** 依 (occurred_at, event_id) 做 keyset 分頁；同一 pet／來源／session／專案只回第一次成功。 */
+/**
+ * 依 (occurred_at, event_id) 做 keyset 分頁；同一 pet／來源／session／專案只回第一次成功。
+ * `projectKey` 是事件列原本的專案鍵：只有專案名稱時是名稱的雜湊，不是正式的 projectId，所以不放進成就事實。
+ */
 export function forEachCompletedSession(
   database: SqliteStore,
   sinceMs: number,
-  visit: (fact: AchievementCompletedSessionFact) => void,
+  visit: (fact: AchievementCompletedSessionFact, projectKey: string) => void,
 ): void {
   const seen = new Set<string>()
   const since = Math.max(0, Math.floor(sinceMs))
@@ -255,18 +258,17 @@ export function forEachCompletedSession(
       const projectId = safeText(row.project_id)
       if (!adapterId || !source || !sessionId) continue
       const petId = safePetId(typeof row.pet_id === 'string' ? row.pet_id : undefined)
-      const achievementProjectId = isProjectId(projectId) ? projectId : 'unbound'
-      const identity = digest(`${petId}:${source}:${sessionId}:${achievementProjectId}`)
+      const identity = digest(`${petId}:${source}:${sessionId}:${projectId}`)
       if (seen.has(identity)) continue
       seen.add(identity)
       visit({
         petId,
         source,
         sessionId,
-        ...(achievementProjectId !== 'unbound' ? { projectId: achievementProjectId } : {}),
+        ...(isProjectId(projectId) ? { projectId } : {}),
         adapterId,
         completedAt: Math.max(0, asInteger(row.occurred_at)),
-      })
+      }, projectId)
     }
     if (rows.length < COMPLETED_SESSION_PAGE_ROWS) return
     const last = rows[rows.length - 1]!
@@ -374,11 +376,11 @@ export function rebuildSessionCompletions(database: SqliteStore, localDate: (tim
     }
     entry[kind] += 1
   }
-  forEachCompletedSession(database, 0, fact => {
+  forEachCompletedSession(database, 0, (fact, projectKey) => {
     add({
       localDate: localDate(fact.completedAt),
       petId: fact.petId,
-      projectId: fact.projectId ?? '',
+      projectId: projectKey,
       adapterId: fact.adapterId,
     }, 'completed')
   })
