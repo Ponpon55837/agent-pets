@@ -40,6 +40,14 @@ export function useSessions(deps: SessionsDeps) {
   const sessionIndex = new AgentSessionIndex(sessionsByKey)
   const quietSettledFrom = new Map<string, AgentState>()
 
+  // 忘掉一個 session 只有這一條路；session 物件上的欄位跟著物件消失。
+  function forgetSession(key: string): void {
+    sessionIndex.delete(key)
+    petMood.forgetTask(key)
+    quietSettledFrom.delete(key)
+    unreadAlerts.cancelWaitingInputReminder(key)
+  }
+
   // 兩個視窗都跑同一份 store，音效只能由其中一個發出，否則會播兩次；所以只回傳 cue，由 App.vue 決定播不播。
   function handleEvent(event: AgentStatusEvent): SoundCue | null {
     const key = agentSessionKey(event.source, event.sessionId)
@@ -48,7 +56,7 @@ export function useSessions(deps: SessionsDeps) {
     const host = sanitizeHost(event.host)
 
     if (isIntegrationTestEvent(event) && event.state === 'offline') {
-      removeSession(key)
+      forgetSession(key)
       return null
     }
 
@@ -82,7 +90,7 @@ export function useSessions(deps: SessionsDeps) {
         permissionNotice: event.permissionNotice,
         ...(host ? { host } : {}),
       }, MAX_SESSION_COUNT)
-      if (evicted) petMood.forgetTask(evicted.key)
+      if (evicted) forgetSession(evicted.key)
     }
 
     if (isUrgentForPresentation(event.state)) deps.clearPresentation()
@@ -129,13 +137,11 @@ export function useSessions(deps: SessionsDeps) {
     for (const session of [...sessionIndex.values()]) {
       const next = sessionLifecycleAction(session, now, { hasPendingPermission })
       if (next === null) continue
-      unreadAlerts.cancelWaitingInputReminder(session.key)
       if (next === 'remove') {
-        sessionIndex.delete(session.key)
-        petMood.forgetTask(session.key)
-        quietSettledFrom.delete(session.key)
+        forgetSession(session.key)
         continue
       }
+      unreadAlerts.cancelWaitingInputReminder(session.key)
       if (!quietSettledFrom.has(session.key)) quietSettledFrom.set(session.key, session.state)
       session.state = next
       session.permissionNotice = undefined
@@ -160,7 +166,7 @@ export function useSessions(deps: SessionsDeps) {
       const key = agentSessionKey(entry.source, entry.sessionId)
       if (sessionIndex.get(key)) continue
       const restoredHost = sanitizeHost(entry.host)
-      sessionIndex.upsert({
+      const evicted = sessionIndex.upsert({
         key,
         source: entry.source as AgentSource,
         sessionId: entry.sessionId,
@@ -174,25 +180,15 @@ export function useSessions(deps: SessionsDeps) {
         toolName: typeof entry.toolName === 'string' ? entry.toolName : undefined,
         ...(restoredHost ? { host: restoredHost } : {}),
       }, MAX_SESSION_COUNT)
+      if (evicted) forgetSession(evicted.key)
       restored += 1
     }
     return restored
   }
 
-  function removeSession(key: string) {
-    quietSettledFrom.delete(key)
-    unreadAlerts.cancelWaitingInputReminder(key)
-    sessionIndex.delete(key)
-    petMood.forgetTask(key)
-  }
-
   function clearOfflineSessions() {
     for (const session of [...sessionIndex.values()]) {
-      if (session.state === 'offline') {
-        quietSettledFrom.delete(session.key)
-        sessionIndex.delete(session.key)
-        petMood.forgetTask(session.key)
-      }
+      if (session.state === 'offline') forgetSession(session.key)
     }
   }
   function settleWaitingPermission(agentId: string, sessionId: string): void {
@@ -228,7 +224,7 @@ export function useSessions(deps: SessionsDeps) {
     cleanupStale: sweepQuietSessions,
     restoreSessionSnapshot,
     handleSuccessTimeout: sweepQuietSessions,
-    removeSession,
+    removeSession: forgetSession,
     clearOfflineSessions,
     settleWaitingPermission,
     sessionByKey,

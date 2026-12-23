@@ -69,3 +69,12 @@ test('the offline event of an integration test removes its session instead of li
   store.handleEvent(event('t', 'offline', { originalEvent: 'AgentPetsIntegrationTest' }))
   assert.equal(store.sessionList.length, 0)
 })
+
+test('a session evicted by the size bound takes its waiting reminder with it', () => {
+  const { store, liveTimers } = open()
+  store.handleEvent(event('old', 'waiting-input', { timestamp: 1 }))
+  assert.equal(liveTimers(), 1)
+  for (let index = 0; index < 200; index += 1) store.handleEvent(event(`s${index}`, 'idle'))
+  assert.equal(store.sessionByKey('claude:old'), undefined)
+  assert.equal(liveTimers(), 0)
+})
