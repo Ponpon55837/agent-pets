@@ -6,9 +6,8 @@ import type { PluginLocalizedText, PluginPanelPlugin, PluginPanelSettingsSnapsho
 import {
   defaultSettingsDraft, isSettingsDirty, validateSettings, type SettingErrorCode,
 } from '#src/utils/plugin-settings-form.ts'
-import {
-  createLatestRequest, pluginScope, type PluginBusyScopes, type PluginPanelFeedback,
-} from '#src/composables/plugin/panel-deps.ts'
+import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { createLatestRequest } from '#src/utils/async-refresh.ts'
 
 export interface PluginSettingsEditorDeps {
   selectedPluginId: Readonly<Ref<string>>

@@ -7,7 +7,7 @@ import {
   shouldResetPluginPanelMaximized,
 } from '#src/utils/plugin-panel-view.ts'
 import { backend } from '#src/backend.ts'
-import { createLatestRequest } from '#src/composables/plugin/panel-deps.ts'
+import { createLatestRequest } from '#src/utils/async-refresh.ts'
 
 export interface PluginPanelViewDeps {
   pluginById(pluginId: string): PluginPanelPlugin | null

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { createBusyScopes, createCoalescedRefresh, createLatestRequest, createPluginPanelFeedback, createQueuedRefresh, pluginScope } =
-  await import('../src/composables/plugin/panel-deps.ts')
+const { createBusyScopes, createPluginPanelFeedback, pluginScope } = await import('../src/composables/plugin/panel-deps.ts')
+const { createCoalescedRefresh, createLatestRequest, createQueuedRefresh } = await import('../src/utils/async-refresh.ts')
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve))
 

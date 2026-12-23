@@ -3,7 +3,8 @@ import { backend } from '#src/backend.ts'
 import { locale, t, tPlural } from '#src/i18n.ts'
 import type { PluginNotificationRecord, PluginPanelPlugin } from '#shared/types/plugin.ts'
 import { formatDateTime } from '#src/utils/intl-format.ts'
-import { createCoalescedRefresh, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { createCoalescedRefresh } from '#src/utils/async-refresh.ts'
 
 export interface PluginNotificationsDeps {
   pluginById(pluginId: string): PluginPanelPlugin | null

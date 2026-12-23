@@ -5,7 +5,8 @@ import type { TranslationKey } from '#shared/i18n.ts'
 import type { PluginBrokerDiagnostic, PluginBrokerLogEntry } from '#shared/types/plugin.ts'
 import { formatDateParts } from '#src/utils/intl-format.ts'
 import { lookupOwn } from '#src/utils/own-lookup.ts'
-import { createLatestRequest, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { createLatestRequest } from '#src/utils/async-refresh.ts'
 
 export interface PluginDiagnosticsDeps {
   selectedPluginId: Readonly<Ref<string>>
