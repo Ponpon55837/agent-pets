@@ -5,18 +5,18 @@ import type { IpcGroupHandlers } from './register.ts'
 import type { InstallOutcome } from '#shared/types/agent-adapter.ts'
 
 export interface AdapterIpcDependencies {
-  getAgentAdapterRegistry(): AgentAdapterRegistry | null
+  adapters: Pick<AgentAdapterRegistry, 'listStatuses' | 'diagnose' | 'install' | 'uninstall'>
 }
 
 export function createAdapterIpc(deps: AdapterIpcDependencies): IpcGroupHandlers<'adapters'> {
   return {
     checkIntegration: async () => {
-      return { adapters: await deps.getAgentAdapterRegistry()?.listStatuses() ?? [] }
+      return { adapters: await deps.adapters.listStatuses() }
     },
 
     diagnoseAdapter: async (_context, id) => {
       if (!isAgentAdapterId(id)) return { ok: false, error: 'Unsupported adapter' }
-      const report = await deps.getAgentAdapterRegistry()?.diagnose(id)
+      const report = await deps.adapters.diagnose(id)
       return report ? { ok: true, report } : { ok: false, error: 'Adapter unavailable' }
     },
 
@@ -25,7 +25,7 @@ export function createAdapterIpc(deps: AdapterIpcDependencies): IpcGroupHandlers
         return { ok: false, error: 'Adapter is not installable' }
       }
       try {
-        const detection = await deps.getAgentAdapterRegistry()?.install(id)
+        const detection = await deps.adapters.install(id)
         if (!detection) return { ok: false, error: 'Adapter unavailable' }
         const { outcome, ...status } = detection
         return { ok: true, status, ...(outcome ? { outcome } : {}) }
@@ -44,7 +44,7 @@ export function createAdapterIpc(deps: AdapterIpcDependencies): IpcGroupHandlers
         return { ok: false, error: 'Adapter is not uninstallable' }
       }
       try {
-        const status = await deps.getAgentAdapterRegistry()?.uninstall(id)
+        const status = await deps.adapters.uninstall(id)
         return status ? { ok: true, status } : { ok: false, error: 'Adapter unavailable' }
       } catch (error) {
         return { ok: false, error: errorMessage(error) }

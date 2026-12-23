@@ -13,7 +13,6 @@ import { ensureDirectoryWithin, writeFileWithin } from '../storage/contained-fil
 import { pruneCorruptCopies } from './db-recovery.ts'
 import { agentConfigEnvReady } from '../agent-config-dirs.ts'
 import { isSupportedRasterImage, rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
-import { isIntegrationTarget } from '../ipc/integrations.ts'
 import { OnboardingStore } from '../onboarding-state.ts'
 import { appUserDataPaths } from './app-user-data.ts'
 import { relaunchApp } from '../relaunch.ts'
@@ -149,7 +148,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     adapters: createAdapterIpc({
-      getAgentAdapterRegistry: () => services.adapters,
+      adapters: services.adapters,
     }),
 
     quota: createQuotaIpc({
@@ -181,7 +180,6 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       waitForIntegrationTestReceipt: services.events.waitForTestReceipt,
       installIntegration,
       uninstallIntegration,
-      isIntegrationTarget,
       agentConfigReady: agentConfigEnvReady,
     }),
 
@@ -195,7 +193,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     onboarding: createOnboardingIpc({
-      getStore: () => onboardingStore,
+      store: onboardingStore,
     }),
 
     projectMcp: createProjectMcpIpc({

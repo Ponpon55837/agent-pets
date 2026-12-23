@@ -7,7 +7,7 @@ import type { IpcGroupHandlers } from './register.ts'
 
 export interface QuotaIpcDependencies {
   getQuotaUsage(force: boolean): Promise<QuotaUsageResult>
-  getHistoryStore(): HistoryStore | null
+  getHistoryStore(): Pick<HistoryStore, 'recordQuotaSnapshot'> | null
   broadcastHistoryUpdated(): void
   getWindows(): ReadonlyArray<BrowserWindow | null>
   logError(message: string, error: unknown): void
