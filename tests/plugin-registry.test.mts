@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
+import nodeFs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import test from 'node:test'
@@ -239,5 +241,66 @@ test('plugin registry accepts a valid entry-free skin package and rejects invali
     if (planned.ok) assert.equal(registry.install(planned.value.token).ok, true)
     const invalid = zipSync({ 'plugin.json': strToU8(JSON.stringify(manifest)), 'skins/fox.webp': strToU8('not an image') })
     assert.deepEqual(registry.planInstall(invalid), { ok: false, error: 'invalid_manifest' })
+  })
+})
+
+// 模擬 Windows 上檔案被占用：名稱符合的目錄刪不掉。
+function withBusyRemovals(pattern: RegExp, run: () => void): void {
+  const original = nodeFs.rmSync
+  nodeFs.rmSync = ((target: fs.PathLike, options?: fs.RmOptions) => {
+    if (pattern.test(path.basename(String(target)))) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    original(target, options)
+  }) as typeof nodeFs.rmSync
+  syncBuiltinESMExports()
+  try { run() } finally {
+    nodeFs.rmSync = original
+    syncBuiltinESMExports()
+  }
+}
+
+test('a cleanup failure after the registry commit keeps the install, and the next start sweeps the backup', () => {
+  withUserData((userData) => {
+    const registry = new PluginRegistry(userData)
+    assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+    const pluginDirectory = path.join(userData, 'plugins', 'sample-plugin')
+    withBusyRemovals(/^\.backup-/, () => {
+      const again = plan(registry, makeArchive({ extraFiles: { 'dist/extra.js': 'export {}' } }))
+      assert.equal(registry.install(again.token).ok, true)
+    })
+    assert.equal(fs.existsSync(path.join(pluginDirectory, '1.0.0', 'dist', 'extra.js')), true)
+    fs.mkdirSync(path.join(pluginDirectory, '.staging-crashed'))
+    fs.mkdirSync(path.join(pluginDirectory, '.keep'))
+    assert.equal(fs.readdirSync(pluginDirectory).some(name => name.startsWith('.backup-')), true)
+    new PluginRegistry(userData)
+    assert.deepEqual(fs.readdirSync(pluginDirectory).sort(), ['.keep', '1.0.0'])
+  })
+})
+
+test('a cleanup failure after the registry commit keeps the removal, and the next install sweeps the leftover', () => {
+  withUserData((userData) => {
+    const registry = new PluginRegistry(userData)
+    assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+    const plugins = path.join(userData, 'plugins')
+    withBusyRemovals(/\.removing-/, () => {
+      assert.deepEqual(registry.remove('sample-plugin', false), { ok: true, value: { removed: true, keptData: false } })
+    })
+    assert.deepEqual(registry.list(), [])
+    assert.equal(fs.existsSync(path.join(plugins, 'sample-plugin')), false)
+    assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+    assert.deepEqual(fs.readdirSync(plugins).sort(), ['registry.json', 'sample-plugin'])
+  })
+})
+
+test('the sweep keeps the only copy of a plugin left behind by an interrupted update or removal', () => {
+  withUserData((userData) => {
+    const registry = new PluginRegistry(userData)
+    assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+    const plugins = path.join(userData, 'plugins')
+    const pluginDirectory = path.join(plugins, 'sample-plugin')
+    fs.renameSync(path.join(pluginDirectory, '1.0.0'), path.join(pluginDirectory, '.backup-crashed'))
+    fs.mkdirSync(path.join(plugins, '.sample-plugin.removing-crashed'))
+    new PluginRegistry(userData)
+    assert.equal(fs.existsSync(path.join(pluginDirectory, '.backup-crashed', 'plugin.json')), true)
+    assert.equal(fs.existsSync(path.join(plugins, '.sample-plugin.removing-crashed')), true)
   })
 })

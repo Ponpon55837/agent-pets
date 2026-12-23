@@ -115,6 +115,13 @@ function assertSafeExistingDirectory(directory: string): void {
   if (path.resolve(real) !== path.resolve(directory)) throw new TypeError('plugin directory path is redirected')
 }
 
+// 只用在提交點之後與暫存目錄：刪不掉就留給下一次清掃，不影響已完成的操作。
+function discardDirectory(directory: string): void {
+  try {
+    if (fs.lstatSync(directory).isDirectory()) fs.rmSync(directory, { recursive: true, force: true })
+  } catch {}
+}
+
 function atomicWriteJson(filePath: string, value: unknown): void {
   const directory = path.dirname(filePath)
   ensureDirectory(directory)
@@ -192,6 +199,7 @@ export class PluginRegistry {
     this.registryPath = path.join(this.pluginsDirectory, PLUGIN_REGISTRY_FILENAME)
     this.now = options.now ?? Date.now
     this.createToken = options.createToken ?? randomUUID
+    this.sweepLeftovers()
   }
 
   list(): PluginRegistryEntry[] {
@@ -459,15 +467,14 @@ export class PluginRegistry {
     const backupDirectory = path.join(pluginDirectory, `.backup-${this.createToken()}`)
     let backedUpExisting = false
     let stagedInstalled = false
-    let previousEntries: Record<string, PluginRegistryEntry>
-    let entries: Record<string, PluginRegistryEntry>
+    let entry: PluginRegistryEntry
+    this.sweepLeftovers()
     try {
       ensureDirectory(this.pluginsDirectory)
       assertSafeExistingDirectory(this.pluginsDirectory)
       ensureDirectory(pluginDirectory)
       assertSafeExistingDirectory(pluginDirectory)
-      previousEntries = readRegistry(this.registryPath)
-      entries = { ...previousEntries }
+      const entries = readRegistry(this.registryPath)
       const existingTarget = fs.existsSync(versionDirectory)
       if (existingTarget) {
         const stat = fs.lstatSync(versionDirectory)
@@ -492,7 +499,7 @@ export class PluginRegistry {
         : prepared.publicPlan.signatureStatus === 'valid' ? prepared.publicPlan.signatureFingerprint : undefined
       const trustedKeyFingerprint = signatureFingerprint ?? previousEntry?.trustedKeyFingerprint
         ?? (previousEntry?.signatureStatus === 'valid' ? previousEntry.signatureFingerprint : undefined)
-      const entry: PluginRegistryEntry = {
+      entry = {
         id: pluginId,
         currentVersion: manifest.version,
         status: 'installed',
@@ -504,17 +511,6 @@ export class PluginRegistry {
       }
       entries[pluginId] = entry
       atomicWriteJson(this.registryPath, { plugins: entries })
-      this.plans.delete(planToken)
-      if (backedUpExisting) fs.rmSync(backupDirectory, { recursive: true, force: true })
-      for (const name of fs.readdirSync(pluginDirectory)) {
-        if (PLUGIN_STORAGE_DIRECTORY_NAMES.includes(name) || name === manifest.version || name.startsWith('.')) continue
-        const oldVersion = path.join(pluginDirectory, name)
-        try {
-          const stat = fs.lstatSync(oldVersion)
-          if (stat.isDirectory() && !stat.isSymbolicLink() && isSemverCore(name)) fs.rmSync(oldVersion, { recursive: true, force: true })
-        } catch {}
-      }
-      return { ok: true, value: { ...entry } }
     } catch (error) {
       try { fs.rmSync(stagingDirectory, { recursive: true, force: true }) } catch {}
       if (stagedInstalled) {
@@ -528,6 +524,16 @@ export class PluginRegistry {
       }
       return { ok: false, error: 'install_failed' }
     }
+    this.plans.delete(planToken)
+    if (backedUpExisting) discardDirectory(backupDirectory)
+    try {
+      for (const name of fs.readdirSync(pluginDirectory)) {
+        if (!PLUGIN_STORAGE_DIRECTORY_NAMES.includes(name) && name !== manifest.version && isSemverCore(name)) {
+          discardDirectory(path.join(pluginDirectory, name))
+        }
+      }
+    } catch {}
+    return { ok: true, value: { ...entry } }
   }
 
   discardPlan(planToken: string): void {
@@ -564,9 +570,6 @@ export class PluginRegistry {
       const next = { ...entries }
       delete next[pluginId]
       atomicWriteJson(this.registryPath, { plugins: next })
-      fs.rmSync(removalDirectory, { recursive: true, force: true })
-      if (!keepData) fs.rmSync(pluginDirectory, { recursive: true, force: true })
-      return { ok: true, value: { removed: true, keptData: keepData } }
     } catch (error) {
       try {
         if (movedPluginDirectory && fs.existsSync(removalDirectory)) {
@@ -586,6 +589,32 @@ export class PluginRegistry {
         error: error instanceof TypeError && error.message.includes('unsafe') ? 'filesystem_unsafe' : 'install_failed',
       }
     }
+    discardDirectory(removalDirectory)
+    return { ok: true, value: { removed: true, keptData: keepData } }
+  }
+
+  // 只清自己前綴的目錄。`.backup-` 在目前版本目錄還在時才多餘；`.removing-` 在 registry 已無該插件時才代表移除已提交。
+  private sweepLeftovers(): void {
+    try {
+      assertSafeExistingDirectory(this.pluginsDirectory)
+      const entries = readRegistry(this.registryPath)
+      for (const name of fs.readdirSync(this.pluginsDirectory)) {
+        const removing = /^\.(.+)\.removing-/.exec(name)?.[1]
+        if (removing !== undefined) {
+          if (isPluginId(removing) && !entries[removing]) discardDirectory(path.join(this.pluginsDirectory, name))
+          continue
+        }
+        const pluginDirectory = path.join(this.pluginsDirectory, name)
+        if (!isPluginId(name) || !regularDirectory(pluginDirectory)) continue
+        const current = entries[name]?.currentVersion
+        const backupIsSpare = current !== undefined && regularDirectory(path.join(pluginDirectory, current))
+        for (const child of fs.readdirSync(pluginDirectory)) {
+          if (child.startsWith('.staging-') || (child.startsWith('.backup-') && backupIsSpare)) {
+            discardDirectory(path.join(pluginDirectory, child))
+          }
+        }
+      }
+    } catch {}
   }
 
   private keepPlan(
