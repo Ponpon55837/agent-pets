@@ -3,6 +3,7 @@ import type {
   PluginEventSourceStatusView,
   PluginLocalizedText,
 } from '#shared/types/plugin.ts'
+import { KeyedLimiter } from './keyed-limiter.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 import { SUPPORTED_LOCALES } from '#shared/types/locale.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
@@ -101,7 +102,7 @@ export class PluginEventSourceController {
   private readonly cancel: NonNullable<PluginEventSourceControllerOptions['cancel']>
   private readonly entries = new Map<string, PluginEventSourceEntry>()
   private readonly usedSessionIds = new Map<string, number>()
-  private readonly pluginRates = new Map<string, SlidingWindowLimiter>()
+  private readonly pluginRates = new KeyedLimiter(PLUGIN_EVENT_SOURCE_WINDOW_MS, PLUGIN_EVENT_SOURCE_RATE_PER_PLUGIN)
   private readonly globalRate = new SlidingWindowLimiter(PLUGIN_EVENT_SOURCE_WINDOW_MS, PLUGIN_EVENT_SOURCE_RATE_GLOBAL)
   private sequence = 0
 
@@ -201,7 +202,7 @@ export class PluginEventSourceController {
       this.removeEntry(key)
       changed = true
     }
-    this.pluginRates.delete(pluginId)
+    this.pluginRates.forget(pluginId)
     this.globalRate.removeScope(pluginId)
     for (const key of this.usedSessionIds.keys()) if (key.startsWith(`${pluginId}\u0000`)) this.usedSessionIds.delete(key)
     if (changed) this.broadcast()
@@ -230,26 +231,16 @@ export class PluginEventSourceController {
   }
 
   private consumeRate(pluginId: string, now: number): boolean {
-    const pluginTimes = this.pluginRates.get(pluginId)
-    if ((pluginTimes?.size ?? 0) >= PLUGIN_EVENT_SOURCE_RATE_PER_PLUGIN
+    if (this.pluginRates.size(pluginId) >= PLUGIN_EVENT_SOURCE_RATE_PER_PLUGIN
       || this.globalRate.size >= PLUGIN_EVENT_SOURCE_RATE_GLOBAL) return false
-    let limiter = pluginTimes
-    if (!limiter) {
-      limiter = new SlidingWindowLimiter(PLUGIN_EVENT_SOURCE_WINDOW_MS, PLUGIN_EVENT_SOURCE_RATE_PER_PLUGIN)
-      this.pluginRates.set(pluginId, limiter)
-    }
-    limiter.record(now)
+    this.pluginRates.record(pluginId, now)
     this.globalRate.record(now, pluginId)
     return true
   }
 
   private prune(now: number): void {
     this.globalRate.prune(now)
-    for (const [pluginId, limiter] of this.pluginRates) {
-      limiter.prune(now)
-      if (limiter.size > 0) this.pluginRates.set(pluginId, limiter)
-      else this.pluginRates.delete(pluginId)
-    }
+    this.pluginRates.prune(now)
     for (const [key, expiry] of this.usedSessionIds) if (expiry <= now) this.usedSessionIds.delete(key)
   }
 

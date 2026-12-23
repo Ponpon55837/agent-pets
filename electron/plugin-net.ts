@@ -3,7 +3,8 @@ import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
-import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
+import { KeyedLimiter } from './keyed-limiter.ts'
+import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
 export const PLUGIN_NET_MAX_REDIRECTS = 3
@@ -257,7 +258,7 @@ async function readResponse(response: Response, maxBytes: number): Promise<Plugi
 
 export class PluginNetworkClient {
   private readonly dependencies: PluginNetDependencies
-  private readonly requestTimes = new Map<string, SlidingWindowLimiter>()
+  private readonly requests = new KeyedLimiter(60_000, PLUGIN_RESOURCE_BOUNDS.netRequestsPerMinute.default)
 
   constructor(dependencies: Partial<PluginNetDependencies> = {}) {
     this.dependencies = {
@@ -285,12 +286,7 @@ export class PluginNetworkClient {
     }
     const now = readClock(this.dependencies.now)
     if (now === null) return { ok: false, error: 'disabled' }
-    let limiter = this.requestTimes.get(pluginId)
-    if (!limiter) {
-      limiter = new SlidingWindowLimiter(60_000, limits.requestsPerMinute)
-      this.requestTimes.set(pluginId, limiter)
-    }
-    if (!limiter.consume(now, limits.requestsPerMinute).allowed) return { ok: false, error: 'rate_limited' }
+    if (!this.requests.consume(pluginId, now, limits.requestsPerMinute)) return { ok: false, error: 'rate_limited' }
 
     let currentUrl = firstUrl
     const headers = new Headers(request.headers)

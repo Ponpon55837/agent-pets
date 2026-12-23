@@ -1,7 +1,6 @@
 import type { PortInventoryEntry, PortInventorySnapshot } from '#shared/types/local-ports.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import type { LocalPortTokenClaim } from './plugin-local-ports-token.ts'
-import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 
 export interface PluginLocalPortsContext {
   enabled: boolean
@@ -21,16 +20,4 @@ export function localPortsGateError(context: PluginLocalPortsContext | null, per
 
 export function findExactEntry(snapshot: PortInventorySnapshot, claim: LocalPortTokenClaim): PortInventoryEntry | undefined {
   return snapshot.entries.find(entry => entry.pid === claim.pid && entry.port === claim.port && entry.startedAt === claim.startedAt)
-}
-
-export function consumeWindow(
-  limiters: Map<string, SlidingWindowLimiter>,
-  pluginId: string,
-  windowMs: number,
-  limit: number,
-  now: number,
-): boolean {
-  const limiter = limiters.get(pluginId) ?? new SlidingWindowLimiter(windowMs, limit)
-  limiters.set(pluginId, limiter)
-  return limiter.consume(now, limit).allowed
 }

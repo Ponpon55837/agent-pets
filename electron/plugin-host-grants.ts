@@ -1,7 +1,7 @@
 import { readClock } from './read-clock.ts'
 import { isIP } from 'node:net'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
-import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
+import { KeyedLimiter } from './keyed-limiter.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import type { PluginManifest } from '#shared/types/plugin.ts'
 
@@ -39,7 +39,7 @@ export function effectivePluginGrantedHosts(manifest: Pick<PluginManifest, 'perm
 
 export class PluginHostGrantController {
   private readonly now: () => number
-  private readonly attempts = new Map<string, SlidingWindowLimiter>()
+  private readonly attempts = new KeyedLimiter(PLUGIN_HOST_REQUEST_WINDOW_MS, PLUGIN_HOST_REQUEST_LIMIT)
   private readonly deniedUntil = new Map<string, number>()
   private readonly pending = new Set<string>()
 
@@ -60,12 +60,7 @@ export class PluginHostGrantController {
     if (denied !== undefined && denied > now) return { ok: false, error: 'denied' }
     this.deniedUntil.delete(key)
     if (this.pending.has(key)) return { ok: false, error: 'rate_limited' }
-    let attempts = this.attempts.get(pluginId)
-    if (!attempts) {
-      attempts = new SlidingWindowLimiter(PLUGIN_HOST_REQUEST_WINDOW_MS, PLUGIN_HOST_REQUEST_LIMIT)
-      this.attempts.set(pluginId, attempts)
-    }
-    if (!attempts.consume(now, PLUGIN_HOST_REQUEST_LIMIT).allowed) return { ok: false, error: 'rate_limited' }
+    if (!this.attempts.consume(pluginId, now)) return { ok: false, error: 'rate_limited' }
     this.pending.add(key)
     return { ok: true, host, alreadyGranted: false }
   }
@@ -80,7 +75,7 @@ export class PluginHostGrantController {
   }
 
   clearPlugin(pluginId: string): void {
-    this.attempts.delete(pluginId)
+    this.attempts.forget(pluginId)
     for (const key of this.deniedUntil.keys()) {
       if (key.startsWith(`${pluginId}\u0000`)) this.deniedUntil.delete(key)
     }

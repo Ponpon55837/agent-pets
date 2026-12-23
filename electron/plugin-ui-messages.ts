@@ -1,4 +1,4 @@
-import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
+import { KeyedLimiter } from './keyed-limiter.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import { isJsonValue } from './plugin-json-value.ts'
 
@@ -22,7 +22,7 @@ export interface PluginUiMessageDispatchOptions {
 
 export class PluginUiMessageGuard {
   private readonly now: () => number
-  private readonly sentAt = new Map<string, SlidingWindowLimiter>()
+  private readonly sent = new KeyedLimiter(1_000, PLUGIN_UI_MESSAGE_LIMIT_PER_SECOND)
 
   constructor(now: () => number = Date.now) {
     this.now = now
@@ -35,13 +35,7 @@ export class PluginUiMessageGuard {
     if (Buffer.byteLength(serialized, 'utf8') > PLUGIN_UI_MESSAGE_MAX_BYTES) return 'too_large'
     const now = this.now()
     if (!Number.isSafeInteger(now) || now < 0) return 'invalid_request'
-    const key = `${pluginId}:${direction}`
-    let limiter = this.sentAt.get(key)
-    if (!limiter) {
-      limiter = new SlidingWindowLimiter(1_000, PLUGIN_UI_MESSAGE_LIMIT_PER_SECOND)
-      this.sentAt.set(key, limiter)
-    }
-    return limiter.consume(now, PLUGIN_UI_MESSAGE_LIMIT_PER_SECOND).allowed ? null : 'rate_limited'
+    return this.sent.consume(`${pluginId}:${direction}`, now) ? null : 'rate_limited'
   }
 }
 
