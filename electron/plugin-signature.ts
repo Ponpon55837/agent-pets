@@ -1,6 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { isRecord } from '#shared/utils/value-guards.ts'
-import { isKeyFingerprint } from '#shared/types/id-patterns.ts'
 
 export const PLUGIN_SIGNATURE_FILENAME = 'signature.json'
 export const PLUGIN_SIGNATURE_MAX_BYTES = 4 * 1024
@@ -58,11 +57,6 @@ export function createPluginSignaturePayload(files: ReadonlyMap<string, Uint8Arr
 export function pluginPublicKeyFingerprint(publicKey: Uint8Array): string | null {
   if (!(publicKey instanceof Uint8Array) || publicKey.byteLength !== 32) return null
   return createHash('sha256').update(publicKey).digest('hex').slice(0, 16)
-}
-
-export function formatPluginKeyFingerprint(fingerprint: unknown): string | null {
-  if (!isKeyFingerprint(fingerprint)) return null
-  return fingerprint.match(/.{4}/g)?.join(' ') ?? null
 }
 
 export function verifyPluginSignature(files: ReadonlyMap<string, Uint8Array>): PluginSignatureResult {

@@ -10,7 +10,6 @@ import {
   comparePluginSemver,
   createPluginCatalogGateway,
   isPluginCatalogUrl,
-  isCatalogVersionNewer,
   parsePluginCatalog,
   selectLatestCompatiblePluginVersion,
 } from '../electron/plugin-catalog.ts'
@@ -191,8 +190,6 @@ test('semver selects the latest compatible version and compares prereleases by S
   assert.equal(comparePluginSemver('1.0.0-rc.1', '1.0.0'), -1)
   assert.equal(comparePluginSemver('1.0.0+build.1', '1.0.0+build.2'), 0)
   assert.equal(comparePluginSemver('01.0.0', '1.0.0'), null)
-  assert.equal(isCatalogVersionNewer('1.0.0', '1.1.0'), true)
-  assert.equal(isCatalogVersionNewer('1.1.0', '1.0.0'), false)
 })
 
 test('catalog gateway injects registry and download functions and checks exact size and SHA-256', async () => {

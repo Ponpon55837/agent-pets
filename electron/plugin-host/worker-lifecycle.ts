@@ -71,9 +71,6 @@ export class PluginWorkerLifecycle {
     return this.desired.has(pluginId)
   }
 
-  isRunning(pluginId: string): boolean {
-    return this.running.has(pluginId)
-  }
 
   /** 唯一的「有效 token」定義：收得到 RPC、送得出結果的條件。 */
   currentToken(pluginId: string): string | null {

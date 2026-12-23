@@ -244,10 +244,6 @@ export function selectLatestCompatiblePluginVersion(
   return latest
 }
 
-export function isCatalogVersionNewer(installedVersion: unknown, catalogVersion: unknown): boolean {
-  return (comparePluginSemver(catalogVersion, installedVersion) ?? 0) > 0
-}
-
 export function catalogFingerprintMatches(expected: unknown, actual: unknown): boolean {
   if (expected === undefined) return true
   return isKeyFingerprint(expected)

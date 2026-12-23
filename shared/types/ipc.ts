@@ -72,12 +72,6 @@ export interface AdapterInstallIpcResult {
   error?: string
 }
 
-export interface AdapterUninstallIpcResult {
-  ok: boolean
-  status?: AdapterDetection
-  error?: string
-}
-
 export interface AdapterIntegrationStatusIpcResult {
   adapters: ReadonlyArray<AdapterRuntimeStatus>
 }
