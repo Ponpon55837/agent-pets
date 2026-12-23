@@ -82,9 +82,7 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
   }
 
   async function saveCatalogUrl(): Promise<void> {
-    const previousUrl = snapshot.value?.preferences.catalogUrl ?? ''
     await updateGlobalPreferences({ catalogUrl: catalogUrlDraft.value })
-    if (previousUrl !== snapshot.value?.preferences.catalogUrl) resetCatalog()
   }
 
   async function restoreCatalogUrl(): Promise<void> {

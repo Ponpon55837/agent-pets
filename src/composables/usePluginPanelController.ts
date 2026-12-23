@@ -23,14 +23,14 @@ import { usePluginCatalog } from '#src/composables/plugin/usePluginCatalog.ts'
 import { usePluginPreferences } from '#src/composables/plugin/usePluginPreferences.ts'
 import { usePluginInstall } from '#src/composables/plugin/usePluginInstall.ts'
 import { usePluginInstalledList, type PluginInstalledFilter } from '#src/composables/plugin/usePluginInstalledList.ts'
-import { pluginDetailRequestNonce, takePluginDetailRequest } from '#src/utils/plugin-detail-request.ts'
+import { pluginDetailRequestNonce, takePluginDetailRequest, type PluginDetailRequestSection } from '#src/utils/plugin-detail-request.ts'
 export type { PermissionEntryView, PermissionGroupView } from '#src/utils/plugin-permission-copy.ts'
 export type { PluginInstalledFilter }
 
 let consumedPanelRequestNonce = 0
 
 
-export type PluginDetailSection = 'overview' | 'settings' | 'commands' | 'themes' | 'diagnostics'
+export type PluginDetailSection = PluginDetailRequestSection
 
 // 元件不讀這四個欄位；保留只為了不改對外欄位與型別。
 interface LegacyInitialValues {
