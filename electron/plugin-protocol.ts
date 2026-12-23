@@ -1,7 +1,7 @@
-import { constants as fsConstants } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
+import { contentTypeFor, readRegularFileWithin } from './regular-file.ts'
 
 export const PLUGIN_CONTENT_SECURITY_POLICY = "default-src 'none'; script-src agent-pets://plugin; worker-src data:; connect-src 'none'; img-src agent-pets://plugin; style-src agent-pets://plugin; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 export const PLUGIN_WORKER_CONTENT_SECURITY_POLICY = "default-src 'none'; script-src agent-pets://plugin; worker-src 'none'; connect-src 'none'; img-src agent-pets://plugin; style-src agent-pets://plugin; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
@@ -36,51 +36,27 @@ export interface PluginProtocolRequestLike {
   method?: string
 }
 
-
-function isPathInside(root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate)
-  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
-}
-
-async function readRegularFileWithin(root: string, relativePath: string): Promise<Buffer | null> {
+// 比共用讀檔多兩道限制：只接受乾淨的相對路徑段，且插件根目錄本身不可是符號連結。
+async function readPluginFile(root: string, relativePath: string): Promise<Buffer | null> {
   if (!path.isAbsolute(root) || typeof relativePath !== 'string' || relativePath.length === 0
     || relativePath.length > 512 || relativePath.includes('\\')) return null
-  const segments = relativePath.split('/')
-  if (segments.some(segment => !segment || segment === '.' || segment === '..')) return null
-
-  let handle: Awaited<ReturnType<typeof fs.open>> | null = null
+  if (relativePath.split('/').some(segment => !segment || segment === '.' || segment === '..')) return null
   try {
     const rootStat = await fs.lstat(root)
     if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return null
-    const rootReal = await fs.realpath(root)
-    const candidate = path.resolve(root, ...segments)
-    if (!isPathInside(root, candidate)) return null
-    const candidateStat = await fs.lstat(candidate)
-    if (!candidateStat.isFile() || candidateStat.isSymbolicLink() || candidateStat.size > PLUGIN_PROTOCOL_MAX_FILE_BYTES) return null
-    const candidateReal = await fs.realpath(candidate)
-    if (!isPathInside(rootReal, candidateReal)) return null
-    const noFollow = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0
-    handle = await fs.open(candidateReal, fsConstants.O_RDONLY | noFollow)
-    const openedStat = await handle.stat()
-    if (!openedStat.isFile() || openedStat.size > PLUGIN_PROTOCOL_MAX_FILE_BYTES) return null
-    return await handle.readFile()
   } catch {
     return null
-  } finally {
-    try { await handle?.close() } catch {}
   }
+  return readRegularFileWithin(root, relativePath, PLUGIN_PROTOCOL_MAX_FILE_BYTES)
 }
 
+const PLUGIN_FILE_EXTENSIONS = new Set(['.html', '.js', '.css', '.json', '.png', '.webp'])
+
+// 插件只認得這幾種型別；其餘（含共用表裡的 jpg、woff2）一律當二進位。
 function contentType(relativePath: string): string {
-  switch (path.posix.extname(relativePath).toLowerCase()) {
-    case '.html': return 'text/html; charset=utf-8'
-    case '.js': return 'text/javascript; charset=utf-8'
-    case '.css': return 'text/css; charset=utf-8'
-    case '.json': return 'application/json; charset=utf-8'
-    case '.png': return 'image/png'
-    case '.webp': return 'image/webp'
-    default: return 'application/octet-stream'
-  }
+  return PLUGIN_FILE_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase())
+    ? contentTypeFor(relativePath)
+    : 'application/octet-stream'
 }
 
 function pluginResponse(relativePath: string, bytes: Uint8Array): Response {
@@ -146,8 +122,6 @@ function decodePluginPanelPath(pathname: string): string[] | null {
   return decoded
 }
 
-const PLUGIN_PANEL_ALLOWED_EXTENSIONS = new Set(['.html', '.js', '.css', '.json', '.png', '.webp'])
-
 export function createPluginPanelProtocolHandler(options: PluginPanelProtocolOptions): (request: PluginProtocolRequestLike) => Promise<Response> {
   return async request => {
     if (request.method && request.method !== 'GET') return new Response('Method not allowed', { status: 405 })
@@ -165,12 +139,12 @@ export function createPluginPanelProtocolHandler(options: PluginPanelProtocolOpt
         return pluginPanelResponse('tokens.css', new TextEncoder().encode(options.tokensCss))
       }
       if (!isUuidV4(scope ?? '')
-        || !PLUGIN_PANEL_ALLOWED_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase())) {
+        || !PLUGIN_FILE_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase())) {
         return new Response('Not found', { status: 404 })
       }
       const root = options.pluginRootForToken(scope)
       if (!root) return new Response('Not found', { status: 404 })
-      const data = await readRegularFileWithin(root, relativePath)
+      const data = await readPluginFile(root, relativePath)
       if (!data) return new Response('Not found', { status: 404 })
       return pluginPanelResponse(relativePath, data)
     } catch {
@@ -202,7 +176,7 @@ async function handlePluginHostProtocolRequest(requestUrl: string, options: Plug
     }
     const root = options.pluginRootForToken(tokenOrHost)
     if (!root) return new Response('Not found', { status: 404 })
-    const data = await readRegularFileWithin(root, relativePath)
+    const data = await readPluginFile(root, relativePath)
     if (!data) return new Response('Not found', { status: 404 })
     return pluginHostResponse(relativePath, data, true)
   } catch {
@@ -248,7 +222,7 @@ export async function handlePluginProtocolRequest(requestUrl: string, options: P
     const skinAsset = await options.pluginSkinAssetForId?.(id, relativePath)
     if (skinAsset === null) return new Response('Not found', { status: 404 })
     if (skinAsset) return pluginSkinResponse(skinAsset.data, skinAsset.contentType)
-    const data = await readRegularFileWithin(root, relativePath)
+    const data = await readPluginFile(root, relativePath)
     if (!data) return new Response('Not found', { status: 404 })
     return pluginResponse(relativePath, data)
   } catch {

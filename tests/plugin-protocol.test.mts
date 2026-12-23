@@ -195,3 +195,20 @@ test('plugin panel protocol refuses symlinks and encoded traversal', async () =>
     assert.equal((await handler({ url: `agent-pets://plugin/${token}/ui/link.html`, method: 'GET' })).status, 404)
   })
 })
+
+test('plugin file serving keeps its own type table and refuses a symlinked plugin root', { skip: process.platform === 'win32' }, async context => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-plugin-protocol-'))
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const real = path.join(root, 'real')
+  fs.mkdirSync(real)
+  for (const name of ['a.png', 'a.jpg', 'a.jpeg', 'a.woff2', 'a.bin']) fs.writeFileSync(path.join(real, name), 'x')
+  fs.symlinkSync(real, path.join(root, 'linked'))
+  const serve = (pluginRoot: string, name: string) => handlePluginProtocolRequest(`agent-pets://plugin/sample/${name}`, {
+    pluginRootForId: () => pluginRoot,
+    hostAssets: { 'index.html': '', 'host.js': '', 'worker-bootstrap.js': '' },
+  })
+  const types = await Promise.all(['a.png', 'a.jpg', 'a.jpeg', 'a.woff2', 'a.bin'].map(async name => (await serve(real, name)).headers.get('content-type')))
+  assert.deepEqual(types, ['image/png', ...Array<string>(4).fill('application/octet-stream')])
+  assert.equal((await serve(path.join(root, 'linked'), 'a.png')).status, 404)
+  assert.equal((await serve('relative', 'a.png')).status, 404)
+})
