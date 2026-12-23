@@ -9,7 +9,7 @@ export function usePermissionAudit() {
 
   async function loadAudit(): Promise<void> {
     try {
-      auditEntries.value = (await backend()?.listPermissionAudit?.() ?? []).slice().reverse()
+      auditEntries.value = (await backend()?.listPermissionAudit() ?? []).slice().reverse()
     } catch {
       auditEntries.value = []
     }
@@ -17,7 +17,7 @@ export function usePermissionAudit() {
 
   async function clearAudit(): Promise<void> {
     confirmClearAudit.value = false
-    try { await backend()?.clearPermissionAudit?.() } catch { /* nothing to clear */ }
+    try { await backend()?.clearPermissionAudit() } catch { /* nothing to clear */ }
     await loadAudit()
   }
 

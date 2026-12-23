@@ -252,13 +252,13 @@ onMounted(() => {
   })
   void loadPetOptions()
   removeBadgesListener = followBackend<PluginBadgeView[]>({
-    subscribe: apply => backend()?.onPluginBadgesChanged?.(apply),
-    load: () => backend()?.getPluginBadges?.(),
+    subscribe: apply => backend()?.onPluginBadgesChanged(apply),
+    load: () => backend()?.getPluginBadges(),
     apply: badges => { liveBadges.value = badges },
   })
   removeEventSourceListener = followBackend<PluginEventSourceStatusView[]>({
-    subscribe: apply => backend()?.onPluginEventSourceChanged?.(apply),
-    load: () => backend()?.getPluginEventSourceStatuses?.(),
+    subscribe: apply => backend()?.onPluginEventSourceChanged(apply),
+    load: () => backend()?.getPluginEventSourceStatuses(),
     apply: statuses => { eventSourceStatuses.value = statuses },
   })
 })

@@ -41,12 +41,12 @@ export function usePluginTabs() {
   const refresh = createCoalescedRefresh(async () => {
     const api = backend()
     if (disposed) return
-    if (!api?.getPluginPanelSnapshot) { loading.value = false; return }
+    if (!api) { loading.value = false; return }
     try {
       const result = await api.getPluginPanelSnapshot()
       if (disposed) return
       if (result?.ok) snapshot.value = result.value
-      const feed = await api.listPluginNotifications?.()
+      const feed = await api.listPluginNotifications()
       if (!disposed && feed?.ok) notifications.value = feed.value
     } catch {
       // Keep the last known list; the tab bar must never break the dashboard.
@@ -58,7 +58,7 @@ export function usePluginTabs() {
   // A notifications-changed event only changes the feed; skip the (heavier) plugin snapshot.
   const refreshNotifications = createCoalescedRefresh(async () => {
     const api = backend()
-    if (disposed || !api?.listPluginNotifications) return
+    if (disposed || !api) return
     try {
       const feed = await api.listPluginNotifications()
       if (!disposed && feed?.ok) notifications.value = feed.value
@@ -102,11 +102,11 @@ export function usePluginTabs() {
   onMounted(() => {
     void refresh()
     const api = backend()
-    const off1 = api?.onPluginNotificationsChanged?.(() => { void refreshNotifications() })
+    const off1 = api?.onPluginNotificationsChanged(() => { void refreshNotifications() })
     if (off1) cleanups.push(off1)
     cleanups.push(followBackend<PluginBadgeView[]>({
-      subscribe: apply => api?.onPluginBadgesChanged?.(apply),
-      load: () => api?.getPluginBadges?.(),
+      subscribe: apply => api?.onPluginBadgesChanged(apply),
+      load: () => api?.getPluginBadges(),
       apply: badges => { liveBadges.value = badges },
     }))
     window.addEventListener('focus', onFocus)

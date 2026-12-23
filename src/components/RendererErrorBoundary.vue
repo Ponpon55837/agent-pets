@@ -14,7 +14,7 @@ onErrorCaptured(() => {
 
 function reload() {
   const api = backend()
-  if (api?.reloadRenderer) api.reloadRenderer()
+  if (api) api.reloadRenderer()
   else window.location.reload()
 }
 </script>

@@ -154,8 +154,8 @@ export function useShimejiBehavior() {
     document.addEventListener('visibilitychange', restart)
 
     cleanupPowerSave = followBackend<boolean>({
-      subscribe: apply => backend()?.onPowerSaveStateUpdated?.(apply),
-      load: () => backend()?.getPowerSaveState?.(),
+      subscribe: apply => backend()?.onPowerSaveStateUpdated(apply),
+      load: () => backend()?.getPowerSaveState(),
       apply: next => { mainPowerSave.value = next },
     })
     updatePowerSave()

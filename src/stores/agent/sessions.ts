@@ -211,10 +211,10 @@ export function useSessions(deps: SessionsDeps) {
   /** The main process holds the path and app id. */
   async function runSessionJump(key: string, action: SessionJumpAction): Promise<SessionJumpResult> {
     const session = sessionIndex.get(key)
-    const run = backend()?.runSessionJump
-    if (!session || !run) return { ok: false, error: 'unknown_session' }
+    const api = backend()
+    if (!session || !api) return { ok: false, error: 'unknown_session' }
     try {
-      return await run({ action, source: session.source, sessionId: session.sessionId })
+      return await api.runSessionJump({ action, source: session.source, sessionId: session.sessionId })
     } catch {
       return { ok: false, error: 'failed' }
     }

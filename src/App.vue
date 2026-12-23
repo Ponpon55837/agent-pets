@@ -34,7 +34,7 @@ function closeWizard() {
 
 async function maybeStartOnboarding(): Promise<boolean> {
   const api = backend()
-  if (!api?.getOnboardingState) return false
+  if (!api) return false
   try {
     const state = await api.getOnboardingState()
     if (!state || state.completedAt !== undefined || state.skippedAt !== undefined) return false
@@ -116,22 +116,22 @@ onMounted(() => {
   document.documentElement.style.setProperty('--pet-cell-w', `${PET_CELL_WIDTH}px`)
 
   const electronAPI = backend()
-  track(electronAPI?.onAgentStatusEvent?.((event) => {
+  track(electronAPI?.onAgentStatusEvent((event) => {
     const cue = store.handleEvent(event)
     if (cue) playCueIfAllowed(cue)
   }))
-  void electronAPI?.getSessionSnapshot?.()
+  void electronAPI?.getSessionSnapshot()
     .then((entries: unknown) => { store.restoreSessionSnapshot(entries) })
     .catch(() => {})
-  track(electronAPI?.onPresentationIntent?.((intent: unknown) => { store.handlePresentationIntent(intent) }))
-  track(electronAPI?.onPluginFeedItem?.((item: unknown) => { store.handlePluginFeedItem(item) }))
+  track(electronAPI?.onPresentationIntent((intent: unknown) => { store.handlePresentationIntent(intent) }))
+  track(electronAPI?.onPluginFeedItem((item: unknown) => { store.handlePluginFeedItem(item) }))
   track(followBackend<unknown>({
-    subscribe: apply => electronAPI?.onPluginFeedUnreadCount?.(apply),
-    load: () => electronAPI?.getPluginFeedUnreadCount?.(),
+    subscribe: apply => electronAPI?.onPluginFeedUnreadCount(apply),
+    load: () => electronAPI?.getPluginFeedUnreadCount(),
     apply: count => store.setPluginFeedUnreadCount(count),
   }))
-  track(electronAPI?.onPluginSkinsChanged?.((removedPetIds: unknown) => { void store.handlePluginSkinsChanged(removedPetIds) }))
-  if (electronAPI?.getOnboardingState) {
+  track(electronAPI?.onPluginSkinsChanged((removedPetIds: unknown) => { void store.handlePluginSkinsChanged(removedPetIds) }))
+  if (electronAPI) {
     void maybeStartOnboarding().then((needed) => {
       if (!needed) return
       if (isPanelWindow) {
@@ -143,23 +143,23 @@ onMounted(() => {
     })
   }
   if (isPanelWindow) {
-    track(electronAPI?.onPanelOpened?.((options: { restore: boolean }) => { store.handlePanelOpened(options) }))
-    track(electronAPI?.onPanelOpenSettings?.(() => { store.openSettings() }))
+    track(electronAPI?.onPanelOpened((options: { restore: boolean }) => { store.handlePanelOpened(options) }))
+    track(electronAPI?.onPanelOpenSettings(() => { store.openSettings() }))
   }
-  track(electronAPI?.onDesktopPreferencesUpdated?.((preferences: DesktopPreferences) => { store.applyDesktopPreferences(preferences) }))
-  track(electronAPI?.onPetWindowModeUpdated?.((state: unknown) => { store.setPetWindowModeState(state) }))
-  track(electronAPI?.onProgressionUpdated?.((snapshot: unknown) => { store.setProgressionSnapshot(snapshot) }))
-  track(electronAPI?.onProgressionAwarded?.((event: unknown) => { store.handleProgressionAwarded(event) }))
-  track(electronAPI?.onAchievementsUpdated?.((snapshot: AchievementSnapshot) => { store.setAchievementsSnapshot(snapshot) }))
-  track(electronAPI?.onAchievementUnlocked?.((unlock: AchievementUnlock) => { store.handleAchievementUnlocked(unlock) }))
-  track(electronAPI?.onPermissionRequestsUpdated?.((requests: unknown) => { store.setPermissionRequests(requests) }))
+  track(electronAPI?.onDesktopPreferencesUpdated((preferences: DesktopPreferences) => { store.applyDesktopPreferences(preferences) }))
+  track(electronAPI?.onPetWindowModeUpdated((state: unknown) => { store.setPetWindowModeState(state) }))
+  track(electronAPI?.onProgressionUpdated((snapshot: unknown) => { store.setProgressionSnapshot(snapshot) }))
+  track(electronAPI?.onProgressionAwarded((event: unknown) => { store.handleProgressionAwarded(event) }))
+  track(electronAPI?.onAchievementsUpdated((snapshot: AchievementSnapshot) => { store.setAchievementsSnapshot(snapshot) }))
+  track(electronAPI?.onAchievementUnlocked((unlock: AchievementUnlock) => { store.handleAchievementUnlocked(unlock) }))
+  track(electronAPI?.onPermissionRequestsUpdated((requests: unknown) => { store.setPermissionRequests(requests) }))
   void store.initializePermissionRequests()
   void store.initializeDesktopPreferences()
   void store.initializePetWindowMode()
   void store.initializeProgression()
   void store.initializeAchievements()
-  track(electronAPI?.onQuotaUsageUpdated?.((usage: unknown) => { store.setQuotaUsage(usage) }))
-  if (!isPanelWindow && electronAPI?.setMousePassthrough) {
+  track(electronAPI?.onQuotaUsageUpdated((usage: unknown) => { store.setQuotaUsage(usage) }))
+  if (!isPanelWindow && electronAPI) {
     passthrough.start()
     cleanups.push(passthrough.stop)
   }

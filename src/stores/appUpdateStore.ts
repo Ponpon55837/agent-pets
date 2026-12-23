@@ -26,12 +26,12 @@ export const useAppUpdateStore = defineStore('appUpdate', () => {
   }
 
   async function refresh(): Promise<void> {
-    try { apply(await backend()?.getAppUpdateState?.()) } catch { /* 保持目前畫面 */ }
+    try { apply(await backend()?.getAppUpdateState()) } catch { /* 保持目前畫面 */ }
   }
 
   async function setEnabled(enabled: boolean): Promise<void> {
     notice.value = null
-    try { apply(await backend()?.setAppUpdateEnabled?.(enabled)) } catch { await refresh() }
+    try { apply(await backend()?.setAppUpdateEnabled(enabled)) } catch { await refresh() }
   }
 
   async function checkNow(): Promise<void> {
@@ -39,7 +39,7 @@ export const useAppUpdateStore = defineStore('appUpdate', () => {
     checking.value = true
     notice.value = null
     try {
-      const response = await backend()?.checkAppUpdate?.()
+      const response = await backend()?.checkAppUpdate()
       if (response) {
         apply(response.state)
         if (response.outcome === 'rate_limited') notice.value = 'rate_limited'
@@ -54,7 +54,7 @@ export const useAppUpdateStore = defineStore('appUpdate', () => {
   async function openRelease(): Promise<void> {
     notice.value = null
     try {
-      if (!(await backend()?.openAppUpdateRelease?.())) notice.value = 'open_failed'
+      if (!(await backend()?.openAppUpdateRelease())) notice.value = 'open_failed'
     } catch {
       notice.value = 'open_failed'
     }

@@ -15,18 +15,18 @@ export function useProjectPets() {
 
   // Project-pet IPC is panel-only (main rejects other senders), so panel callers refresh explicitly.
   async function refreshProjectPets(): Promise<ProjectPetView[]> {
-    if (backend()?.getProjectPetsEnabled) {
-      try {
-        projectPetsEnabled.value = await backend()!.getProjectPetsEnabled()
-      } catch {
-        projectPetsEnabled.value = false
-      }
+    const api = backend()
+    if (!api) return projectPets.value
+    try {
+      projectPetsEnabled.value = await api.getProjectPetsEnabled()
+    } catch {
+      projectPetsEnabled.value = false
     }
-    if (!backend()?.listProjectPets || !projectPetsEnabled.value) return projectPets.value
+    if (!projectPetsEnabled.value) return projectPets.value
     projectPetsLoading.value = true
     projectPetsError.value = ''
     try {
-      const list = await backend()!.listProjectPets()
+      const list = await api.listProjectPets()
       projectPets.value = Array.isArray(list) ? list : []
     } catch (error) {
       projectPetsError.value = failureText(error)
@@ -37,9 +37,10 @@ export function useProjectPets() {
   }
 
   async function setProjectPetsEnabled(enabled: boolean): Promise<boolean> {
-    if (!backend()?.setProjectPetsEnabled) return false
+    const api = backend()
+    if (!api) return false
     try {
-      projectPetsEnabled.value = await backend()!.setProjectPetsEnabled(enabled)
+      projectPetsEnabled.value = await api.setProjectPetsEnabled(enabled)
     } catch {
       return false
     }
@@ -49,10 +50,11 @@ export function useProjectPets() {
   }
 
   async function addProjectPet(): Promise<boolean> {
-    if (!backend()?.pickProjectPet) return false
+    const api = backend()
+    if (!api) return false
     projectPetsError.value = ''
     try {
-      const result = await backend()!.pickProjectPet()
+      const result = await api.pickProjectPet()
       if (!result.ok) {
         if (result.error !== 'cancelled') projectPetsError.value = t('projectPetsUnavailable')
         return false
@@ -68,10 +70,11 @@ export function useProjectPets() {
   }
 
   async function setProjectPetBinding(projectId: string, petId: string | null): Promise<boolean> {
-    if (!backend()?.setProjectPetBinding) return false
+    const api = backend()
+    if (!api) return false
     projectPetsError.value = ''
     try {
-      const result = await backend()!.setProjectPetBinding(projectId, petId)
+      const result = await api.setProjectPetBinding(projectId, petId)
       if (!result.ok) {
         projectPetsError.value = t('projectPetsUnavailable')
         return false
@@ -86,10 +89,11 @@ export function useProjectPets() {
   }
 
   async function removeProjectPet(projectId: string): Promise<boolean> {
-    if (!backend()?.archiveProjectPet) return false
+    const api = backend()
+    if (!api) return false
     projectPetsError.value = ''
     try {
-      const result = await backend()!.archiveProjectPet(projectId)
+      const result = await api.archiveProjectPet(projectId)
       if (!result.ok) {
         projectPetsError.value = t('projectPetsUnavailable')
         return false

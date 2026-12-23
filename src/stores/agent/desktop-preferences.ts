@@ -122,13 +122,14 @@ export function useDesktopPreferences(deps: DesktopPreferencesDeps) {
   }
 
   async function initializeDesktopPreferences() {
-    if (!backend()?.initializeDesktopPreferences) {
+    const api = backend()
+    if (!api) {
       desktopPreferencesReady.value = true
       return
     }
     try {
       applyDesktopPreferences(
-        await backend()!.initializeDesktopPreferences(soundEnabled.value),
+        await api.initializeDesktopPreferences(soundEnabled.value),
       )
     } catch {
       console.error('Failed to initialize desktop preferences')
@@ -136,8 +137,9 @@ export function useDesktopPreferences(deps: DesktopPreferencesDeps) {
   }
 
   function updateDesktopPreferences(patch: DesktopPreferencesPatch) {
-    if (!backend()?.setDesktopPreferences) return
-    void backend()!.setDesktopPreferences(patch)
+    const api = backend()
+    if (!api) return
+    void api.setDesktopPreferences(patch)
       .then(applyDesktopPreferences)
       .catch(() => {
         console.error('Failed to update desktop preferences')
@@ -197,7 +199,7 @@ export function useDesktopPreferences(deps: DesktopPreferencesDeps) {
   }
 
   function openLoginItemsSettings() {
-    void backend()?.openLoginItemsSettings?.().catch(() => {})
+    void backend()?.openLoginItemsSettings().catch(() => {})
   }
 
   return {
