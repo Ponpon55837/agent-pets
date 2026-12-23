@@ -18,6 +18,7 @@ test('agent session store keeps the existing bounded eviction and presentation b
 test('status panel preserves dashboard and settings navigation contracts', () => {
   const source = [
     '../src/components/StatusPanel.vue',
+    '../src/composables/usePanelHostRequests.ts',
     '../src/components/status-panel/StatusPanelSessions.vue',
     '../src/components/status-panel/StatusPanelUsage.vue',
     '../src/components/status-panel/StatusPanelHistory.vue',

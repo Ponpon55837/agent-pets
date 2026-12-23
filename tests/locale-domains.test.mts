@@ -50,6 +50,7 @@ test('every theme-editor key is used: literally, or through the colour, pill, st
   const text = [
     ...readdirSync(sourceRoot).filter(name => name.endsWith('.vue')).map(name => readFileSync(join(sourceRoot, name), 'utf8')),
     readFileSync(join(import.meta.dirname, '..', 'src', 'utils', 'panel-theme-issue-text.ts'), 'utf8'),
+    readFileSync(join(import.meta.dirname, '..', 'src', 'composables', 'usePanelThemeEditor.ts'), 'utf8'),
   ].join('\n')
   const dynamic = new Set<string>([
     ...USER_PANEL_THEME_COLOR_KEYS.flatMap(key => [`themeEditor.key.${key}`, `themeEditor.usage.${key}`]),
