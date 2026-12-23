@@ -23,8 +23,7 @@ async function setup(t: TestContext) {
   const port = await freePort()
   const marker: string[] = []
   const received: AgentStatusEvent[] = []
-  let onListening!: () => void
-  const listening = new Promise<void>(resolve => { onListening = resolve })
+  const { promise: listening, resolve: onListening } = Promise.withResolvers<void>()
   const errors = t.mock.method(console, 'error', () => undefined)
   const ingress = createEventIngress({
     windows: fakeWindowPair({}),

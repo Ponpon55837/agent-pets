@@ -9,19 +9,12 @@ import { parsePetZip, parseUntrustedJson, type ParsedPetKit, type ParsePetZipOpt
 import { PET_IMPORT_STAGING_DIRNAME, PetImportStaging } from '../electron/pet-import/staging.ts'
 import { linkDirectory } from './support/fs-capabilities.mts'
 import { removeTempTree, tempDirectory } from './support/temp-dir.mts'
+import { pngHeader } from './support/png-header.mts'
 
 const text = (value: string) => new TextEncoder().encode(value)
 
-function png(width: number, height: number): Uint8Array {
-  const bytes = new Uint8Array(64)
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
-  new DataView(bytes.buffer).setUint32(16, width)
-  new DataView(bytes.buffer).setUint32(20, height)
-  return bytes
-}
-
-const V1 = png(1536, 208 * 9)
-const V2 = png(1536, 208 * 11)
+const V1 = pngHeader(1536, 208 * 9, 64)
+const V2 = pngHeader(1536, 208 * 11, 64)
 
 const OPTIONS: ParsePetZipOptions = {
   limits: { maxZipBytes: 10 * 1024 * 1024, maxEntries: 64, maxUncompressedBytes: 25 * 1024 * 1024, maxJsonBytes: 256 * 1024, maxImageBytes: 20 * 1024 * 1024 },
@@ -113,7 +106,7 @@ test('rejects ambiguous, oversized or hostile kits before writing anything', () 
   assert.deepEqual(parsePetZip(kit({ id: 'x' }, {}), OPTIONS), { ok: false, error: 'No spritesheet image found in this zip' })
   const bigJson = parsePetZip(zipSync({ 'pet.json': text(`{"pad":"${'a'.repeat(300 * 1024)}"}`), 'a.png': V2 }), OPTIONS)
   assert.deepEqual(bigJson, { ok: false, error: 'pet.json exceeds the 256 KB safety limit' })
-  assert.equal(parsePetZip(kit({ id: 'x' }, { 'a.png': png(192 * 32, 208 * 64) }), OPTIONS).ok, false)
+  assert.equal(parsePetZip(kit({ id: 'x' }, { 'a.png': pngHeader(192 * 32, 208 * 64, 64) }), OPTIONS).ok, false)
   assert.equal(parsePetZip(zipSync({ '../pet.json': text('{}'), 'a.png': V2 }), OPTIONS).ok, false)
   const mac = parsed({ id: 'mac' }, { '__MACOSX/._a.png': text('junk'), 'a.png': V2 })
   assert.equal(mac.atlas.version, 2)

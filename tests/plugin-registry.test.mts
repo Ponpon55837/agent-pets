@@ -8,6 +8,7 @@ import { strToU8, zipSync } from 'fflate'
 import { PLUGIN_ARCHIVE_MAX_BYTES, PLUGIN_PENDING_PLANS_MAX_BYTES, PluginRegistry } from '../electron/plugin-registry.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { tempDirectory } from './support/temp-dir.mts'
+import { pluginArchive } from './support/plugin-fixtures.mts'
 
 function makeArchive(options: {
   version?: string
@@ -39,14 +40,13 @@ function makeArchive(options: {
     },
   }
   const entries: Record<string, string | Uint8Array> = {
-    'plugin.json': JSON.stringify(manifest),
     'dist/main.js': 'export default { activate() {} }',
     ...(options.extraFiles ?? {}),
   }
   if (options.icon) entries[options.icon] = options.icon.endsWith('.png')
     ? new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     : new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])
-  return zipSync(Object.fromEntries(Object.entries(entries).map(([name, data]) => [name, typeof data === 'string' ? strToU8(data) : data])))
+  return pluginArchive(manifest, entries)
 }
 
 function plan(registry: PluginRegistry, archive: Uint8Array) {

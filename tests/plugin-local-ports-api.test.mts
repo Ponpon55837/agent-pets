@@ -15,13 +15,14 @@ import { PluginRegistry } from '../electron/plugin-registry.ts'
 import type { PluginManifest } from '#shared/types/plugin.ts'
 import { PLUGIN_ERROR_CODES } from '#shared/types/plugin-errors.ts'
 import { tempDirectory } from './support/temp-dir.mts'
+import { testManifest } from './support/plugin-fixtures.mts'
 import type { TestContext } from 'node:test'
 
 const NAME = { 'zh-TW': '埠', 'en-US': 'Ports' }
 const fixtureDirectory = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'plugins', 'evil-local-ports-exfil')
 
 function manifestOf(permissions: PluginManifest['permissions']): PluginManifest {
-  return { id: 'sample', name: NAME, version: '1.0.0', apiVersion: '1', author: 'Test', entry: 'dist/main.js', permissions, contributes: {} }
+  return testManifest({ name: NAME, entry: 'dist/main.js', permissions })
 }
 
 function brokerFor(t: TestContext, manifest: PluginManifest, options: { enabled?: boolean; onPortsList?: (pluginId: string) => unknown } = {}) {

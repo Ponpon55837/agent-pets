@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import test from 'node:test'
-import { strToU8, zipSync } from 'fflate'
 import { PluginRegistry } from '../electron/plugin-registry.ts'
 import { grantedPermissionUnits as permissionUnits } from '#shared/utils/plugin-permission-units.ts'
 import { groupPermissionUnits, permissionUnitsOfPlan } from '../src/utils/plugin-permissions.ts'
@@ -10,6 +9,7 @@ import { PLUGIN_CONTRIBUTION_REGISTRY } from '#shared/types/plugin.ts'
 import type { PluginManifest, PluginPanelThemeContribution, PluginPanelThemeFontFace, PluginSkinContribution } from '#shared/types/plugin.ts'
 import { tempDirectory } from './support/temp-dir.mts'
 import { invalid } from './support/invalid.mts'
+import { pluginArchive, testManifest } from './support/plugin-fixtures.mts'
 
 // 主行程的結果寫進 registry.json 的 grantedPermissions.units 並決定更新是否需重新同意，所以任何字串、排序或去重的變化都是授權變更。
 
@@ -124,11 +124,8 @@ test('the registry turns any other true permission key into its own unit', () =>
 })
 
 function archive(version: string, permissions: Record<string, unknown>, contributes: Record<string, unknown>): Uint8Array {
-  const manifest = {
-    id: 'units-plugin', name: { 'zh-TW': '權限', 'en-US': 'Units' }, version, apiVersion: '1', author: 'Test',
-    entry: 'dist/main.js', permissions, contributes,
-  }
-  return zipSync({ 'plugin.json': strToU8(JSON.stringify(manifest)), 'dist/main.js': strToU8('export default {}') })
+  const manifest = testManifest({ id: 'units-plugin', name: { 'zh-TW': '權限', 'en-US': 'Units' }, version, entry: 'dist/main.js' })
+  return pluginArchive({ ...manifest, permissions, contributes }, { 'dist/main.js': 'export default {}' })
 }
 
 function plan(registry: PluginRegistry, data: Uint8Array) {

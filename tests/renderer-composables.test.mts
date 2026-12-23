@@ -92,9 +92,9 @@ afterEach(() => installBackend(undefined))
 
 test('useBusyTask ignores re-entry, resets after a throw and reports it', async () => {
   const task = useBusyTask('')
-  let release!: () => void
+  const { promise: pending, resolve: release } = Promise.withResolvers<void>()
   let failures = 0
-  const first = task.run('a', () => new Promise<void>(resolve => { release = resolve }), () => { failures += 1 })
+  const first = task.run('a', () => pending, () => { failures += 1 })
   assert.equal(task.busy.value, 'a')
   await task.run('b', async () => assert.fail('re-entered'), () => { failures += 1 })
   release()

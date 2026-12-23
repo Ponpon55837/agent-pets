@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import test from 'node:test'
-import { strToU8, unzipSync, zipSync } from 'fflate'
+import { strToU8, unzipSync } from 'fflate'
 import { parsePluginManifest } from '../electron/plugin-manifest.ts'
 import { PluginRegistry } from '../electron/plugin-registry.ts'
 import { isCatalogVersionAppCompatible, parsePluginCatalog, selectLatestCompatiblePluginVersion } from '../electron/plugin-catalog.ts'
@@ -13,6 +13,7 @@ import { pluginCapabilities } from '../src/utils/plugin-capabilities.ts'
 import { SETTINGS_ENTRIES, searchSettings } from '../src/utils/settingsRegistry.ts'
 import { DARK_COLORS, LIGHT_COLORS, manifest, png, theme, webp, woff2 } from './support/panel-theme-fixtures.mts'
 import { tempDirectory } from './support/temp-dir.mts'
+import { pluginArchive } from './support/plugin-fixtures.mts'
 import type { TestContext } from 'node:test'
 
 function userDataRegistry(t: TestContext): { directory: string; registry: PluginRegistry } {
@@ -20,9 +21,8 @@ function userDataRegistry(t: TestContext): { directory: string; registry: Plugin
   return { directory, registry: new PluginRegistry(directory) }
 }
 
-function archive(rawManifest: unknown, files: Record<string, Uint8Array> = {}): Uint8Array {
-  return zipSync({ 'plugin.json': strToU8(JSON.stringify(rawManifest)), ...files }, { level: 0 })
-}
+// 不壓縮，大小上限的案例才量得到原始位元組。
+const archive = (manifest: unknown, files: Record<string, Uint8Array> = {}) => pluginArchive(manifest, files, { level: 0 })
 
 const imageTheme = (extra: Record<string, unknown> = {}) => theme({
   fonts: [{ id: 'body', src: 'fonts/body.woff2' }],

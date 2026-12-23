@@ -354,8 +354,7 @@ test('plugin panel refuses to attach a view without valid frame bounds', async (
 })
 
 test('stale close after a rapid close-open cannot close the newer panel', async () => {
-  let finishFirstLoad: () => void = () => undefined
-  const firstLoad = new Promise<void>(resolve => { finishFirstLoad = resolve })
+  const { promise: firstLoad, resolve: finishFirstLoad } = Promise.withResolvers<void>()
   const fake = fakeController({ loadURL: (_url, viewIndex) => viewIndex === 0 ? firstLoad : Promise.resolve() })
   const firstOpen = fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
   await settleSessionSetup()

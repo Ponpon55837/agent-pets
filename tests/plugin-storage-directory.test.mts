@@ -2,25 +2,22 @@ import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import test from 'node:test'
-import { strToU8, zipSync } from 'fflate'
 import { PluginBroker } from '../electron/plugin-broker.ts'
 import { PluginFeedController } from '../electron/plugin-feed.ts'
 import { PluginRegistry } from '../electron/plugin-registry.ts'
 import { PLUGIN_STORAGE_DIRECTORY_NAMES, pluginStorageDirectoryName } from '../electron/plugin-storage-directory.ts'
 import type { PluginManifest } from '#shared/types/plugin.ts'
 import { tempDirectory } from './support/temp-dir.mts'
+import { PLUGIN_VERSION, pluginArchive, testManifest } from './support/plugin-fixtures.mts'
 
 const NAME = { 'zh-TW': '測試', 'en-US': 'Test' }
 
-function manifestOf(permissions: PluginManifest['permissions']): PluginManifest {
-  return { id: 'sample', name: NAME, version: '1.0.0', apiVersion: '1', author: 'Test', entry: 'dist/main.js', permissions, contributes: {} }
+function manifestOf(permissions: PluginManifest['permissions'], version = PLUGIN_VERSION): PluginManifest {
+  return testManifest({ name: NAME, version, entry: 'dist/main.js', permissions })
 }
 
 function archive(version: string, permissions: Record<string, unknown>): Uint8Array {
-  return zipSync({
-    'plugin.json': strToU8(JSON.stringify({ id: 'sample', name: NAME, version, apiVersion: '1', author: 'Test', entry: 'dist/main.js', permissions, contributes: {} })),
-    'dist/main.js': strToU8('export default {}'),
-  })
+  return pluginArchive(manifestOf(permissions as PluginManifest['permissions'], version), { 'dist/main.js': 'export default {}' })
 }
 
 test('storage directory is a pure function of the manifest', () => {

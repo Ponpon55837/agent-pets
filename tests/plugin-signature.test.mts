@@ -13,6 +13,7 @@ import {
 } from '../electron/plugin-signature.ts'
 import { PluginRegistry } from '../electron/plugin-registry.ts'
 import { tempDirectory } from './support/temp-dir.mts'
+import { testManifest } from './support/plugin-fixtures.mts'
 
 function createTestKeyPair() {
   const pair = generateKeyPairSync('ed25519')
@@ -43,16 +44,13 @@ function signedFiles(pair: ReturnType<typeof createTestKeyPair>): Map<string, Ui
 
 function makeArchive(version: string, pair?: ReturnType<typeof createTestKeyPair>): Uint8Array {
   const files = new Map<string, Uint8Array>([
-    ['plugin.json', strToU8(JSON.stringify({
+    ['plugin.json', strToU8(JSON.stringify(testManifest({
       id: 'sample-plugin',
       name: { 'zh-TW': '測試插件', 'en-US': 'Sample Plugin' },
       version,
-      apiVersion: '1',
       author: 'Test Author',
       entry: 'dist/main.js',
-      permissions: {},
-      contributes: {},
-    }))],
+    })))],
     ['dist/main.js', strToU8('export default { activate() {} }')],
   ])
   if (pair) files.set('signature.json', signatureBytes(files, pair))

@@ -320,8 +320,7 @@ test('the eleventh call inside 60 seconds is rate_limited and the window slides'
 })
 
 test('a pending dialog blocks a concurrent call from the same plugin', async () => {
-  let release: (value: boolean) => void = () => {}
-  const gate = new Promise<boolean>(resolve => { release = resolve })
+  const { promise: gate, resolve: release } = Promise.withResolvers<boolean>()
   const controller = new PluginLocalPortsController({
     getContext: () => ({ enabled: true, pluginsEnabled: true, list: true, openInBrowser: false, terminate: true }),
     inventory: { list: async () => ({ entries: [entry({})], truncated: false, capturedAt: START, platformSupport: 'stable' }) },

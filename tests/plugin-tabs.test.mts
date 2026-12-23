@@ -10,6 +10,7 @@ import type {
   PluginPanelThemeContribution, PluginSkinContribution,
 } from '#shared/types/plugin.ts'
 import { overflowState, pageScrollDelta, scrollLeftToReveal, wheelScrollDelta } from '../src/utils/tab-overflow.ts'
+import { testManifest } from './support/plugin-fixtures.mts'
 
 type Snap = Parameters<typeof visiblePluginTabPlugins>[0]
 
@@ -18,7 +19,7 @@ function text(value: string): PluginLocalizedText {
 }
 
 function manifestOf(id: string, contributes: PluginContributions): PluginManifest {
-  return { id, name: text(id), version: '1.0.0', apiVersion: '1', author: 'test', permissions: {}, contributes }
+  return testManifest({ id, name: text(id), contributes })
 }
 
 const skin: PluginSkinContribution = { id: 'fox', displayName: text('fox'), spritesheet: 'fox.png', kind: 'animal' }
