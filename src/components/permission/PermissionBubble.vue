@@ -11,11 +11,11 @@ import PermissionDetails from '#src/components/permission/PermissionDetails.vue'
 import PermissionCountdown from '#src/components/permission/PermissionCountdown.vue'
 import PermissionQueueOverview from '#src/components/permission/PermissionQueueOverview.vue'
 import { usePermissionClickGuard } from '#src/components/permission/usePermissionClickGuard.ts'
-import { usePermissionClock } from '#src/components/permission/usePermissionClock.ts'
+import { useNow } from '#src/composables/useNow.ts'
 import { usePermissionKeyboard } from '#src/components/permission/usePermissionKeyboard.ts'
 
 const store = useAgentStore()
-const now = usePermissionClock()
+const now = useNow()
 const request = computed(() => store.permissionRequest)
 const outcome = computed(() => store.permissionOutcome)
 

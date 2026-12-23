@@ -3,6 +3,10 @@ import { backend } from '#src/backend.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
 import type { ProjectPetView } from '#shared/types/project-pet.ts'
 
+function failureText(error: unknown): string {
+  return translateBackendError(error instanceof Error ? error.message : t('projectPetsUnavailable'))
+}
+
 export function useProjectPets() {
   const projectPets = ref<ProjectPetView[]>([])
   const projectPetsLoading = ref(false)
@@ -25,7 +29,7 @@ export function useProjectPets() {
       const list = await backend()!.listProjectPets()
       projectPets.value = Array.isArray(list) ? list : []
     } catch (error) {
-      projectPetsError.value = translateBackendError(error instanceof Error ? error.message : t('projectPetsUnavailable'))
+      projectPetsError.value = failureText(error)
     } finally {
       projectPetsLoading.value = false
     }
@@ -58,7 +62,7 @@ export function useProjectPets() {
       else projectPets.value = [result.project, ...projectPets.value]
       return true
     } catch (error) {
-      projectPetsError.value = translateBackendError(error instanceof Error ? error.message : t('projectPetsUnavailable'))
+      projectPetsError.value = failureText(error)
       return false
     }
   }
@@ -76,7 +80,7 @@ export function useProjectPets() {
       if (index >= 0) projectPets.value[index] = result.project
       return true
     } catch (error) {
-      projectPetsError.value = translateBackendError(error instanceof Error ? error.message : t('projectPetsUnavailable'))
+      projectPetsError.value = failureText(error)
       return false
     }
   }
@@ -93,7 +97,7 @@ export function useProjectPets() {
       projectPets.value = projectPets.value.filter(project => project.projectId !== projectId)
       return true
     } catch (error) {
-      projectPetsError.value = translateBackendError(error instanceof Error ? error.message : t('projectPetsUnavailable'))
+      projectPetsError.value = failureText(error)
       return false
     }
   }
