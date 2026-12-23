@@ -84,7 +84,8 @@ export function usePets(deps: PetsDeps) {
     if (routedPetId && routedWasRemoved) activeRemovedIds.add(routedPetId)
 
     await loadPets()
-    if (selectedWasRemoved || routedWasRemoved) setPet(DEFAULT_PET_ID)
+    // 只退回被移除的那個選擇；路由指定的寵物消失時 activePetId 本來就會退回。
+    if (selectedWasRemoved) setPet(DEFAULT_PET_ID)
     for (const [familyKey] of removedFamilyEntries) setFamilyPet(familyKey, DEFAULT_PET_ID)
 
     if (activeRemovedIds.size > 0) {

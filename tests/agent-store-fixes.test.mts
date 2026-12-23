@@ -51,3 +51,13 @@ test('a status line never names a routed pet that is not installed', () => {
   assert.equal(store.familyLines[0].petId, 'mine')
   assert.equal(store.activePetId, 'mine')
 })
+
+test('removing a routed plugin pet keeps the pet the user chose', async () => {
+  const { store, storage } = open({ api: { loadPets: () => Promise.resolve([pet('mine')]) } })
+  store.pets = [pet('mine'), pet('plugin:alpha:cat')]
+  store.setPet('mine')
+  store.handleEvent(event('s', 'thinking', { routedPetId: 'plugin:alpha:cat' }))
+  await store.handlePluginSkinsChanged(['plugin:alpha:cat'])
+  assert.equal(store.selectedPet, 'mine')
+  assert.equal(storage.getItem('agent-pet-id'), 'mine')
+})
