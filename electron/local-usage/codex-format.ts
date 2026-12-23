@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { safeModelId } from '../history.ts'
+import { safeModelId } from '../history/values.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import { outputCount, parseObject, text, timestamp, token, usageId, type ParsedUsage, type UsageLinePosition, type UsageLogFormat } from './format.ts'
 

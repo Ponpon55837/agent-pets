@@ -25,7 +25,7 @@ import {
 } from '#shared/types/agent.ts'
 import { AGENT_ADAPTER_REGISTRY } from '#shared/types/agent-adapter.ts'
 import { classifyNotification } from '../electron/notification-policy.ts'
-import { localUsageKeySource } from '../electron/history-sessions.ts'
+import { localUsageKeySource } from '../electron/history/values.ts'
 import { PLUGIN_EVENT_SOURCE_RESERVED_FAMILIES } from '../electron/plugin-event-source.ts'
 import { PERMISSION_ADAPTER_SOURCES } from '../electron/permission-adapter-server.ts'
 import { normalizeAgentStatusEvent } from '../electron/event-normalizer.ts'

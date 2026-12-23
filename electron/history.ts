@@ -10,7 +10,7 @@ import type {
 } from '#shared/types/history.ts'
 import { localDateKey } from '#shared/utils/local-date.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
-import type { AchievementCompletedSessionFact } from './achievements.ts'
+import type { AchievementCompletedSessionFact } from './achievements/rules.ts'
 import { forEachCompletedSession, rebuildDailyStats } from './history/aggregates.ts'
 import { ACHIEVEMENT_RECONCILED_KEY, readMetadata, writeMetadata } from './history/metadata.ts'
 import {
@@ -30,9 +30,6 @@ import { historySchemaSteps } from './history/schema.ts'
 import { SessionSearchIndex } from './history/search-index.ts'
 import { isHistorySessionId } from './history/session-query.ts'
 import { asInteger, type SqlitePragmaState, SqliteStore } from './storage/sqlite.ts'
-
-export { safeModelId } from './history/values.ts'
-export { trimQueuedEvents } from './history/queue.ts'
 
 export interface HistoryStoreOptions {
   now?: () => number

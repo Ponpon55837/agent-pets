@@ -1,6 +1,6 @@
 // 版本清單與冪等修補。version、name 與 SQL 效果是既有資料庫的契約。
 import type { SchemaStep, SqliteStore } from '../storage/sqlite.ts'
-import type { AchievementCompletedSessionFact } from '../achievements.ts'
+import type { AchievementCompletedSessionFact } from '../achievements/rules.ts'
 import {
   forEachCompletedSession,
   rebuildEventDailyStats,

@@ -13,8 +13,6 @@ import { ProgressionTables } from './progression/store.ts'
 import { petIdOr } from './safe-values.ts'
 import { type SqlitePragmaState, SqliteStore } from './storage/sqlite.ts'
 
-export { MAX_ACTIVE_GAP_MS } from './progression/rules.ts'
-
 export interface ProgressionStoreOptions {
   defaultPetId?: string
   now?: () => number

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { safeModelId } from '../history.ts'
+import { safeModelId } from '../history/values.ts'
 import { MAX_TOKEN_COUNT } from '../event-normalizer.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import { outputCount, parseObject, text, timestamp, token, tokenSum, usageId, type ParsedUsage, type UsageLogFormat } from './format.ts'

@@ -1,7 +1,7 @@
 // 事實 → daily_stats／daily_model_stats／session_model_usage。增量寫入與整批重建共用同一組 upsert。
 import type { HistoryTokenQuality } from '#shared/types/history.ts'
 import { isProjectId } from '#shared/types/id-patterns.ts'
-import type { AchievementCompletedSessionFact } from '../achievements.ts'
+import type { AchievementCompletedSessionFact } from '../achievements/rules.ts'
 import { asInteger, type SqliteStore } from '../storage/sqlite.ts'
 import { LOCAL_USAGE_PET_ID, digest, mergeTokenQuality, safePetId, safeText } from './values.ts'
 

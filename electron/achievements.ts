@@ -15,7 +15,6 @@ import {
 import { AchievementTables } from './achievements/store.ts'
 import { type SqlitePragmaState, SqliteStore } from './storage/sqlite.ts'
 
-export type { AchievementCompletedSessionFact } from './achievements/rules.ts'
 
 export interface AchievementStoreOptions {
   now?: () => number

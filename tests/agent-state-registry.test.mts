@@ -4,7 +4,7 @@ import { AGENT_STATE_POLICY, AGENT_STATES, isAgentState, STATE_PRIORITY, type Ag
 import { AGENT_STATE_PRESENTATION, statePresentation } from '../src/utils/agent-state-presentation.ts'
 import { shouldPlayCue, type SoundGate } from '../src/utils/sound-policy.ts'
 import { classifyNotification } from '../electron/notification-policy.ts'
-import { nextFinalState } from '../electron/history-sessions.ts'
+import { nextFinalState } from '../electron/history/reduce.ts'
 import { makeAgentStatusEvent } from './support/agent-status-event.mts'
 
 // 任何一格變了都算外部契約改變。

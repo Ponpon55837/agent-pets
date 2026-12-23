@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto'
 import { LOCAL_USAGE_SOURCE_BY_ADAPTER, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
 import type { HistoryTokenQuality } from '#shared/types/history.ts'
-import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
+import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { MAX_TOKEN_COUNT } from '../event-normalizer.ts'
+import { hexDigest, petIdOr, replaceControlChars } from '../safe-values.ts'
 import { asInteger } from '../storage/sqlite.ts'
 
 export const LOCAL_USAGE_PET_ID = 'local-usage'
@@ -34,15 +34,15 @@ export function safeCount(value: unknown): number | null {
 }
 
 export function safeText(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, MAX_TEXT_LENGTH) : fallback
+  return typeof value === 'string' ? replaceControlChars(value, ' ').trim().slice(0, MAX_TEXT_LENGTH) : fallback
 }
 
 export function safePetId(value: string | undefined): string {
-  return isValidPetId(value, 128) ? value : DEFAULT_PET_ID
+  return petIdOr(value, DEFAULT_PET_ID)
 }
 
 export function digest(value: string, length = 24): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, length)
+  return hexDigest(value, length)
 }
 
 export function historySessionHash(adapterId: string, agentId: string, sessionId: string, projectId: string): string {

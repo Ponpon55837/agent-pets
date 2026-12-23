@@ -3,7 +3,7 @@ import { AGENT_STATE_POLICY, AGENT_STATES, type AgentState, type AgentStateHisto
 import { HISTORY_TERMINAL_STATES, type HistoryTokenQuality, type HistoryTokenUsageRecord } from '#shared/types/history.ts'
 import { isOpaqueId256, isProjectId } from '#shared/types/id-patterns.ts'
 import { MAX_SESSION_ID_LENGTH } from '../event-normalizer.ts'
-import { MAX_ACTIVE_GAP_MS } from '../progression.ts'
+import { MAX_ACTIVE_GAP_MS } from '../progression/rules.ts'
 import type { DailyFact, DailyKey, TokenFact } from './aggregates.ts'
 import {
   LOCAL_USAGE_PET_ID,
