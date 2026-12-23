@@ -339,7 +339,10 @@ export class PluginNetworkClient {
           currentUrl = nextUrl
           continue
         }
-        const body = await Promise.race([readResponse(response, limits.maxResponseBytes), timeoutPromise])
+        let body: Awaited<ReturnType<typeof readResponse>>
+        try { body = await Promise.race([readResponse(response, limits.maxResponseBytes), timeoutPromise]) } catch {
+          return { ok: false, error: controller.signal.aborted ? 'timeout' : 'invalid_request' }
+        }
         return typeof body === 'string' ? { ok: false, error: body } : { ok: true, value: body }
       }
       return { ok: false, error: 'too_many_redirects' }
