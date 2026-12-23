@@ -1,7 +1,7 @@
 import { ref, shallowRef } from 'vue'
 import type { AchievementSnapshot, AchievementUnlock } from '#shared/types/achievement.ts'
 import { ACHIEVEMENT_DEFINITIONS } from '#shared/types/achievement.ts'
-import type { ProgressionSnapshot } from '#shared/types/progression.ts'
+import { isEvolutionStage, type ProgressionSnapshot } from '#shared/types/progression.ts'
 import {
   levelUpFromAward,
   normalizeProgressionAwardEvent,
@@ -14,7 +14,6 @@ import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { backend } from '#src/backend.ts'
 
 const ACHIEVEMENT_DEFINITION_BY_ID = new Map(ACHIEVEMENT_DEFINITIONS.map(entry => [entry.id, entry]))
-const EVOLUTION_STAGES = new Set(['egg', 'baby', 'teen', 'adult', 'master'])
 
 function normalizeProgressionSnapshot(value: unknown): ProgressionSnapshot | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -22,7 +21,7 @@ function normalizeProgressionSnapshot(value: unknown): ProgressionSnapshot | nul
   const integerFields = ['totalXp', 'level', 'xpIntoLevel', 'xpToNext', 'currentStreak', 'longestStreak', 'updatedAt']
   if (
     typeof raw.petId !== 'string'
-    || !EVOLUTION_STAGES.has(String(raw.evolutionStage))
+    || !isEvolutionStage(raw.evolutionStage)
     || integerFields.some((field) => !Number.isSafeInteger(raw[field]))
     || Number(raw.totalXp) < 0
     || Number(raw.level) < 1

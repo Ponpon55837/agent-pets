@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { t, tPlural } from '#src/i18n.ts'
-import type { TranslationKey } from '#shared/i18n.ts'
 import { useHistorySessions } from '#src/composables/useHistorySessions.ts'
 import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -11,6 +10,7 @@ import {
   type HistorySessionListItem,
   type HistorySessionOutcome,
 } from '#shared/types/history.ts'
+import { HISTORY_OUTCOME_LABEL_KEYS } from '#src/utils/history-outcome.ts'
 import { agentDisplayName } from '#src/utils/agent-label.ts'
 import { formatDateTime } from '#src/utils/intl-format.ts'
 import GrowthEmptyState from '#src/components/growth/GrowthEmptyState.vue'
@@ -26,13 +26,6 @@ const store = useAgentStore()
 const { tokens, duration } = useHistoryFormat()
 
 
-const OUTCOME_LABEL_KEYS: Record<HistorySessionOutcome, TranslationKey> = {
-  success: 'growth.outcomeSuccess',
-  error: 'growth.outcomeError',
-  cancelled: 'growth.outcomeCancelled',
-  active: 'growth.outcomeActive',
-  incomplete: 'growth.outcomeIncomplete',
-}
 const OUTCOME_TONES: Record<HistorySessionOutcome, 'success' | 'danger' | 'neutral' | 'accent' | 'warn'> = {
   success: 'success',
   error: 'danger',
@@ -56,7 +49,7 @@ function projectName(item: HistorySessionListItem): string {
 }
 
 function outcomeLabel(outcome: HistorySessionOutcome): string {
-  return t(OUTCOME_LABEL_KEYS[outcome])
+  return t(HISTORY_OUTCOME_LABEL_KEYS[outcome])
 }
 
 function metaLine(item: HistorySessionListItem): string {

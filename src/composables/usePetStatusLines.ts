@@ -3,7 +3,7 @@ import { useAgentStore } from '#src/stores/agentStore.ts'
 import { isQuotaFamilyKey, type AgentState, type QuotaFamilyKey } from '#shared/types/agent.ts'
 import { t, tPlural } from '#src/i18n.ts'
 import type { PluginBadgeView } from '#shared/types/plugin.ts'
-import { quotaWindowLabel, roundQuotaPercent } from '#src/utils/format.ts'
+import { quotaWindowKind, quotaWindowLabel, roundQuotaPercent } from '#src/utils/format.ts'
 import { stateAriaLabel } from '#src/utils/state-aria.ts'
 import { stateLineLabel } from '#src/utils/agent-state-presentation.ts'
 import { statusLineText, type StatusLineSource } from '#src/utils/session-attention.ts'
@@ -188,13 +188,7 @@ export function usePetStatusLines(options: {
   function quotaRows(familyKey: string): QuotaWindowRowView[] {
     const provider = providersById.value.get(familyKey)
     if (!provider) return []
-    const primaryWindows = provider.windows.filter((window) => {
-      const identity = `${window.id} ${window.label}`.toLowerCase()
-      return identity.includes('session')
-        || identity.includes('weekly')
-        || identity.includes('five_hour')
-        || identity.includes('seven_day')
-    })
+    const primaryWindows = provider.windows.filter(window => quotaWindowKind(window.id, window.label) !== 'other')
     return (primaryWindows.length > 0 ? primaryWindows : provider.windows).slice(0, 4).map(window => ({
       id: window.id,
       label: quotaWindowLabel(window.id, window.label),

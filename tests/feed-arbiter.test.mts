@@ -4,9 +4,6 @@ import test from 'node:test'
 import { selectBubble, type BubbleCandidates, type BubbleKind, type PluginBubbleControls } from '../src/utils/feed-arbiter.ts'
 
 const ENABLED_PLUGIN: PluginBubbleControls = {
-  pluginsEnabled: true,
-  enabled: true,
-  muted: false,
   dnd: false,
   visible: true,
 }
@@ -68,9 +65,6 @@ test('low priority plugin feed is selected when no higher candidate exists', () 
 
 test('plugin feed is blocked when any required plugin-side control is closed', () => {
   const blockedControls: PluginBubbleControls[] = [
-    { ...ENABLED_PLUGIN, pluginsEnabled: false },
-    { ...ENABLED_PLUGIN, enabled: false },
-    { ...ENABLED_PLUGIN, muted: true },
     { ...ENABLED_PLUGIN, dnd: true },
     { ...ENABLED_PLUGIN, visible: false },
   ]

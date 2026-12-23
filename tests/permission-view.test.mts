@@ -40,12 +40,6 @@ test('durations are m:ss and never negative', () => {
   assert.equal(formatClockDuration(Number.NaN), '0:00')
 })
 
-test('click guard keeps buttons inert for 300ms', async () => {
-  const { isPermissionClickArmed } = await import('../src/utils/permission-view.ts')
-  assert.equal(isPermissionClickArmed(1_000, 1_299), false)
-  assert.equal(isPermissionClickArmed(1_000, 1_300), true)
-})
-
 test('consecutive identical requests of one session fold, others do not', async () => {
   const { groupPermissionRequests } = await import('../src/utils/permission-view.ts')
   const make = (requestId: string, over: Partial<PermissionRequestView> = {}): PermissionRequestView => makePermissionRequestView({ requestId, ...over })

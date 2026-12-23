@@ -1,6 +1,8 @@
 export type PetWindowMode = 'normal' | 'mini' | 'edge'
 export type PetEdge = 'left' | 'right' | 'top' | 'bottom'
 
+export const EDGE_HOVER_EXPAND_MS = 200
+
 export interface PetWindowModeState {
   mode: PetWindowMode
   edge?: PetEdge

@@ -1,4 +1,4 @@
-import { computed, shallowRef, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
 import type { AgentFamilyKey, AgentSession, AgentSource, AgentState } from '#shared/types/agent.ts'
@@ -22,8 +22,11 @@ const SOURCE_LABEL_RANK = Object.freeze(Object.fromEntries(
     .map((source, rank) => [source, rank]),
 ) as Record<AgentSource, number>)
 
+/** `noticeDismissed` 屬於目前這段狀態：狀態一變就清掉，session 移除時跟著消失。 */
+export type ViewSession = AgentSession & { noticeDismissed?: boolean }
+
 export interface SessionViewsDeps {
-  sessionsByKey: ReadonlyMap<string, AgentSession>
+  sessionsByKey: ReadonlyMap<string, ViewSession>
   selectedPet: { readonly value: string }
   petsById: { readonly value: ReadonlyMap<string, unknown> }
   multiPetEnabled: { readonly value: boolean }
@@ -53,6 +56,11 @@ export function useSessionViews(deps: SessionViewsDeps) {
     return activeSessions.value.some((s) => s.state === 'success')
   })
 
+  // 路由指定的寵物可能已被移除。
+  function resolveRoutedPet(routedPetId: string | undefined, fallback: () => string): string {
+    return routedPetId && petsById.value.has(routedPetId) ? routedPetId : fallback()
+  }
+
   const familyLines = computed(() => summarizeFamilies(sessionsByKey.values()).map((family) => {
     const top = family.top
     const variants = FAMILY_SOURCES[family.key]
@@ -65,7 +73,7 @@ export function useSessionViews(deps: SessionViewsDeps) {
       state: top.state,
       project: top.project,
       since: top.lastSeenAt,
-      petId: top.routedPetId ?? getPetForFamily(family.key),
+      petId: resolveRoutedPet(top.routedPetId, () => getPetForFamily(family.key)),
       sessionKey: top.key,
     }
   }))
@@ -93,12 +101,10 @@ export function useSessionViews(deps: SessionViewsDeps) {
     return source ? familyOfSource(source) : null
   })
 
-  const activePetId = computed(() => {
-    const routedPetId = highestPrioritySession.value?.routedPetId
-    if (routedPetId && petsById.value.has(routedPetId)) return routedPetId
+  const activePetId = computed(() => resolveRoutedPet(highestPrioritySession.value?.routedPetId, () => {
     if (!multiPetEnabled.value) return selectedPet.value
     return currentFamilyKey.value ? getPetForFamily(currentFamilyKey.value) : selectedPet.value
-  })
+  }))
 
   const activityText = computed<string | null>(() => {
     const s = highestPrioritySession.value
@@ -107,15 +113,13 @@ export function useSessionViews(deps: SessionViewsDeps) {
   })
 
   // Codex / Claude can only report a permission wait; every such session is listed so the user sees how many are blocked.
-  const dismissedPermissionNotices = shallowRef<ReadonlySet<string>>(new Set())
-
   const permissionNoticeItems = computed(() => {
     const waiting: AgentSession[] = []
     for (const session of sessionsByKey.values()) {
       if (
         session.state === 'waiting-permission'
         && session.permissionNotice?.responseMode === 'external_only'
-        && !dismissedPermissionNotices.value.has(session.key)
+        && !session.noticeDismissed
       ) waiting.push(session)
     }
     return waiting.sort(compareAttention).map((session) => {
@@ -149,9 +153,10 @@ export function useSessionViews(deps: SessionViewsDeps) {
   })
 
   function dismissPermissionNotice(): void {
-    const next = new Set(dismissedPermissionNotices.value)
-    for (const item of permissionNoticeItems.value) next.add(item.key)
-    dismissedPermissionNotices.value = next
+    for (const item of permissionNoticeItems.value) {
+      const session = sessionsByKey.get(item.key)
+      if (session) session.noticeDismissed = true
+    }
   }
   function resizePetWindow() {
     backend()?.resizeWindow(scaledW.value, scaledH.value)
@@ -159,13 +164,6 @@ export function useSessionViews(deps: SessionViewsDeps) {
 
   // Either window's store fires this; main re-applies the same bounds harmlessly.
   watch([scaledW, scaledH], resizePetWindow, { immediate: true })
-
-  function forgetDismissedNotice(key: string): void {
-    if (!dismissedPermissionNotices.value.has(key)) return
-    const next = new Set(dismissedPermissionNotices.value)
-    next.delete(key)
-    dismissedPermissionNotices.value = next
-  }
 
   return {
     sessionList,
@@ -185,7 +183,6 @@ export function useSessionViews(deps: SessionViewsDeps) {
     activityText,
     permissionNotice,
     dismissPermissionNotice,
-    forgetDismissedNotice,
     resizePetWindow,
   }
 }

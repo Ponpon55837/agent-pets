@@ -12,6 +12,7 @@ import { usePanelHostRequests } from '../src/composables/usePanelHostRequests.ts
 import { usePermissionAudit } from '../src/composables/usePermissionAudit.ts'
 import { usePluginTabView } from '../src/composables/usePluginTabView.ts'
 import { useProjectMcp } from '../src/composables/useProjectMcp.ts'
+import { useShimejiBehavior } from '../src/composables/useShimejiBehavior.ts'
 import { useUsagePolling } from '../src/composables/useUsagePolling.ts'
 import type { ElectronAPI } from '#shared/ipc/contract.ts'
 
@@ -67,6 +68,14 @@ function mount<T>(setup: () => T): { result: T; unmount: () => void } {
   app.use(pinia)
   app.mount({})
   return { result, unmount: () => app.unmount() }
+}
+
+function mountWithDocument<T>(setup: () => T): { result: T; unmount: () => void } {
+  const mounted = mount(() => {
+    globals.document = { hidden: false, visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} }
+    return setup()
+  })
+  return mounted
 }
 
 const flush = async () => {
@@ -199,4 +208,72 @@ test('project MCP actions report a rejected call and release the busy flag', asy
   await result.removeProject({ projectPath: '/a', projectName: 'a', registeredAt: '', lastCheckedAt: '', status: 'connected', results: [] })
   assert.equal(result.removingProject.value, null)
   unmount()
+})
+
+test('a range chosen while loading is the one whose summary ends up on screen', async () => {
+  const pending: Array<{ range: unknown; resolve: (value: unknown) => void; reject: (error: Error) => void }> = []
+  fakeBackend({ getHistorySummary: (_project, range) => new Promise((resolve, reject) => pending.push({ range, resolve, reject })) })
+  const { result, unmount } = mount(() => useHistorySummary(() => true))
+  void result.refreshHistory()
+  result.selectRange(90)
+  pending[0].resolve({ rangeDays: 7 })
+  await flush()
+  assert.equal(pending[1]?.range, 90)
+  pending[1].resolve({ rangeDays: 90 })
+  await flush()
+  assert.deepEqual(result.historySummary.value, { rangeDays: 90 })
+  // 換了條件卻讀不到：舊條件的數字不能留在新條件底下。
+  result.selectRange(30)
+  await flush()
+  pending[2].reject(new Error('down'))
+  await flush()
+  assert.equal(result.historySummary.value, null)
+  assert.notEqual(result.historyError.value, '')
+  unmount()
+})
+
+test('a battery reading never cancels the power saving the main process asked for', async () => {
+  const listeners = new Map<string, () => void>()
+  const removed: string[] = []
+  const battery = {
+    charging: false, level: 0.8,
+    addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener) },
+    removeEventListener: (type: string) => { removed.push(type) },
+  }
+  let releaseBattery!: () => void
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!
+  const fakeNavigator = {
+    getBattery(this: unknown) {
+      // 與 Chromium 相同：脫離 navigator 呼叫會失敗。
+      if (this !== fakeNavigator) return Promise.reject(new TypeError('Illegal invocation'))
+      return new Promise(resolve => { releaseBattery = () => resolve(battery) })
+    },
+  }
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: fakeNavigator })
+  try {
+    const fake = fakeBackend({ getPowerSaveState: () => Promise.resolve(false) })
+    const first = mountWithDocument(() => useShimejiBehavior())
+    // 訂閱要早於任何 await，中途的推送才不會漏掉。
+    assert.equal(fake.count('onPowerSaveStateUpdated'), 1)
+    fake.emit('onPowerSaveStateUpdated', true)
+    releaseBattery()
+    await flush()
+    listeners.get('levelchange')!()
+    assert.equal(first.result.powerSave.value, true)
+    fake.emit('onPowerSaveStateUpdated', false)
+    assert.equal(first.result.powerSave.value, false)
+    battery.level = 0.1
+    listeners.get('levelchange')!()
+    assert.equal(first.result.powerSave.value, true)
+    first.unmount()
+
+    listeners.clear()
+    const second = mountWithDocument(() => useShimejiBehavior())
+    second.unmount()
+    releaseBattery()
+    await flush()
+    assert.equal(listeners.size, 0)
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', originalNavigator)
+  }
 })

@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { t, translateBackendError } from '#src/i18n.ts'
+import { useCopied } from '#src/composables/useCopied.ts'
 import { useUsagePolling } from '#src/composables/useUsagePolling.ts'
 import { useQuotaFormat } from '#src/composables/useQuotaFormat.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { AGENT_FAMILY_REGISTRY, isQuotaFamilyKey } from '#shared/types/agent.ts'
 import { quotaWindowLabel } from '#src/utils/format.ts'
-import { quotaFreshness } from '#src/utils/quota-math.ts'
+import { QUOTA_PROGRESS_TONE, quotaFreshness } from '#src/utils/quota-math.ts'
 import { usageBlockView } from '#shared/utils/usage-blocks.ts'
 import Button from '#src/components/ui/Button.vue'
 import Card from '#src/components/ui/Card.vue'
@@ -20,10 +21,8 @@ const props = withDefaults(defineProps<{ nowTick: number; active?: boolean }>(),
 const store = useAgentStore()
 const { forecastText, formatReset, formatResetAt, formatClock, formatAge, usedRemaining, quotaTone, toneLabel } = useQuotaFormat(() => props.nowTick)
 
-const TONE_FOR_QUOTA = { healthy: 'success', warn: 'warn', critical: 'error' } as const
-const copiedProvider = ref('')
+const { copied: copiedProvider, copy } = useCopied<string>(2_000)
 const liveStatus = ref('')
-let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
 type UsageProvider = NonNullable<typeof store.quotaUsage>['providers'][number]
 
@@ -100,20 +99,9 @@ async function refresh(): Promise<void> {
   else liveStatus.value = `${t('growth.refreshed')} ${formatClock(Date.now())}`
 }
 
-async function copyError(provider: UsageProvider): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(`${provider.name}: ${provider.error ?? ''}`.trim())
-    copiedProvider.value = provider.id
-    if (copiedTimer) clearTimeout(copiedTimer)
-    copiedTimer = setTimeout(() => { copiedProvider.value = '' }, 2_000)
-  } catch {
-    copiedProvider.value = ''
-  }
+function copyError(provider: UsageProvider): Promise<void> {
+  return copy(provider.id, `${provider.name}: ${provider.error ?? ''}`.trim())
 }
-
-onBeforeUnmount(() => {
-  if (copiedTimer) clearTimeout(copiedTimer)
-})
 </script>
 
 <template>
@@ -176,7 +164,7 @@ onBeforeUnmount(() => {
               class="quota-progress"
               :value="quota.remainingPercent"
               :value-text="[usedRemaining(quota.usedPercent, quota.remainingPercent), formatReset(quota.resetsAt)].filter(Boolean).join(', ')"
-              :tone="TONE_FOR_QUOTA[quotaTone(quota.remainingPercent)]"
+              :tone="QUOTA_PROGRESS_TONE[quotaTone(quota.remainingPercent)]"
               :aria-label="t('quotaRemainingAria', { provider: provider.name, quota: quotaWindowLabel(quota.id, quota.label) })"
             />
             <div

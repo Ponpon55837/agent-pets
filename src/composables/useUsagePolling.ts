@@ -1,6 +1,7 @@
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import type { HistoryUsageBlock } from '#shared/types/history.ts'
 import { backend } from '#src/backend.ts'
+import { useHistoryRefresh } from '#src/composables/useHistoryRefresh.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 
 /** 用量分頁可見時輪詢額度、讀取用量區塊，並在歷史更新時重讀區塊。 */
@@ -8,9 +9,6 @@ export function useUsagePolling(active: () => boolean) {
   const store = useAgentStore()
   let pollTimer: ReturnType<typeof setInterval> | null = null
   const usageBlocks = ref<HistoryUsageBlock[]>([])
-  const BLOCK_REFRESH_DEBOUNCE_MS = 1_000
-  let blockRefreshTimer: ReturnType<typeof setTimeout> | null = null
-  let cleanupHistoryUpdated: (() => void) | null = null
 
   let blocksInFlight = false
 
@@ -38,17 +36,9 @@ export function useUsagePolling(active: () => boolean) {
   }
 
   watch(active, syncPolling, { immediate: true })
-  onMounted(() => {
-    cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
-      if (!active()) return
-      if (blockRefreshTimer) clearTimeout(blockRefreshTimer)
-      blockRefreshTimer = setTimeout(() => { blockRefreshTimer = null; void refreshBlocks() }, BLOCK_REFRESH_DEBOUNCE_MS)
-    }) ?? null
-  })
+  useHistoryRefresh(() => { void refreshBlocks() }, 1_000, active)
   onBeforeUnmount(() => {
     if (pollTimer) clearInterval(pollTimer)
-    if (blockRefreshTimer) clearTimeout(blockRefreshTimer)
-    cleanupHistoryUpdated?.()
   })
 
   return { usageBlocks }

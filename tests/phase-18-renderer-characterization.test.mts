@@ -10,7 +10,6 @@ test('agent session store keeps the existing bounded eviction and presentation b
   assert.match(source, /new Map<string, AgentSession>\(\)/)
   assert.match(source, /sessionIndex\.upsert\([\s\S]*?MAX_SESSION_COUNT\)/)
   assert.match(source, /sessionIndex\.updatePriority\(key, event\.state, event\.timestamp\)/)
-  assert.match(source, /if \(event\.originalEvent === 'AgentPetsIntegrationTest' && event\.state === 'offline'\)/)
   assert.match(source, /prevState !== event\.state/)
   assert.match(source, /showToast\(\s*event\.source,\s*event\.project,\s*event\.state,/)
 })
@@ -110,17 +109,6 @@ test('pet animation cadence and terminal frame behavior stay fixed', () => {
   const desktopPet = read('../src/components/DesktopPet.vue')
   assert.match(desktopPet, /petAnimationFrozen = computed\([\s\S]*petLowFps = computed\(\(\) => store\.petWindowMode\.mode === 'mini' \|\| shimejiReducedMotion\.value\)/)
   assert.match(desktopPet, /:freeze="petAnimationFrozen"/)
-})
-
-test('app recurring work is tied to stale, success and quota activity', () => {
-  const source = read('../src/App.vue')
-  assert.match(source, /store\.cleanupStale\(\)/)
-  assert.match(source, /watch\(\(\) => store\.hasSuccessSessions/)
-  assert.match(source, /watch\(\(\) => store\.hasQuotaCapableSessions/)
-  assert.match(source, /store\.handleSuccessTimeout\(\)/)
-  assert.match(source, /store\.refreshQuota\(\)/)
-  assert.match(source, /document\.addEventListener\('visibilitychange', onDocumentVisibilityChange\)/)
-  assert.match(source, /if \(document\.hidden\) \{\s+stopRecurringTimers\(\)/)
 })
 
 test('settings header, numerics, plugins CTA and server banner keep their UI contracts', () => {

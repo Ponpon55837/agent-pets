@@ -2,6 +2,8 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { HistoryRangeDays, HistorySummary } from '#shared/types/history.ts'
 import { localDateKey } from '#shared/utils/local-date.ts'
 import { backend } from '#src/backend.ts'
+import { useHistoryRefresh } from '#src/composables/useHistoryRefresh.ts'
+import { createCoalescedRefresh } from '#src/utils/async-refresh.ts'
 import { t } from '#src/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { readStored, writeStored } from '#src/utils/local-storage.ts'
@@ -10,13 +12,10 @@ import { STORAGE_KEYS } from '#src/utils/storage-keys.ts'
 /** 歷史摘要的讀取、匯出、清除與自動更新（歷史事件、跨日）。 */
 export function useHistorySummary(active: () => boolean) {
   const store = useAgentStore()
-  let cleanupHistoryUpdated: (() => void) | null = null
   let actionTimer: ReturnType<typeof setTimeout> | null = null
   let dayWatchTimer: ReturnType<typeof setInterval> | null = null
   const historySummary = ref<HistorySummary | null>(null)
   const historyLoading = ref(false)
-  const HISTORY_REFRESH_DEBOUNCE_MS = 500
-  let historyRefreshTimer: ReturnType<typeof setTimeout> | null = null
   const historyError = ref('')
   const historyAction = ref('')
   const historyProjectFilter = ref('')
@@ -31,21 +30,31 @@ export function useHistorySummary(active: () => boolean) {
     void refreshHistory()
   }
 
-  async function refreshHistory(): Promise<void> {
-    if (historyLoading.value) return
+  const queryKey = (): string => `${historyRange.value}:${historyProjectFilter.value}`
+  let shownKey = ''
+
+  // 畫面上的摘要＝目前 (range, project) 的查詢結果：參數在執行時才讀，載入中改了條件就由排隊的那次寫入。
+  const refreshHistory = createCoalescedRefresh(async () => {
     historyLoading.value = true
     historyError.value = ''
+    const key = queryKey()
+    let summary: HistorySummary | null | undefined
     try {
-      const summary = await backend()?.getHistorySummary(historyProjectFilter.value || undefined, historyRange.value)
-      // Keep the previous numbers on screen if a refresh comes back empty.
-      if (summary) historySummary.value = summary
-      else if (!historySummary.value) historyError.value = t('historyDataUnavailable')
+      summary = await backend()?.getHistorySummary(historyProjectFilter.value || undefined, historyRange.value)
     } catch {
-      if (!historySummary.value) historyError.value = t('historyDataUnavailable')
-    } finally {
-      historyLoading.value = false
+      summary = undefined
     }
-  }
+    historyLoading.value = false
+    if (key !== queryKey()) return
+    if (summary) {
+      historySummary.value = summary
+      shownKey = key
+    } else if (!historySummary.value || shownKey !== key) {
+      // 同一條件的重新整理失敗時保留原本的數字；換了條件就不能沿用舊數字。
+      historySummary.value = null
+      historyError.value = t('historyDataUnavailable')
+    }
+  })
 
   function onProjectChange(value: string): void {
     historyProjectFilter.value = value
@@ -107,7 +116,7 @@ export function useHistorySummary(active: () => boolean) {
   }
 
   watch(active, active => {
-    if (active && !historySummary.value) void refreshHistory()
+    if (active && (!historySummary.value || shownKey !== queryKey())) void refreshHistory()
   })
   watch(() => store.projectPets, projects => {
     if (historyProjectFilter.value && !projects.some(project => project.projectId === historyProjectFilter.value)) {
@@ -122,17 +131,12 @@ export function useHistorySummary(active: () => boolean) {
     if (active() && summary && summary.localDate !== localDateKey(Date.now())) void refreshHistory()
   }
 
+  useHistoryRefresh(() => { void refreshHistory() }, 500, active)
+
   onMounted(() => {
     dayWatchTimer = setInterval(refreshWhenDayChanges, 60_000)
-    cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
-      if (!active()) return
-      if (historyRefreshTimer) clearTimeout(historyRefreshTimer)
-      historyRefreshTimer = setTimeout(() => { historyRefreshTimer = null; void refreshHistory() }, HISTORY_REFRESH_DEBOUNCE_MS)
-    }) ?? null
   })
   onUnmounted(() => {
-    cleanupHistoryUpdated?.()
-    if (historyRefreshTimer) clearTimeout(historyRefreshTimer)
     if (actionTimer) clearTimeout(actionTimer)
     if (dayWatchTimer) clearInterval(dayWatchTimer)
   })

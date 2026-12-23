@@ -1,6 +1,7 @@
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { HistorySessionDetail } from '#shared/types/history.ts'
 import { backend } from '#src/backend.ts'
+import { useHistoryRefresh } from '#src/composables/useHistoryRefresh.ts'
 
 /** 依目前選取的工作階段載入明細；切換時丟掉過期回應，歷史更新時靜默重讀。 */
 export function useHistorySessionDetail(sessionId: () => string | undefined) {
@@ -8,7 +9,6 @@ export function useHistorySessionDetail(sessionId: () => string | undefined) {
   const loading = ref(false)
   const failed = ref(false)
   let requestSeq = 0
-  let refreshTimer: ReturnType<typeof setTimeout> | null = null
   const REFRESH_DEBOUNCE_MS = 500
 
   async function load(id: string, silent = false): Promise<void> {
@@ -34,10 +34,10 @@ export function useHistorySessionDetail(sessionId: () => string | undefined) {
     }
   }
 
-  function cancelRefresh(): void {
-    if (refreshTimer) clearTimeout(refreshTimer)
-    refreshTimer = null
-  }
+  const { cancel: cancelRefresh } = useHistoryRefresh(() => {
+    const id = sessionId()
+    if (id) void load(id, true)
+  }, REFRESH_DEBOUNCE_MS, () => Boolean(sessionId()))
 
   watch(() => sessionId(), id => {
     cancelRefresh()
@@ -51,23 +51,7 @@ export function useHistorySessionDetail(sessionId: () => string | undefined) {
     loading.value = false
   }, { immediate: true })
 
-  let cleanupHistoryUpdated: (() => void) | null = null
-  onMounted(() => {
-    cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
-      if (!sessionId()) return
-      cancelRefresh()
-      refreshTimer = setTimeout(() => {
-        refreshTimer = null
-        const id = sessionId()
-        if (id) void load(id, true)
-      }, REFRESH_DEBOUNCE_MS)
-    }) ?? null
-  })
-  onUnmounted(() => {
-    cleanupHistoryUpdated?.()
-    cancelRefresh()
-    requestSeq += 1
-  })
+  onUnmounted(() => { requestSeq += 1 })
 
   return { detail, loading, failed }
 }

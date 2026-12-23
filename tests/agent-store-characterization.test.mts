@@ -568,7 +568,7 @@ test('a success toast merges with the previous success and closes after its TTL'
   assert.equal(store.toast?.count, 1)
   assert.equal(store.toast?.meta, 'Claude CLI · alpha')
   assert.equal(store.toast?.detail, t('pet.toastElapsed', { time: '20s' }))
-  assert.equal(store.toast?.countdown.durationMs, TOAST_SUCCESS_MS)
+  assert.equal(store.toast?.durationMs, TOAST_SUCCESS_MS)
   const firstId = store.toast?.id
 
   store.handleEvent(event('b', 'success'))
@@ -627,7 +627,7 @@ test('an unanswered prompt shows the waiting toast after the grace period and as
   tick(1)
   assert.equal(store.toast?.tone, 'waiting')
   assert.equal(store.toast?.title, t('pet.toastWaiting'))
-  assert.equal(store.toast?.countdown.durationMs, TOAST_WAITING_MS)
+  assert.equal(store.toast?.durationMs, TOAST_WAITING_MS)
   assert.deepEqual(cues, ['waiting-input'])
 
   store.dismissToast()

@@ -61,6 +61,10 @@ export const EVOLUTION_STAGE_LEVELS: ReadonlyArray<{ stage: EvolutionStage; leve
   { stage: 'master', level: 35 },
 ])
 
+export function isEvolutionStage(value: unknown): value is EvolutionStage {
+  return EVOLUTION_STAGE_LEVELS.some(entry => entry.stage === value)
+}
+
 export function nextEvolution(level: number): { stage: EvolutionStage; level: number } | null {
   return EVOLUTION_STAGE_LEVELS.find(entry => entry.level > Math.max(1, Math.floor(level))) ?? null
 }

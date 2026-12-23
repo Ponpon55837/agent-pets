@@ -1,5 +1,10 @@
 import type { AgentSession, AgentState } from '#shared/types/agent.ts'
 
+/** broker 的 agentId 就是 AgentSource 字串，請求與它卡住的 session 用同一個 key。 */
+export function agentSessionKey(source: string, sessionId: string): string {
+  return `${source}:${sessionId}`
+}
+
 interface HeapEntry {
   key: string
   state: AgentState
