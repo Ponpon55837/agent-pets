@@ -143,10 +143,10 @@ const forwarded = results => results.length > 0
 
 /** 發佈一個 port 並檢查；HOLDER 是 root 看到的真正持有者，供對照。 */
 async function publishedPort(label, tool, args, env = process.env) {
-  const id = (await command(tool, ['run', '-d', '-p', '8080', ...args, CONTAINER_IMAGE, ...CONTAINER_SERVER], { env })).trim().split('\n').at(-1)
+  // 自己挑 port：兩個 Docker 都從 32768 開始配，會撞在一起。
+  const port = await freePort()
+  const id = (await command(tool, ['run', '-d', '-p', `${port}:8080`, ...args, CONTAINER_IMAGE, ...CONTAINER_SERVER], { env })).trim().split('\n').at(-1)
   try {
-    const mapping = (await command(tool, ['port', id, '8080/tcp'], { env })).trim().split('\n')[0]
-    const port = Number(mapping.slice(mapping.lastIndexOf(':') + 1))
     const results = await inspect(port)
     console.log(`HOLDER ${label}: ${(await command('sudo', ['-n', 'ss', '-Hltnp', `sport = :${port}`])).trim()}`)
     check(label, '看得到名稱時 via=container，看不到時只顯示 port；都不能結束', results, forwarded(results))
