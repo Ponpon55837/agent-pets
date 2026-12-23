@@ -294,22 +294,23 @@ test('local-log tokens count once across rescans and streaming growth, and unloc
     const records = Array.from({ length: 4 }, (_, i) => ({
       adapterId: 'claude-code', sourceEventId: `msg-${i}`, occurredAt: BASE_TIME - i * 1_000, input: 200_000, output: 40_000,
     }))
-    const first = store.syncLocalTokenUsage(records, { compactBefore, evaluatePetId: 'wolf' })
+    const first = store.syncLocalTokenUsage(records, { compactBefore })
     assert.equal(first.changed, true)
-    assert.equal(first.unlocks.length, 0)
+    assert.equal(store.evaluateTokenAchievements('wolf').length, 0)
     const progress = () => store.getSnapshot('wolf').achievements.find(item => item.id === 'one_million')
     assert.equal(progress()?.progress?.current, 960_000)
-    const rescan = store.syncLocalTokenUsage(records, { compactBefore, evaluatePetId: 'wolf' })
-    assert.deepEqual(rescan, { changed: false, unlocks: [] })
+    const rescan = store.syncLocalTokenUsage(records, { compactBefore })
+    assert.deepEqual(rescan, { changed: false })
+    assert.deepEqual(store.evaluateTokenAchievements('wolf'), [])
     assert.equal(progress()?.progress?.current, 960_000)
-    const grown = store.syncLocalTokenUsage([{ ...records[0]!, output: 80_000 }], { compactBefore, evaluatePetId: 'wolf' })
-    assert.equal(grown.unlocks.find(unlock => unlock.achievementId === 'one_million')?.tokenQuality, 'exact')
+    store.syncLocalTokenUsage([{ ...records[0]!, output: 80_000 }], { compactBefore })
+    assert.equal(store.evaluateTokenAchievements('wolf').find(unlock => unlock.achievementId === 'one_million')?.tokenQuality, 'exact')
     assert.equal(progress()?.progress?.current, 1_000_000)
     assert.equal(store.getSnapshot('aang-airbender').achievements.find(item => item.id === 'one_million')?.progress?.current, 1_000_000)
     assert.equal(store.syncLocalTokenUsage([
       { adapterId: 'opencode', sourceEventId: 'x', occurredAt: BASE_TIME, input: 5 },
       { adapterId: 'codex', sourceEventId: 'old', occurredAt: compactBefore - 1, input: 5 },
-    ], { compactBefore, evaluatePetId: null }).changed, false)
+    ], { compactBefore }).changed, false)
   })
 })
 
@@ -330,8 +331,8 @@ test('compaction drops old dedupe rows but keeps the running total', () => {
     store.syncLocalTokenUsage([
       { adapterId: 'codex', sourceEventId: 'old', occurredAt: BASE_TIME - 10 * day, input: 70 },
       { adapterId: 'codex', sourceEventId: 'new', occurredAt: BASE_TIME, input: 30 },
-    ], { compactBefore: 0, evaluatePetId: null })
-    store.syncLocalTokenUsage([], { compactBefore: BASE_TIME - 5 * day, evaluatePetId: null })
+    ], { compactBefore: 0 })
+    store.syncLocalTokenUsage([], { compactBefore: BASE_TIME - 5 * day })
     const db = (store as unknown as { database: { prepare(sql: string): { get(): Record<string, number> } } }).database
     assert.equal(db.prepare('SELECT COUNT(*) AS total FROM local_token_usage').get().total, 1)
     assert.equal(store.getSnapshot('wolf').achievements.find(item => item.id === 'one_million')?.progress?.current, 100)
@@ -345,9 +346,9 @@ test('ledger syncs without evaluation, then one evaluation per scan unlocks', ()
     for (let batch = 0; batch < 3; batch += 1) {
       const result = store.syncLocalTokenUsage(
         [{ adapterId: 'codex', sourceEventId: `b${batch}`, occurredAt: BASE_TIME, input: 400_000 }],
-        { compactBefore, evaluatePetId: null },
+        { compactBefore },
       )
-      assert.deepEqual(result.unlocks, [])
+      assert.deepEqual(result, { changed: true })
     }
     const unlocks = store.evaluateTokenAchievements('wolf')
     assert.equal(unlocks.find(unlock => unlock.achievementId === 'one_million')?.tokenQuality, 'exact')

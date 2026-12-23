@@ -8,13 +8,11 @@ import {
   planEvent,
   planLocalUsage,
   planReconciled,
-  safePetId,
   unlockFor,
   type AchievementCompletedSessionFact,
   type AchievementCounts,
   type Calendar,
   type CompletionFact,
-  type LocalTokenSyncOptions,
   type LocalTokenSyncResult,
   type LocalTokenUsageFact,
   type TokenFact,
@@ -85,7 +83,6 @@ export class AchievementTables {
   // Keyed by stable source id so rescans are idempotent (a grown streamed message adds only the difference). Account-level, not per pet.
   syncLocalUsage(
     records: readonly LocalTokenUsageFact[],
-    options: LocalTokenSyncOptions,
     compactBefore: number,
     now: number,
   ): LocalTokenSyncResult {
@@ -119,10 +116,7 @@ export class AchievementTables {
       }
       // Pruning is safe only because undated log lines inherit the previous real timestamp, never the file mtime (which would resurrect pruned rows).
       this.deleteLocalUsageBatch(compactBefore)
-      const unlocks = options.evaluatePetId
-        ? this.evaluateAndUnlock(safePetId(options.evaluatePetId), now, false, options.progression)
-        : []
-      return { changed: delta !== 0, unlocks }
+      return { changed: delta !== 0 }
     })
   }
 

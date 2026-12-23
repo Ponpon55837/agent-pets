@@ -224,7 +224,6 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
       // Ledger only: a first import arrives in many small batches, so unlock evaluation runs once per scan.
       const result = store.syncLocalTokenUsage(records, {
         compactBefore: tokenLedgerCompactBefore(now(), retentionDays),
-        evaluatePetId: null,
       })
       if (result.changed) localTokenLedgerChanged = true
     } catch (error) {
