@@ -91,7 +91,7 @@ const {
 const {
   notifications, visibleNotifications, refreshNotifications, markNotificationRead, openNotificationLink,
   clearNotifications, markAllNotificationsRead, notificationSource, notificationTime,
-} = usePluginNotifications({ pluginById, feedback })
+} = usePluginNotifications({ pluginById, feedback, dismissToast: notifier.dismiss })
 
 const {
   logs, diagnostics, refreshDiagnostics, diagnosticTime, diagnosticCodeLabel, diagnosticTechnical,

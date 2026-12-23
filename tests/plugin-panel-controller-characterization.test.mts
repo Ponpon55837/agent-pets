@@ -649,6 +649,43 @@ test('a pending clear is committed when the panel unmounts and leaves no timer b
   assert.equal(harness.liveTimers(), 0)
 })
 
+test('clearing a second plugin withdraws the first undo toast, and a stale undo cannot cancel the newer clear', async () => {
+  let records = [notification('n1', 'alpha'), notification('n2', 'beta')]
+  const harness = await mountPluginPanel({
+    api: {
+      listPluginNotifications: () => Promise.resolve(ok(records)),
+      clearPluginNotifications: pluginId => { records = records.filter(record => record.item.pluginId !== pluginId); return Promise.resolve(ok(true)) },
+    },
+  })
+  const { controller } = harness
+  await controller.clearNotifications('alpha')
+  const first = controller.toasts.value.find(toast => toast.action)
+  assert.ok(first?.action)
+  records = [...records, notification('n3', 'beta')]
+  harness.emit('onPluginNotificationsChanged')
+  await harness.flush()
+  await controller.clearNotifications('beta')
+  const undos = controller.toasts.value.filter(toast => toast.action)
+  assert.equal(undos.length, 1)
+  assert.notEqual(undos[0].id, first.id)
+  first.action.run()
+  assert.equal(controller.visibleNotifications.value.length, 0)
+  harness.tick(5000)
+  await harness.flush()
+  assert.deepEqual(harness.callsOf('clearPluginNotifications').map(call => call.args), [['alpha'], ['beta']])
+})
+
+test('a failing mark-all-read reports an error instead of rejecting', async () => {
+  const harness = await mountPluginPanel({
+    api: {
+      listPluginNotifications: () => Promise.resolve(ok([notification('n1', 'alpha')])),
+      markAllPluginNotificationsRead: () => Promise.reject(new Error('boom')),
+    },
+  })
+  await harness.controller.markAllNotificationsRead()
+  assert.ok(harness.controller.toasts.value.some(toast => toast.tone === 'error'))
+})
+
 test('mark-all-read sends one request only when something is unread', async () => {
   let records = [notification('n1', 'alpha', true), notification('n2', 'beta')]
   const harness = await mountPluginPanel({
