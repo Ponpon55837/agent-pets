@@ -2,11 +2,13 @@
 import { computed, onScopeDispose, ref } from 'vue'
 import { STATE_PRIORITY, type AgentState } from '#shared/types/agent.ts'
 import {
+  PRESENTATION_MAX_MESSAGE_LENGTH,
   PRESENTATION_REACTIONS,
   type PresentationIntent,
   type PresentationReaction,
 } from '#shared/types/presentation.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
+import { normalizePlainText } from '#shared/utils/plain-text.ts'
 
 const PRESENTATION_MAX_QUEUE = 8
 const PRESENTATION_HIGH_PRIORITY = STATE_PRIORITY['waiting-input']
@@ -59,14 +61,8 @@ export function normalizePresentationIntent(value: unknown, now = Date.now()): P
     }
   }
 
-  if (typeof raw.message !== 'string') return null
-  const message = raw.message
-    .normalize('NFKC')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .replace(/[<>]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (message.length === 0 || message.length > 240) return null
+  const message = normalizePlainText(raw.message, PRESENTATION_MAX_MESSAGE_LENGTH)
+  if (!message) return null
   return {
     id: raw.id.slice(0, 80),
     kind: 'say',

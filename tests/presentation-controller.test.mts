@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
+import { PRESENTATION_MAX_MESSAGE_LENGTH } from '#shared/types/presentation.ts'
 import test from 'node:test'
 import {
-  PRESENTATION_MAX_MESSAGE_LENGTH,
   PRESENTATION_MAX_QUEUE_DEPTH,
   PRESENTATION_MAX_CLIENT_REQUESTS,
   PresentationController,

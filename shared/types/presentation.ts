@@ -1,5 +1,7 @@
 import type { AgentState } from './agent.ts'
 
+export const PRESENTATION_MAX_MESSAGE_LENGTH = 240
+
 export const PRESENTATION_REACTIONS = [
   'happy',
   'curious',

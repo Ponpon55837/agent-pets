@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { PRESENTATION_MAX_MESSAGE_LENGTH } from '#shared/types/presentation.ts'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { AGENT_SOURCE_REGISTRY, AGENT_STATES, FAMILY_SOURCES, isAgentState } from '#shared/types/agent.ts'
@@ -9,7 +10,6 @@ import {
 } from '#shared/types/permission.ts'
 import { PRESENTATION_REACTIONS } from '#shared/types/presentation.ts'
 import {
-  PRESENTATION_MAX_MESSAGE_LENGTH,
   PRESENTATION_MAX_TTL_MS,
   PRESENTATION_MIN_TTL_MS,
 } from '../electron/presentation-controller.ts'

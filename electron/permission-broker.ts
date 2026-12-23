@@ -1,3 +1,4 @@
+import { readClock } from './read-clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { AgentCapabilities } from '#shared/types/capabilities.ts'
 import type {
@@ -160,7 +161,7 @@ export class PermissionBroker {
     const content = readRequestContent(input, adapter.permissionModes)
     if (!content.ok) return content
 
-    const receivedAt = this.readNow()
+    const receivedAt = readClock(this.now)
     if (receivedAt === null) return { ok: false, error: 'invalid_request' }
     const { ttlMs, ...shown } = content.value
     const request: InternalPermissionRequest = {
@@ -213,7 +214,7 @@ export class PermissionBroker {
     if (request.status !== 'pending') {
       return { ok: false, error: 'conflict', status: request.status }
     }
-    const startedAt = this.readNow()
+    const startedAt = readClock(this.now)
     if (startedAt === null || startedAt >= request.expiresAt) {
       this.finish(request, 'expired', 'ttl')
       this.emitChanged()
@@ -279,7 +280,7 @@ export class PermissionBroker {
     return true
   }
 
-  expireDue(now = this.readNow() ?? Number.POSITIVE_INFINITY): number {
+  expireDue(now = readClock(this.now) ?? Number.POSITIVE_INFINITY): number {
     let expired = 0
     for (const request of this.requests.values()) {
       if (isTerminal(request.status) || now < request.expiresAt) continue
@@ -349,7 +350,7 @@ export class PermissionBroker {
     request.deliveryAbort?.abort()
     request.deliveryAbort = undefined
     request.status = status
-    request.finishedAt = this.readNow() ?? request.expiresAt
+    request.finishedAt = readClock(this.now) ?? request.expiresAt
     const auditRecord: PermissionAuditRecord = {
       requestId: request.requestId,
       adapterId: request.adapterId,
@@ -357,7 +358,7 @@ export class PermissionBroker {
       sessionId: request.sessionId,
       generation: request.generation,
       receivedAt: request.receivedAt,
-      resolvedAt: this.readNow() ?? request.expiresAt,
+      resolvedAt: readClock(this.now) ?? request.expiresAt,
       status,
       ...(decision ? { decision } : {}),
       ...(decidedBy ? { decidedBy } : {}),
@@ -381,7 +382,7 @@ export class PermissionBroker {
   }
 
   hasRecentRequestForSession(adapterId: string, sessionId: string, withinMs: number): boolean {
-    const now = this.readNow() ?? 0
+    const now = readClock(this.now) ?? 0
     for (const request of this.requests.values()) {
       if (request.adapterId !== adapterId || request.sessionId !== sessionId) continue
       if (!isTerminal(request.status)) return true
@@ -395,7 +396,7 @@ export class PermissionBroker {
   }
 
   private pruneTerminal(): void {
-    const now = this.readNow() ?? 0
+    const now = readClock(this.now) ?? 0
     const finished: InternalPermissionRequest[] = []
     for (const request of this.requests.values()) {
       if (isTerminal(request.status)) finished.push(request)
@@ -426,11 +427,11 @@ export class PermissionBroker {
   }
 
   private scheduleExpiry(request: InternalPermissionRequest): void {
-    const now = this.readNow() ?? request.receivedAt
+    const now = readClock(this.now) ?? request.receivedAt
     const delay = Math.max(0, request.expiresAt - now)
     const timer = setTimeout(() => {
       this.expiryTimers.delete(request.requestId)
-      const current = this.readNow() ?? Number.POSITIVE_INFINITY
+      const current = readClock(this.now) ?? Number.POSITIVE_INFINITY
       if (current < request.expiresAt && !isTerminal(request.status)) {
         this.scheduleExpiry(request)
         return
@@ -441,14 +442,5 @@ export class PermissionBroker {
     }, Math.min(delay, 2_147_483_647))
     timer.unref?.()
     this.expiryTimers.set(request.requestId, timer)
-  }
-
-  private readNow(): number | null {
-    try {
-      const value = this.now()
-      return Number.isSafeInteger(value) && value >= 0 ? value : null
-    } catch {
-      return null
-    }
   }
 }
