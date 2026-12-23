@@ -9,6 +9,7 @@ import type { PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { layoutPluginPanelView, type PluginPanelInsets, type PluginPanelSize } from './plugin-panel-window.ts'
 import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
+import { isJsonValue } from './plugin-json-value.ts'
 import { PLUGIN_STORAGE_DIRECTORY_NAMES } from './plugin-storage-directory.ts'
 
 export const PLUGIN_PANEL_PARTITION_PREFIX = 'plugin-ui-'
@@ -142,19 +143,6 @@ function safePanelUrl(urlValue: string, token: string | null): boolean {
   } catch {
     return false
   }
-}
-
-function isJsonValue(value: unknown, depth = 0, seen = new Set<object>()): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
-  if (typeof value === 'number') return Number.isFinite(value)
-  if (typeof value !== 'object' || depth > 32 || seen.has(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null) return false
-  seen.add(value)
-  const values = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>)
-  const valid = values.length <= 50_000 && values.every(item => isJsonValue(item, depth + 1, seen))
-  seen.delete(value)
-  return valid
 }
 
 function errorResult(error: string): { ok: false; error: IpcErrorCode } {

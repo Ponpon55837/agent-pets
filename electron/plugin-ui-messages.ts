@@ -1,5 +1,6 @@
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
+import { isJsonValue } from './plugin-json-value.ts'
 
 export const PLUGIN_UI_MESSAGE_MAX_BYTES = 256 * 1024
 export const PLUGIN_UI_MESSAGE_LIMIT_PER_SECOND = 20
@@ -17,19 +18,6 @@ export interface PluginUiMessageDispatchOptions {
   guard: PluginUiMessageGuard
   targetAvailable: boolean
   deliver: (value: unknown) => void
-}
-
-function isJsonValue(value: unknown, depth = 0, seen = new Set<object>()): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
-  if (typeof value === 'number') return Number.isFinite(value)
-  if (typeof value !== 'object' || depth > 32 || seen.has(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null) return false
-  seen.add(value)
-  const values = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>)
-  const valid = values.length <= 50_000 && values.every(item => isJsonValue(item, depth + 1, seen))
-  seen.delete(value)
-  return valid
 }
 
 export class PluginUiMessageGuard {
