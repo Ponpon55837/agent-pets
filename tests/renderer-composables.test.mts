@@ -9,6 +9,7 @@ import { useHistorySessionDetail } from '../src/composables/useHistorySessionDet
 import { useHistorySessions } from '../src/composables/useHistorySessions.ts'
 import { useHistorySummary } from '../src/composables/useHistorySummary.ts'
 import { usePanelHostRequests } from '../src/composables/usePanelHostRequests.ts'
+import { panelThemePreviewBackdrop } from '../src/composables/usePanelTheme.ts'
 import { usePermissionAudit } from '../src/composables/usePermissionAudit.ts'
 import { usePluginTabView } from '../src/composables/usePluginTabView.ts'
 import { useProjectMcp } from '../src/composables/useProjectMcp.ts'
@@ -271,4 +272,18 @@ test('useSetupTools reports a real event timeout even when refreshed while waiti
   assert.equal(result.waitingFor.value, null)
   assert.equal(result.tools.value[1].realEventTimedOut, true)
   unmount()
+})
+
+test('the preview backdrop falls back to the theme image like the applied theme does', () => {
+  const url = `agent-pets://panel-theme/${'a'.repeat(32)}`
+  const entry = {
+    modes: {
+      light: {
+        userImage: { current: { url: 'https://example.com/x.png', fit: 'cover', position: 'center', blur: 0, dim: 0.8 }, overlayColor: 'rgb(255 255 255 / 1)' },
+        background: { type: 'image', url, fit: 'cover', position: 'center', opacity: 1, blur: 0, overlay: { color: 'rgb(255 255 255 / 1)', opacity: 0.8 } },
+      },
+    },
+  } as never
+  assert.equal(panelThemePreviewBackdrop(entry, 'light', false)?.url, url)
+  assert.equal(panelThemePreviewBackdrop(entry, 'light', true), null)
 })

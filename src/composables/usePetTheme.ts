@@ -3,13 +3,13 @@ import { backend } from '#src/backend.ts'
 import { resolvedPetTheme } from '#src/composables/useTheme.ts'
 import type { PetThemeState } from '#shared/types/panel-theme.ts'
 import { followBackend } from '#src/utils/async-refresh.ts'
-import { diffPanelThemeProperties, petThemeTargetProperties } from '#src/utils/panel-theme-css.ts'
+import { petThemeTargetProperties } from '#src/utils/panel-theme-css.ts'
+import { createRootStyleApplier } from '#src/utils/root-style-applier.ts'
 
 export function usePetTheme() {
   const state = shallowRef<PetThemeState | null>(null)
   const flags = shallowRef({ forcedColors: false, highContrast: false })
-  const applied = new Map<string, string>()
-  let frame = 0
+  const styles = createRootStyleApplier()
   let unsubscribe: (() => void) | null = null
   const queries = typeof matchMedia === 'function'
     ? { forced: matchMedia('(forced-colors: active)'), contrast: matchMedia('(prefers-contrast: more)') }
@@ -20,19 +20,7 @@ export function usePetTheme() {
 
   function apply(): void {
     const next = petThemeTargetProperties(state.value, resolvedPetTheme.value, flags.value)
-    if (frame) cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => {
-      frame = 0
-      const element = document.documentElement
-      const { remove, set } = diffPanelThemeProperties(applied, next)
-      for (const name of remove) {
-        element.style.removeProperty(name)
-        applied.delete(name)
-      }
-      for (const [name, value] of set) {
-        element.style.setProperty(name, value)
-        applied.set(name, value)
-      }
+    styles.schedule(next, element => {
       if ([...next.keys()].some(name => name.startsWith('--pet-status-'))) element.dataset.petStatusTheme = 'plugin'
       else delete element.dataset.petStatusTheme
     })
@@ -55,6 +43,6 @@ export function usePetTheme() {
     unsubscribe?.()
     queries?.forced.removeEventListener('change', readMedia)
     queries?.contrast.removeEventListener('change', readMedia)
-    if (frame) cancelAnimationFrame(frame)
+    styles.cancel()
   })
 }

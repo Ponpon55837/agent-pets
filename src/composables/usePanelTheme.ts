@@ -5,13 +5,13 @@ import { isPanelThemeFit, isPanelThemePosition, type PanelThemeCatalogEntry, typ
 import { PANEL_THEME_OVERLAY_CEILING, PANEL_THEME_OVERLAY_FLOOR } from '#shared/panel-theme/panel-themes.ts'
 import {
   activePanelTheme,
-  diffPanelThemeProperties,
   isPanelThemeAssetUrl,
   isPanelThemeFontAlias,
   isPanelThemePropertyValue,
   panelThemeTargetProperties,
   type PanelThemeMediaFlags,
 } from '#src/utils/panel-theme-css.ts'
+import { createRootStyleApplier } from '#src/utils/root-style-applier.ts'
 
 export interface PanelThemeBackdropView {
   url: string
@@ -76,17 +76,27 @@ export function validBackdrop(view: PanelThemeBackdropView | null): PanelThemeBa
   return view
 }
 
-export function panelThemePreviewBackdrop(entry: PanelThemeCatalogEntry | null, mode: PanelThemeMode, forcedColors: boolean): PanelThemeBackdropView | null {
-  const modeState = entry?.modes[mode]
-  if (!modeState || forcedColors) return null
-  const user = modeState.userImage?.current
-  if (user) {
-    return validBackdrop({ url: user.url, fit: user.fit, position: user.position, opacity: 1, blur: user.blur, overlayColor: modeState.userImage!.overlayColor, overlayOpacity: user.dim })
+/** 使用者自己的圖優先，否則用主題的背景圖；網址不合格就退到下一個來源。 */
+function backdropOf(modeState: PanelThemeCatalogEntry['modes'][PanelThemeMode]): PanelThemeBackdropView | null {
+  const user = modeState?.userImage?.current
+  if (user && isPanelThemeAssetUrl(user.url)) {
+    return { url: user.url, fit: user.fit, position: user.position, opacity: 1, blur: user.blur, overlayColor: modeState!.userImage!.overlayColor, overlayOpacity: user.dim }
   }
-  const background = modeState.background
-  return background.type === 'image'
-    ? validBackdrop({ url: background.url, fit: background.fit, position: background.position, opacity: background.opacity, blur: background.blur, overlayColor: background.overlay.color, overlayOpacity: background.overlay.opacity })
-    : null
+  const background = modeState?.background
+  if (background?.type !== 'image' || !isPanelThemeAssetUrl(background.url)) return null
+  return {
+    url: background.url,
+    fit: background.fit,
+    position: background.position,
+    opacity: background.opacity,
+    blur: background.blur,
+    overlayColor: background.overlay.color,
+    overlayOpacity: background.overlay.opacity,
+  }
+}
+
+export function panelThemePreviewBackdrop(entry: PanelThemeCatalogEntry | null, mode: PanelThemeMode, forcedColors: boolean): PanelThemeBackdropView | null {
+  return forcedColors ? null : validBackdrop(backdropOf(entry?.modes[mode]))
 }
 
 function logRejected(names: string[]): void {
@@ -97,9 +107,8 @@ function logRejected(names: string[]): void {
 }
 
 export function usePanelTheme() {
-  const applied = new Map<string, string>()
+  const styles = createRootStyleApplier()
   const loadedFaces = new Map<string, FontFace>()
-  let frame = 0
   let generation = 0
   let unsubscribe: (() => void) | null = null
   const queries: Array<[MediaQueryList, () => void]> = []
@@ -107,29 +116,10 @@ export function usePanelTheme() {
   const mode = computed<PanelThemeMode>(() => resolvedTheme.value)
   const entry = computed(() => activePanelTheme(panelThemeState.value, mode.value))
 
-  const backdrop = computed<PanelThemeBackdropView | null>(() => validBackdrop(rawBackdrop()))
-
-  function rawBackdrop(): PanelThemeBackdropView | null {
-    const modeState = entry.value?.modes[mode.value]
-    if (!modeState || panelThemeMedia.value.forcedColors || panelThemeMedia.value.reducedTransparency) return null
-    const user = modeState.userImage?.current
-    if (user && isPanelThemeAssetUrl(user.url)) {
-      return { url: user.url, fit: user.fit, position: user.position, opacity: 1, blur: user.blur, overlayColor: modeState.userImage!.overlayColor, overlayOpacity: user.dim }
-    }
-    const background = modeState.background
-    if (background.type === 'image' && isPanelThemeAssetUrl(background.url)) {
-      return {
-        url: background.url,
-        fit: background.fit,
-        position: background.position,
-        opacity: background.opacity,
-        blur: background.blur,
-        overlayColor: background.overlay.color,
-        overlayOpacity: background.overlay.opacity,
-      }
-    }
-    return null
-  }
+  const backdrop = computed<PanelThemeBackdropView | null>(() =>
+    panelThemeMedia.value.forcedColors || panelThemeMedia.value.reducedTransparency
+      ? null
+      : validBackdrop(backdropOf(entry.value?.modes[mode.value])))
 
   async function syncFonts(): Promise<void> {
     if (typeof FontFace === 'undefined' || typeof document === 'undefined') return
@@ -168,23 +158,10 @@ export function usePanelTheme() {
     if (current !== generation) return
     const plan = panelThemeTargetProperties(entry.value, mode.value, panelThemeMedia.value)
     logRejected(plan.rejected)
-    if (frame) cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => {
-      frame = 0
-      const element = document.documentElement
-      if (current !== generation) return
-      const { remove, set } = diffPanelThemeProperties(applied, plan.properties)
-      for (const name of remove) {
-        element.style.removeProperty(name)
-        applied.delete(name)
-      }
-      for (const [name, value] of set) {
-        element.style.setProperty(name, value)
-        applied.set(name, value)
-      }
+    styles.schedule(plan.properties, element => {
       if (plan.properties.size > 0) element.dataset.panelTheme = 'plugin'
       else delete element.dataset.panelTheme
-    })
+    }, () => current !== generation)
   }
 
   watch([panelThemeState, mode, panelThemeMedia], () => { void apply() }, { deep: false })
@@ -212,9 +189,8 @@ export function usePanelTheme() {
   onBeforeUnmount(() => {
     unsubscribe?.()
     for (const [list, listener] of queries) list.removeEventListener('change', listener)
-    if (frame) cancelAnimationFrame(frame)
-    for (const name of applied.keys()) document.documentElement.style.removeProperty(name)
-    applied.clear()
+    styles.cancel()
+    styles.clear()
     delete document.documentElement.dataset.panelTheme
     for (const face of loadedFaces.values()) document.fonts.delete(face)
     loadedFaces.clear()
