@@ -68,7 +68,6 @@ function listenPreferenceSync(): () => void {
       })
     }),
     syncOn(STORAGE_KEYS.familyPetIds, map => store.syncFamilyPetIds(map)),
-    syncOn(STORAGE_KEYS.sound, enabled => { store.soundEnabled = enabled }),
     syncOn(STORAGE_KEYS.multiPet, enabled => { store.multiPetEnabled = enabled }),
     syncOn(STORAGE_KEYS.reactions, enabled => { store.reactionsEnabled = enabled }),
     syncOn(STORAGE_KEYS.bubble, enabled => { store.bubbleEnabled = enabled }),

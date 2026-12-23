@@ -38,7 +38,7 @@ const EXPECTED_KEYS: Record<StorageKeyName, string> = {
 }
 
 const EXPECTED_SYNCED = [
-  'agent-pet-scale', 'agent-pet-id', 'agent-pet-family-map', 'agent-pet-sound', 'agent-pet-multi',
+  'agent-pet-scale', 'agent-pet-id', 'agent-pet-family-map', 'agent-pet-multi',
   'agent-pet-fx', 'agent-pet-bubble', 'agent-pet-ambient', 'agent-pet-activity', 'agent-pet-mood',
   'agent-pet-mood-visuals', 'agent-pet-locale', 'agent-pet-theme', 'agent-pet-pet-theme',
 ]
