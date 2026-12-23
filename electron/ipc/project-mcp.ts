@@ -1,5 +1,4 @@
 import { errorMessage } from '../error-message.ts'
-import type { BrowserWindow } from 'electron'
 import type { ProjectMcpRegistryStore } from '../project-mcp-registry.ts'
 import {
   installProjectMcp,
@@ -15,8 +14,6 @@ import type { IpcGroupHandlers } from './register.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 
 export interface ProjectMcpIpcDependencies {
-  getPanelWindow(): BrowserWindow | null
-  getPetWindow(): BrowserWindow | null
   paths: PathPicker
   ensurePresentationMcpScript(): void
   installProjectMcp: typeof installProjectMcp
@@ -62,7 +59,7 @@ export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHa
   return {
     setupProjectMcp: async () => {
       const english = deps.getLocale?.() === 'en-US'
-      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
+      const picked = await deps.paths.open({
         title: english ? 'Set up Agent Pets MCP for a project' : '為專案設定 Agent Pets MCP',
         message: english ? 'Choose a local project folder' : '選擇本機專案資料夾',
         properties: ['openDirectory', 'createDirectory'],

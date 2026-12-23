@@ -56,7 +56,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
   const { windows, dialogs, preferences, placement, presence, geometry, permission, plugins, growth, history, petCatalog, desktopShell } = services
   const onboardingStore = new OnboardingStore(appUserDataPaths().onboarding)
   const activePetId = () => growth.progression()?.getActivePetId() ?? null
-  const paths = createPathPicker(dialogs)
+  const paths = createPathPicker(dialogs, () => windows.panel() ?? windows.pet())
   return {
     ...createPluginIpcHandlers(services),
     sessionJump: createSessionJumpIpc({
@@ -205,8 +205,6 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     projectPets: createProjectPetsIpc({
-      getPanelWindow: windows.panel,
-      getPetWindow: windows.pet,
       getStore: services.projectRouting.store,
       availablePetIds: petCatalog.availableIds,
       paths,
@@ -220,8 +218,6 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     projectMcp: createProjectMcpIpc({
-      getPanelWindow: windows.panel,
-      getPetWindow: windows.pet,
       paths,
       ensurePresentationMcpScript,
       installOptions: (write) => ({ nodeExecutable: write ? requireNodeBin() : resolveNodeBin(), bridgePath: presentationMcpScriptPath() }),
@@ -252,8 +248,6 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     petAssets: createPetAssetIpc({
-      getPanelWindow: windows.panel,
-      getPetWindow: windows.pet,
       paths,
       customPetsRoot: hookScriptDeployPath,
       safeJoin,

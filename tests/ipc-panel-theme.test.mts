@@ -39,7 +39,6 @@ function fixture(options: { available?: boolean; dialog?: string[] | null } = {}
     getSources: () => sources,
     getState: () => emptyPanelThemeState(),
     publish: () => { calls.push('publish') },
-    getPanelWindow: () => window,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async (_window, dialogOptions) => {
@@ -47,7 +46,7 @@ function fixture(options: { available?: boolean; dialog?: string[] | null } = {}
         return options.dialog === null || !options.dialog?.length ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [options.dialog.shift()!] }
       },
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-    }),
+    }, () => window),
     translate: key => key,
     readUserImage: async filePath => {
       const bytes = files.get(filePath)

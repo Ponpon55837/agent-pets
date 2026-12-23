@@ -28,13 +28,11 @@ test('pet asset IPC uses injected paths, archive helpers, and renderer sender ch
     rm: async (path: string) => { removedDirectories.push(path) },
   }
   const deps: PetAssetIpcDependencies = {
-    getPanelWindow: () => panelWindow,
-    getPetWindow: () => null,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-    }),
+    }, () => panelWindow),
     customPetsRoot: () => 'test-pets-root',
     safeJoin: (base, ...parts) => base.includes('..') || parts.some(part => part.includes('..'))
       ? null

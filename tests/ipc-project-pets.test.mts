@@ -15,7 +15,6 @@ test('project pets IPC delegates through injected store and dialog dependencies'
   const { ipcMain, handlers } = createFakeIpcMain()
   const records: string[] = []
   const panelWindow = fakeBrowserWindow({ isDestroyed: () => false })
-  const petWindow = fakeBrowserWindow({ isDestroyed: () => false })
   const project = { id: 'a'.repeat(32), name: 'sample' }
   let enabled = false
   const store = {
@@ -34,15 +33,13 @@ test('project pets IPC delegates through injected store and dialog dependencies'
   }
 
   registerIpc(ipcMain, ipcWindows, { projectPets: createProjectPetsIpc({
-    getPanelWindow: () => panelWindow,
-    getPetWindow: () => petWindow,
     getStore: () => fakeService<ProjectRoutingStore>(store),
     availablePetIds: () => new Set(['sample-pet']),
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async () => ({ canceled: false, filePaths: ['test-project'] }),
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-    }),
+    }, () => panelWindow),
     chooseProjectPetTitle: () => 'Choose project',
     chooseProjectPetHelp: () => 'Choose a project folder',
     logError: () => undefined,
@@ -76,15 +73,13 @@ test('project pets picker fails closed when a dialog is already open', async () 
   let pickerCalls = 0
   const panelWindow = fakeBrowserWindow({ isDestroyed: () => false })
   registerIpc(ipcMain, ipcWindows, { projectPets: createProjectPetsIpc({
-    getPanelWindow: () => panelWindow,
-    getPetWindow: () => null,
     getStore: () => fakeService<ProjectRoutingStore>({}),
     availablePetIds: () => new Set(),
     paths: createPathPicker({
       isOpen: () => true,
       showOpenDialog: async () => { pickerCalls += 1; return { canceled: true, filePaths: [] } },
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-    }),
+    }, () => panelWindow),
     chooseProjectPetTitle: () => 'Choose project',
     chooseProjectPetHelp: () => 'Choose a project folder',
     logError: () => undefined,

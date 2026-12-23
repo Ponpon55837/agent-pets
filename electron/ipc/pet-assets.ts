@@ -1,4 +1,3 @@
-import type { BrowserWindow } from 'electron'
 import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest.ts'
 import { t as translate } from '../i18n.ts'
 import { parsePetZip } from '../pet-import/kit.ts'
@@ -12,8 +11,6 @@ type FileSystemPort = Pick<typeof import('node:fs/promises'), 'lstat' | 'readFil
 type PathPort = Pick<typeof import('node:path'), 'basename' | 'join'>
 
 export interface PetAssetIpcDependencies {
-  getPanelWindow(): BrowserWindow | null
-  getPetWindow(): BrowserWindow | null
   paths: PathPicker
   customPetsRoot(): string
   safeJoin(base: string, ...parts: string[]): string | null
@@ -107,7 +104,7 @@ export function createPetAssetIpc(deps: PetAssetIpcDependencies): IpcGroupHandle
 
     // Import is two-step: prepare stages the kit and returns a preview; commit installs it atomically after the user resolves any id conflict.
     prepareImportPetZip: async () => {
-      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
+      const picked = await deps.paths.open({
         title: translate('pet.importZipTitle'),
         filters: [{ name: 'Pet sprite kit', extensions: ['zip'] }],
         properties: ['openFile'],
@@ -156,7 +153,7 @@ export function createPetAssetIpc(deps: PetAssetIpcDependencies): IpcGroupHandle
     importPetSprite: async (_context, petId, displayName) => {
       const safeId = deps.sanitizePetId(petId)
       if (!safeId) return null
-      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
+      const picked = await deps.paths.open({
         title: translate('pet.importSpriteTitle'),
         filters: [{ name: 'Images', extensions: ['webp', 'png', 'jpg'] }],
         properties: ['openFile'],

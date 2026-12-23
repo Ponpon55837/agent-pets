@@ -1,19 +1,11 @@
-import type { BrowserWindow } from 'electron'
 import { USER_PANEL_THEME_MAX_BYTES, isUserPanelThemeId, type PanelThemeValidation, type UserPanelThemeRecord } from '#shared/types/panel-theme-user.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 import { UserPanelThemeStoreError, type UserPanelThemeStore, type UserPanelThemeStoreErrorCode } from '../panel-theme-user-store.ts'
 import { parseUserPanelThemeExport, USER_PANEL_THEME_NAME_INPUT_MAX, userPanelThemeExport } from '#shared/panel-theme/user-theme.ts'
-import type { PathPicker } from './path-picker.ts'
+import { pickFailure, type PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 
 // 每個頻道都只接受設定面板的 main frame；payload 有大小上限並在主程序嚴格解析，寫入前一律經過與插件主題相同的驗證器。
-
-const PICK_ERRORS = {
-  no_window: { ok: false, error: 'plugin_service_unavailable' },
-  busy: { ok: false, error: 'dialog_unavailable' },
-  failed: { ok: false, error: 'dialog_unavailable' },
-  cancelled: { ok: false, error: 'cancelled', cancelled: true },
-} as const
 
 export interface UserPanelThemeRuntime {
   readonly userThemes: UserPanelThemeStore
@@ -23,7 +15,6 @@ export interface UserPanelThemeRuntime {
 
 export interface UserPanelThemeIpcDependencies {
   getRuntime(): UserPanelThemeRuntime | null
-  getPanelWindow(): BrowserWindow | null
   paths: PathPicker
   translate(key: 'design.themeEditor.importDialogTitle' | 'design.themeEditor.exportDialogTitle' | 'design.themeEditor.fileFilter'): string
   readImportFile(filePath: string): { ok: true; value: unknown } | { ok: false }
@@ -141,12 +132,12 @@ export function createUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): Ip
       if (rest.length > 0 || !isUserPanelThemeId(id)) return { ok: false, error: 'invalid_request' }
       const record = runtime.userThemes.get(id)
       if (!record) return { ok: false, error: 'theme_not_found' }
-      const picked = await deps.paths.save(deps.getPanelWindow(), {
+      const picked = await deps.paths.save({
         title: deps.translate('design.themeEditor.exportDialogTitle'),
         defaultPath: exportFileName(record.name),
         filters: jsonFilter(),
       })
-      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      if (picked.status !== 'picked') return pickFailure(picked.status, 'dialog_unavailable')
       try {
         deps.writeExportFile(picked.path, `${JSON.stringify(userPanelThemeExport(record), null, 2)}\n`)
       } catch {
@@ -158,12 +149,12 @@ export function createUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): Ip
     importUserPanelTheme: async (_context, ...rest: unknown[]) => {
       if (!deps.getRuntime()) return { ok: false, error: 'plugin_service_unavailable' }
       if (rest.length > 0) return { ok: false, error: 'invalid_request' }
-      const picked = await deps.paths.open(deps.getPanelWindow(), {
+      const picked = await deps.paths.open({
         title: deps.translate('design.themeEditor.importDialogTitle'),
         filters: jsonFilter(),
         properties: ['openFile'],
       })
-      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      if (picked.status !== 'picked') return pickFailure(picked.status, 'dialog_unavailable')
       const read = deps.readImportFile(picked.path)
       if (!read.ok) return { ok: false, error: 'theme_import_invalid' }
       const parsed = parseUserPanelThemeExport(read.value)

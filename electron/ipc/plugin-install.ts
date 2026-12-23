@@ -1,4 +1,3 @@
-import type { BrowserWindow } from 'electron'
 import type { PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugin.ts'
 import type { PluginBroker } from '../plugin-broker.ts'
 import type { PluginDeveloperModeWatcher } from '../plugin-developer-mode.ts'
@@ -7,23 +6,15 @@ import type { PluginPreferencesStore } from '../plugin-preferences.ts'
 import type { PendingPluginInstalls } from '../plugin-pending-installs.ts'
 import type { PluginRegistry } from '../plugin-registry.ts'
 import type { PluginSecretsStore } from '../plugin-secrets.ts'
-import type { PathPicker } from './path-picker.ts'
+import { pickFailure, type PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 
 type InstallFileSystem = Pick<typeof import('node:fs/promises'), 'lstat' | 'readFile'>
 
-const PICK_ERRORS = {
-  no_window: { ok: false, error: 'plugin_service_unavailable' },
-  busy: { ok: false, error: 'dialog_unavailable' },
-  failed: { ok: false, error: 'plugin_action_failed' },
-  cancelled: { ok: false, error: 'cancelled', cancelled: true },
-} as const
-
 export interface PluginInstallIpcDependencies {
   getRegistry(): PluginRegistry | null
   getPreferencesStore(): PluginPreferencesStore | null
-  getPanelWindow(): BrowserWindow | null
   paths: PathPicker
   translate(key: 'pluginNativePickerTitle' | 'pluginDeveloperFolderPickerTitle'): string
   fs: InstallFileSystem
@@ -48,12 +39,12 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
     selectPluginArchive: async () => {
       const registry = deps.getRegistry()
       if (!registry) return { ok: false, error: 'plugin_service_unavailable' }
-      const picked = await deps.paths.open(deps.getPanelWindow(), {
+      const picked = await deps.paths.open({
         title: deps.translate('pluginNativePickerTitle'),
         filters: [{ name: 'Agent Pets Plugins', extensions: ['agentpet-plugin'] }],
         properties: ['openFile'],
       })
-      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      if (picked.status !== 'picked') return pickFailure(picked.status, 'plugin_action_failed')
       const archivePath = picked.path
       try {
         const stat = await deps.fs.lstat(archivePath)
@@ -77,11 +68,11 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
       const preferences = deps.getPreferencesStore()
       if (!registry || !preferences) return { ok: false, error: 'plugin_service_unavailable' }
       if (preferences.get().developerMode !== true) return { ok: false, error: 'not_permitted' }
-      const picked = await deps.paths.open(deps.getPanelWindow(), {
+      const picked = await deps.paths.open({
         title: deps.translate('pluginDeveloperFolderPickerTitle'),
         properties: ['openDirectory'],
       })
-      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      if (picked.status !== 'picked') return pickFailure(picked.status, 'plugin_action_failed')
       const sourceFolder = picked.path
       try {
         const planned = await registry.planInstallDirectory(sourceFolder)

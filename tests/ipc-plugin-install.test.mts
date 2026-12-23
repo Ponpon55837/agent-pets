@@ -58,7 +58,6 @@ function fixture() {
   const deps: PluginInstallIpcDependencies = {
     getRegistry: () => fakeService<PluginRegistry>(registry),
     getPreferencesStore: () => fakeService<PluginPreferencesStore>(preferences),
-    getPanelWindow: () => panelWindow,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async (_window, options) => {
@@ -66,7 +65,7 @@ function fixture() {
         return dialogResult
       },
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-    }),
+    }, () => panelWindow),
     translate: key => key,
     // fs/promises 的 lstat 回傳完整 Stats，這裡只提供受測程式讀取的三個成員。
     fs: {

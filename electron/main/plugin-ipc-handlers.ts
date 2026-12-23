@@ -32,7 +32,7 @@ type PluginGroups = 'pluginFeed' | 'pluginPanelView' | 'pluginSettings' | 'plugi
 export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandlers, PluginGroups> {
   const { windows, dialogs, presence, plugins, pluginCatalog: catalog } = services
   const { contexts } = plugins
-  const paths = createPathPicker(dialogs)
+  const paths = createPathPicker(dialogs, windows.panel)
   return {
     pluginFeed: createPluginFeedIpc({
       getPluginFeedController: () => plugins.suite()?.feed ?? null,
@@ -117,7 +117,6 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
     pluginInstall: createPluginInstallIpc({
       getRegistry: () => plugins.suite()?.registry ?? null,
       getPreferencesStore: () => plugins.suite()?.preferences ?? null,
-      getPanelWindow: windows.panel,
       paths,
       translate: key => t(key),
       fs: fs.promises,
@@ -146,7 +145,6 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       getSources: () => plugins.suite()?.themes.getSources() ?? [],
       getState: () => plugins.suite()?.themes.getState() ?? emptyPanelThemeState(),
       publish: () => plugins.suite()?.themes.publish(),
-      getPanelWindow: windows.panel,
       paths,
       translate: key => t(key),
       readUserImage: readUserImageSource,
@@ -159,7 +157,6 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
 
     userPanelTheme: createUserPanelThemeIpc({
       getRuntime: () => plugins.suite()?.themes ?? null,
-      getPanelWindow: windows.panel,
       paths,
       translate: key => t(key),
       readImportFile: readUserPanelThemeImportFile,

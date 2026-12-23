@@ -23,13 +23,11 @@ test('project MCP IPC preserves setup, list, remove, and forget contracts throug
     forget: (projectPath: string) => { calls.push(`forget:${projectPath}`); return true },
   }
   registerIpc(ipcMain, ipcWindows, { projectMcp: createProjectMcpIpc({
-    getPanelWindow: () => panelWindow,
-    getPetWindow: () => null,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async () => ({ canceled: false, filePaths: ['test-project'] }),
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-    }),
+    }, () => panelWindow),
     ensurePresentationMcpScript: () => calls.push('ensure'),
     installOptions: () => ({ nodeExecutable: 'node', bridgePath: 'bridge-script' }),
     getRegistry: () => fakeService<ProjectMcpRegistryStore>(registry),

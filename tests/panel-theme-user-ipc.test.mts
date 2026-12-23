@@ -57,7 +57,6 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
   const dialogFilters: string[] = []
   registerIpc(ipcMain, ipcWindows, { userPanelTheme: createUserPanelThemeIpc({
     getRuntime: () => runtime,
-    getPanelWindow: () => window,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async (_window, options) => {
@@ -69,7 +68,7 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
         assert.match(options.defaultPath!, /^[\p{L}\p{N}\p{M}_-]+\.agent-pets-theme\.json$/u)
         return dialog.save ? { canceled: false, filePath: dialog.save } : { canceled: true, filePath: '' }
       },
-    }),
+    }, () => window),
     translate: key => key,
     readImportFile: readUserPanelThemeImportFile,
     writeExportFile: writeUserPanelThemeExportFile,
@@ -81,7 +80,6 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
     getSources: () => runtime.getSources(),
     getState: () => runtime.getState(),
     publish: () => runtime.publish(),
-    getPanelWindow: () => window,
     paths: createPathPicker({
       isOpen: () => false,
       showOpenDialog: async (_window, options) => {
@@ -89,7 +87,7 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
         return dialog.open?.length ? { canceled: false, filePaths: [dialog.open.shift()!] } : { canceled: true, filePaths: [] }
       },
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
-    }),
+    }, () => window),
     translate: key => key,
     readUserImage: async filePath => ({ ok: true, bytes: new Uint8Array(fs.readFileSync(filePath)) }),
     prepareUserImage,

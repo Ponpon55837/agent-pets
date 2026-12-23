@@ -1,4 +1,3 @@
-import type { BrowserWindow } from 'electron'
 import type { ProjectRoutingStore } from '../project-routing.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import type { PathPicker } from './path-picker.ts'
@@ -7,8 +6,6 @@ import { isProjectId } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
 export interface ProjectPetsIpcDependencies {
-  getPanelWindow(): BrowserWindow | null
-  getPetWindow(): BrowserWindow | null
   getStore(): ProjectRoutingStore | null
   availablePetIds(): Set<string> | Promise<Set<string>>
   paths: PathPicker
@@ -47,7 +44,7 @@ export function createProjectPetsIpc(deps: ProjectPetsIpcDependencies): IpcGroup
     pickProjectPet: async () => {
       const store = deps.getStore()
       if (!store) return { ok: false, error: 'unavailable' }
-      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
+      const picked = await deps.paths.open({
         title: deps.chooseProjectPetTitle(),
         message: deps.chooseProjectPetHelp(),
         properties: ['openDirectory', 'createDirectory'],

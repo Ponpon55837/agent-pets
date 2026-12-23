@@ -1,23 +1,15 @@
-import type { BrowserWindow } from 'electron'
 import type { PanelThemeMode, PanelThemeRef, PanelThemeState, PanelThemeStoredUserImage, PetThemeState } from '#shared/types/panel-theme.ts'
 import { isPanelThemeMode } from '#shared/types/panel-theme.ts'
 import type { PanelThemeSourcePlugin } from '#shared/panel-theme/panel-themes.ts'
 import type { PanelThemeStore } from '../panel-theme-store.ts'
 import { isPanelThemeRef, isPanelThemeUserImageOptions } from '../panel-theme-store.ts'
 import type { UserImagePrepared, UserImageReadError } from '../panel-theme-images.ts'
-import type { PathPicker } from './path-picker.ts'
+import { pickFailure, type PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 
 type PreparedImage = Extract<UserImagePrepared, { ok: true }>
-
-const PICK_ERRORS = {
-  no_window: { ok: false, error: 'plugin_service_unavailable' },
-  busy: { ok: false, error: 'dialog_unavailable' },
-  failed: { ok: false, error: 'dialog_unavailable' },
-  cancelled: { ok: false, error: 'cancelled', cancelled: true },
-} as const
 
 export interface PanelThemeIpcDependencies {
   setPanelAppearance(appearance: { mode: PanelThemeMode; forcedColors: boolean }): void
@@ -26,7 +18,6 @@ export interface PanelThemeIpcDependencies {
   getSources(): readonly PanelThemeSourcePlugin[]
   getState(): PanelThemeState
   publish(): void
-  getPanelWindow(): BrowserWindow | null
   paths: PathPicker
   translate(key: 'design.panelTheme.image.dialogTitle' | 'design.panelTheme.image.fileFilter'): string
   readUserImage(filePath: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: UserImageReadError }>
@@ -89,12 +80,12 @@ export function createPanelThemeIpc(deps: PanelThemeIpcDependencies): IpcGroupHa
       const resolved = availableMode(deps.getSources(), ref, mode)
       if (!resolved) return { ok: false, error: 'theme_unavailable' }
       if (!resolved.userImage) return { ok: false, error: 'image_not_allowed' }
-      const picked = await deps.paths.open(deps.getPanelWindow(), {
+      const picked = await deps.paths.open({
         title: deps.translate('design.panelTheme.image.dialogTitle'),
         filters: [{ name: deps.translate('design.panelTheme.image.fileFilter'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
         properties: ['openFile'],
       })
-      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      if (picked.status !== 'picked') return pickFailure(picked.status, 'dialog_unavailable')
       const read = await deps.readUserImage(picked.path)
       if (!read.ok) return { ok: false, error: read.error }
       const prepared = deps.prepareUserImage(read.bytes)
