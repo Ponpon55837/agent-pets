@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createPinia, setActivePinia } from 'pinia'
 import { computed, nextTick, ref } from 'vue'
+import { FakeStorage } from './support/agent-store-harness.mts'
 import { findAll, fire, mountComponent, textOf } from './support/sfc-mount.mts'
+import { installBackend } from '../src/backend.ts'
+import type { ElectronAPI } from '#shared/ipc/contract.ts'
 import { PLUGIN_PANEL_CONTROLLER } from '../src/composables/plugin/context.ts'
 
+const { useAgentStore } = await import('../src/stores/agentStore.ts')
+const { default: SettingsPets } = await import('../src/components/status-panel/SettingsPets.vue')
 const { default: PluginNotificationInbox } = await import('../src/components/plugin-panel/PluginNotificationInbox.vue')
 
 test('the inbox falls back to all plugins when the filtered plugin is cleared', async () => {
@@ -34,4 +40,45 @@ test('the inbox falls back to all plugins when the filtered plugin is cleared', 
   fire(clearButton(), 'click')
   assert.deepEqual(cleared, ['alpha', undefined])
   unmount()
+})
+
+function mountSettingsPets(api: Record<string, unknown> = {}) {
+  Object.assign(globalThis, { localStorage: new FakeStorage() })
+  installBackend(new Proxy(api, {
+    get: (target, name: string) => target[name] ?? (/^on[A-Z]/.test(name) ? () => () => {} : () => Promise.resolve(undefined)),
+  }) as unknown as ElectronAPI)
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const mounted = mountComponent(SettingsPets, {}, app => app.use(pinia))
+  return { ...mounted, store: useAgentStore() }
+}
+
+const settle = async () => {
+  for (let round = 0; round < 8; round += 1) await nextTick()
+}
+
+test('closing pet settings releases every modal lock it took', async () => {
+  let modal = false
+  const { root, unmount, store } = mountSettingsPets({ setPanelBlurLock: (lock: { modal?: boolean }) => { modal = lock.modal ?? modal } })
+  store.pets.push({ id: 'extra', displayName: 'Extra', builtIn: false } as never)
+  await settle()
+  const remove = findAll(root, node => node.type === 'button' && /Extra/.test(node.props['aria-label'] ?? '')).at(-1)!
+  fire(remove, 'click')
+  await settle()
+  assert.equal(modal, true)
+  unmount()
+  await settle()
+  assert.equal(modal, false)
+  installBackend(undefined)
+})
+
+test('a rejected sprite import re-enables the button and says so', async () => {
+  const { root, unmount } = mountSettingsPets({ importPetSprite: () => Promise.reject(new Error('boom')) })
+  const [button] = findAll(root, node => node.type === 'button' && /匯入素材|Import asset/.test(textOf(node)))
+  fire(button, 'click')
+  await settle()
+  assert.equal(button.props.disabled, false)
+  assert.equal(findAll(root, node => node.props.role === 'alert').length, 1)
+  unmount()
+  installBackend(undefined)
 })

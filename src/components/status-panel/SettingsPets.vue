@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { backend } from '#src/backend.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { SOURCE_FAMILIES } from '#shared/types/agent.ts'
 import type { PetImportDecision, PetImportPreview } from '#shared/types/pet-import.ts'
+import { useBusyTask } from '#src/composables/useBusyTask.ts'
+import { usePanelModalLock } from '#src/composables/usePanelModalLock.ts'
 import { useRovingTabs } from '#src/composables/useRovingTabs.ts'
 import { PET_NAME_MAX_LENGTH, groupPets, validatePetName } from '#src/utils/pet-groups.ts'
 import Button from '#src/components/ui/Button.vue'
@@ -19,13 +21,13 @@ import TextField from '#src/components/ui/TextField.vue'
 import ToggleRow from '#src/components/ui/ToggleRow.vue'
 
 const store = useAgentStore()
-const importing = ref(false)
+const { busy: importing, run: runImport } = useBusyTask(false)
 const importingZip = ref(false)
 const importZipError = ref('')
 const importPreview = ref<PetImportPreview | null>(null)
 const importCommitting = ref(false)
 const importDialogError = ref('')
-watch(() => importPreview.value !== null, open => store.setPanelModalLock('pets-import', open))
+usePanelModalLock('pets-import', () => importPreview.value !== null)
 const editingPetId = ref<string | null>(null)
 const editName = ref('')
 const petQuery = ref('')
@@ -51,7 +53,7 @@ const confirmDialog = ref<{
   onConfirm: () => void | Promise<void>
 } | null>(null)
 const confirmDialogOpen = computed(() => confirmDialog.value !== null)
-watch(confirmDialogOpen, open => store.setPanelModalLock('pets-confirm', open))
+usePanelModalLock('pets-confirm', () => confirmDialogOpen.value)
 const PROJECT_PET_STATUS_LABEL_KEYS: Record<'unbound' | 'bound' | 'missing-pet', TranslationKey> = {
   unbound: 'projectPetUnbound', bound: 'projectPetBound', 'missing-pet': 'projectPetMissing',
 }
@@ -67,15 +69,15 @@ async function acceptConfirm(): Promise<void> {
 }
 
 async function importPet(): Promise<void> {
-  importing.value = true
-  const id = `custom-${Date.now()}`
-  const fileUrl = await backend()?.importPetSprite(id, t('customPet'))
-  if (fileUrl) {
+  importZipError.value = ''
+  await runImport(true, async () => {
+    const id = `custom-${Date.now()}`
+    const fileUrl = await backend()?.importPetSprite(id, t('customPet'))
+    if (!fileUrl) return
     await store.loadPets()
     void store.refreshProjectPets()
     store.setPet(id)
-  }
-  importing.value = false
+  }, () => { importZipError.value = t('failed') })
 }
 
 async function importPetZip(): Promise<void> {
@@ -131,7 +133,6 @@ function cancelImport(): void {
 onUnmounted(() => {
   const preview = importPreview.value
   importPreview.value = null
-  store.setPanelModalLock('pets-import', false)
   if (preview) void backend()?.cancelImportPetZip(preview.token)
 })
 

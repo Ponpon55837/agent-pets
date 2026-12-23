@@ -7,6 +7,13 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 
 Object.assign(globalThis, {
   document: { documentElement: {}, activeElement: null, hidden: false, addEventListener() {}, removeEventListener() {}, hasFocus: () => true },
+  requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
+  window: globalThis,
+  HTMLElement: class {},
+  getComputedStyle: () => ({}),
+  cancelAnimationFrame: clearTimeout,
+  addEventListener() {},
+  removeEventListener() {},
 })
 
 // 測試直接載入 .vue 的 script 與 template（略過樣式），掛在不需要 DOM 的假節點上。
@@ -41,6 +48,11 @@ function node(type: string, text = ''): FakeNode {
     },
     removeEventListener() {},
     setAttribute() {},
+    classList: { add() {}, remove() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    contains: () => false,
+    focus() {},
     getRootNode: () => ({ activeElement: null }),
     get options() { return findAll(self, child => child.type === 'option') },
   }
@@ -66,6 +78,7 @@ const { createApp } = createRenderer<FakeNode, FakeNode>({
   },
   parentNode: child => child.parent,
   nextSibling: child => child.parent?.children[child.parent.children.indexOf(child) + 1] ?? null,
+  querySelector: () => null,
   patchProp: (target, key, _previous, next) => {
     target.props[key] = next
     if (key === 'value') target.value = next
