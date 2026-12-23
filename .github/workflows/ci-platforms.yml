@@ -6,7 +6,7 @@ on:
   schedule:
     - cron: '0 3 * * 1'
   workflow_dispatch:
-  # 只在改到這個 workflow、冒煙腳本或埠清單（有平台專屬的真實工具測試）時才跑；一般 PR 仍不觸發矩陣
+  # 只在改到這個 workflow、冒煙腳本、埠清單或安裝器與 hook（都有平台專屬行為）時才跑；一般 PR 仍不觸發矩陣
   pull_request:
     paths:
       - '.github/workflows/ci-platforms.yml'
