@@ -1,3 +1,4 @@
+import { isWithinBounds, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { isIP } from 'node:net'
 import { parsePetBehaviorManifest } from './pet-behavior-manifest.ts'
 import { normalizePluginEventSourceFamily } from './plugin-event-source.ts'
@@ -271,8 +272,7 @@ function parseManifest(value: unknown): PluginManifest {
   if (value.permissions.schedule !== undefined) {
     const schedule = value.permissions.schedule
     if (!isRecord(schedule) || !hasOnlyKeys(schedule, ['minIntervalSec'])
-      || typeof schedule.minIntervalSec !== 'number' || !Number.isSafeInteger(schedule.minIntervalSec)
-      || schedule.minIntervalSec < 30 || schedule.minIntervalSec > 3_600) reject('invalid_permissions')
+      || !isWithinBounds(schedule.minIntervalSec, PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds)) reject('invalid_permissions')
     permissions.schedule = { minIntervalSec: schedule.minIntervalSec as number }
   }
   for (const key of ['storage', 'agentStatus'] as const) {

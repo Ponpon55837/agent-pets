@@ -1,10 +1,11 @@
 // 限流與去重：只看呼叫端給的時間。不變量：任一長度 RATE_WINDOW 的時間窗內，record 過的次數不超過當時的限額。
 import { SlidingWindowLimiter } from '../sliding-window-limiter.ts'
+import { PLUGIN_RATE_BOUNDS, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 
 export const PLUGIN_FEED_RATE_WINDOW_MS = 10 * 60 * 1_000
 export const PLUGIN_FEED_DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1_000
-export const PLUGIN_FEED_DEFAULT_PLUGIN_RATE = 5
-export const PLUGIN_FEED_DEFAULT_GLOBAL_RATE = 60
+export const PLUGIN_FEED_DEFAULT_PLUGIN_RATE = PLUGIN_RATE_BOUNDS.default
+export const PLUGIN_FEED_DEFAULT_GLOBAL_RATE = PLUGIN_RESOURCE_BOUNDS.globalFeedPer10Min.default
 export const PLUGIN_FEED_MAX_DEDUPE_KEYS = 500
 
 export class PluginFeedAdmission {

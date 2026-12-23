@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { PluginFeedQueue, type PluginFeedQueueEntry } from './plugin-feed-queue.ts'
 import type { PluginFeedItem, PluginLocalizedText } from '#shared/types/plugin.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
+import { PLUGIN_RATE_BOUNDS, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { normalizePresentationMessage } from './presentation-controller.ts'
 import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
-import { PLUGIN_FEED_DEFAULT_GLOBAL_RATE, PLUGIN_FEED_DEFAULT_PLUGIN_RATE, PluginFeedAdmission } from './plugin-feed/admission.ts'
+import { PluginFeedAdmission } from './plugin-feed/admission.ts'
 import { cloneFeedItem, PluginNotificationCenter } from './plugin-feed/center.ts'
 import { normalizeFeedInput, normalizeLocalizedName, PLUGIN_FEED_DEFAULT_TTL_MS, safeRateLimit, type NormalizedFeedInput } from './plugin-feed/normalize.ts'
 import type {
@@ -211,7 +212,7 @@ export class PluginFeedController {
     try {
       const state = this.getGlobalState()
       if (!isRecord(state) || typeof state.pluginsEnabled !== 'boolean' || typeof state.dndEnabled !== 'boolean') return null
-      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_GLOBAL_RATE, 10, 300)
+      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_RESOURCE_BOUNDS.globalFeedPer10Min)
       if (rate === null) return null
       return { pluginsEnabled: state.pluginsEnabled, dndEnabled: state.dndEnabled, rateLimitPer10Min: rate }
     } catch {
@@ -224,7 +225,7 @@ export class PluginFeedController {
       const state = this.getPluginState(pluginId)
       if (!isRecord(state) || typeof state.enabled !== 'boolean' || typeof state.muted !== 'boolean') return null
       const name = normalizeLocalizedName(state.name)
-      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_FEED_DEFAULT_PLUGIN_RATE, 1, 30)
+      const rate = safeRateLimit(state.rateLimitPer10Min, PLUGIN_RATE_BOUNDS)
       if (!name || rate === null) return null
       const targetPetId = state.targetPetId === undefined ? null : state.targetPetId
       if (targetPetId !== null && !isValidPetId(targetPetId, 64)) return null

@@ -1,4 +1,5 @@
 import type { PluginProtocolAssets } from './plugin-protocol.ts'
+import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { PLUGIN_COMMAND_ID_PATTERN, PLUGIN_ID_PATTERN } from '#shared/types/id-patterns.ts'
 
 // 每個 Worker 由 data: URL 建立，origin 是各自獨立的 opaque origin；origin 鍵控的儲存（locks、OPFS、storage、cookieStore）因此全部拒絕或各自獨立。
@@ -10,7 +11,7 @@ let pluginToken = null
 let pluginModule = null
 const pending = new Map()
 let sequence = 0
-let scheduleMinIntervalSec = 60
+let scheduleMinIntervalSec = ${PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds.default}
 let scheduleEnabled = false
 let agentStatusEnabled = false
 const schedules = new Map()
@@ -79,7 +80,7 @@ scope.addEventListener('unhandledrejection', (event) => {
   reportPluginError('unhandled rejection', event.reason)
 })
 function setScheduleMinInterval(value) {
-  if (Number.isSafeInteger(value) && value >= 30 && value <= 3600) scheduleMinIntervalSec = value
+  if (Number.isSafeInteger(value) && value >= ${PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds.min} && value <= ${PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds.max}) scheduleMinIntervalSec = value
 }
 function clearSchedules() {
   for (const timer of schedules.values()) clearInterval(timer)

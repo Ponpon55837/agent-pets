@@ -6,6 +6,7 @@ import type {
   PluginGlobalPreferencesPatch, PluginPanelPlugin, PluginPanelSnapshot, PluginResourceLimits,
 } from '#shared/types/plugin.ts'
 import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
+import { isWithinBounds, PLUGIN_RATE_BOUNDS, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { resourceValueFromInput } from '#src/utils/plugin-resource-limits.ts'
 import {
   applyPreferencePatch, mergePreferencesResult, rollbackPreferencePatch, type PluginPreferencePatch,
@@ -26,22 +27,27 @@ export interface PluginPreferencesDeps {
   refreshPanel(options?: { silent?: boolean }): Promise<void>
 }
 
+const RESOURCE_LABELS = [
+  ['maxEnabledPlugins', 'pluginResourceMaxEnabled'],
+  ['memoryMbPerPlugin', 'pluginResourceMemory'],
+  ['netMaxResponseBytes', 'pluginResourceNetBytes'],
+  ['netTimeoutSeconds', 'pluginResourceNetTimeout'],
+  ['netRequestsPerMinute', 'pluginResourceNetRate'],
+  ['storageBytesPerPlugin', 'pluginResourceStorage'],
+  ['globalFeedPer10Min', 'pluginResourceGlobalFeed'],
+  ['scheduleMinIntervalSeconds', 'pluginResourceSchedule'],
+] as const satisfies ReadonlyArray<readonly [keyof PluginResourceLimits, TranslationKey]>
+
 const RESOURCE_FIELDS: ReadonlyArray<{
   key: keyof PluginResourceLimits
   label: TranslationKey
   defaultValue: number
   min: number
   max: number
-}> = [
-  { key: 'maxEnabledPlugins', label: 'pluginResourceMaxEnabled', defaultValue: 10, min: 1, max: 50 },
-  { key: 'memoryMbPerPlugin', label: 'pluginResourceMemory', defaultValue: 64, min: 16, max: 512 },
-  { key: 'netMaxResponseBytes', label: 'pluginResourceNetBytes', defaultValue: 2 * 1024 * 1024, min: 64 * 1024, max: 20 * 1024 * 1024 },
-  { key: 'netTimeoutSeconds', label: 'pluginResourceNetTimeout', defaultValue: 15, min: 5, max: 60 },
-  { key: 'netRequestsPerMinute', label: 'pluginResourceNetRate', defaultValue: 30, min: 1, max: 300 },
-  { key: 'storageBytesPerPlugin', label: 'pluginResourceStorage', defaultValue: 1024 * 1024, min: 64 * 1024, max: 50 * 1024 * 1024 },
-  { key: 'globalFeedPer10Min', label: 'pluginResourceGlobalFeed', defaultValue: 60, min: 10, max: 300 },
-  { key: 'scheduleMinIntervalSeconds', label: 'pluginResourceSchedule', defaultValue: 60, min: 30, max: 3_600 },
-]
+}> = RESOURCE_LABELS.map(([key, label]) => {
+  const { default: defaultValue, min, max } = PLUGIN_RESOURCE_BOUNDS[key]
+  return { key, label, defaultValue, min, max }
+})
 const RESOURCE_FIELD_BY_KEY = new Map(RESOURCE_FIELDS.map(field => [field.key, field]))
 
 export function usePluginPreferences(deps: PluginPreferencesDeps) {
@@ -141,7 +147,7 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
 
   async function updatePluginRate(pluginId: string, raw: string): Promise<void> {
     const value = Number(raw)
-    if (!Number.isSafeInteger(value) || value < 1 || value > 30) {
+    if (!isWithinBounds(value, PLUGIN_RATE_BOUNDS)) {
       notify({ tone: 'error', text: t('pluginPerPluginRateRange') })
       return
     }

@@ -1,5 +1,7 @@
-export const PLUGIN_SCHEDULE_MIN_SECONDS = 30
-export const PLUGIN_SCHEDULE_MAX_SECONDS = 3_600
+import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
+
+export const PLUGIN_SCHEDULE_MIN_SECONDS = PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds.min
+export const PLUGIN_SCHEDULE_MAX_SECONDS = PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds.max
 export const PLUGIN_SCHEDULE_MAX_REQUEST_SECONDS = Math.floor(2_147_483_647 / 1_000)
 
 export function effectivePluginScheduleMinimum(manifestMinimum: unknown, preferenceMinimum: unknown): number {

@@ -2,6 +2,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
+import { isWithinBounds, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { isErrorCode, readRegularJson, writeJsonAtomic } from '../storage/json-file.ts'
 import { pluginStorageDirectoryName } from '../plugin-storage-directory.ts'
@@ -42,7 +43,7 @@ function safeStorageKey(value: unknown): value is string {
 }
 
 function safeLimit(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 64 * 1024 && value <= 50 * 1024 * 1024
+  return isWithinBounds(value, PLUGIN_RESOURCE_BOUNDS.storageBytesPerPlugin)
 }
 
 export interface PluginStorageStoreOptions {

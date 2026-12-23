@@ -5,6 +5,7 @@ import { isValidPluginNetworkHost } from './plugin-manifest.ts'
 import { CodedError } from './coded-error.ts'
 import { isPluginCatalogUrl } from './plugin-catalog.ts'
 import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
+import { isWithinBounds, PLUGIN_RATE_BOUNDS, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { RecoverableJsonFile } from './storage/json-file.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
@@ -21,32 +22,14 @@ export class PluginPreferencesFileError extends Error {
   }
 }
 
-export const PLUGIN_RESOURCE_BOUNDS = Object.freeze({
-  maxEnabledPlugins: Object.freeze({ default: 10, min: 1, max: 50 }),
-  memoryMbPerPlugin: Object.freeze({ default: 64, min: 16, max: 512 }),
-  netMaxResponseBytes: Object.freeze({ default: 2 * 1024 * 1024, min: 64 * 1024, max: 20 * 1024 * 1024 }),
-  netTimeoutSeconds: Object.freeze({ default: 15, min: 5, max: 60 }),
-  netRequestsPerMinute: Object.freeze({ default: 30, min: 1, max: 300 }),
-  storageBytesPerPlugin: Object.freeze({ default: 1024 * 1024, min: 64 * 1024, max: 50 * 1024 * 1024 }),
-  globalFeedPer10Min: Object.freeze({ default: 60, min: 10, max: 300 }),
-  scheduleMinIntervalSeconds: Object.freeze({ default: 60, min: 30, max: 3_600 }),
-} as const satisfies Record<keyof PluginResourceLimits, { default: number; min: number; max: number }>)
-
 export function pluginHostMemoryBudgetMb(memoryMbPerPlugin: number, activePluginCount: number): number {
   if (!Number.isFinite(memoryMbPerPlugin) || memoryMbPerPlugin <= 0 || activePluginCount <= 0) return 0
   return memoryMbPerPlugin * activePluginCount
 }
 
-export const DEFAULT_PLUGIN_RESOURCES = Object.freeze({
-  maxEnabledPlugins: PLUGIN_RESOURCE_BOUNDS.maxEnabledPlugins.default,
-  memoryMbPerPlugin: PLUGIN_RESOURCE_BOUNDS.memoryMbPerPlugin.default,
-  netMaxResponseBytes: PLUGIN_RESOURCE_BOUNDS.netMaxResponseBytes.default,
-  netTimeoutSeconds: PLUGIN_RESOURCE_BOUNDS.netTimeoutSeconds.default,
-  netRequestsPerMinute: PLUGIN_RESOURCE_BOUNDS.netRequestsPerMinute.default,
-  storageBytesPerPlugin: PLUGIN_RESOURCE_BOUNDS.storageBytesPerPlugin.default,
-  globalFeedPer10Min: PLUGIN_RESOURCE_BOUNDS.globalFeedPer10Min.default,
-  scheduleMinIntervalSeconds: PLUGIN_RESOURCE_BOUNDS.scheduleMinIntervalSeconds.default,
-}) as PluginResourceLimits
+export const DEFAULT_PLUGIN_RESOURCES = Object.freeze(Object.fromEntries(
+  Object.entries(PLUGIN_RESOURCE_BOUNDS).map(([key, bounds]) => [key, bounds.default]),
+)) as Readonly<PluginResourceLimits>
 
 export const DEFAULT_PLUGIN_PREFERENCES = Object.freeze({
   pluginsEnabled: false,
@@ -81,38 +64,36 @@ function defaultPluginPreference(): PluginInstancePreferences {
   return {
     enabled: false,
     muted: false,
-    rateLimitPer10Min: 5,
+    rateLimitPer10Min: PLUGIN_RATE_BOUNDS.default,
     targetPetId: null,
     grantedHosts: [],
   }
 }
 
-function parseResourceValues(value: unknown, base: PluginResourceLimits): PluginResourceLimits | null {
+// strict（IPC patch）遇到任何不合法就整份拒絕；否則（磁碟內容）只略過不合法的欄位。
+function parseResourceValues(value: unknown, strict: boolean): PluginResourceLimits | null {
   if (!isRecord(value)) return null
-  if (Object.keys(value).some(key => !RESOURCE_KEYS.includes(key as keyof PluginResourceLimits))) return null
-  const result = { ...base }
+  if (strict && Object.keys(value).some(key => !RESOURCE_KEYS.includes(key as keyof PluginResourceLimits))) return null
+  const result: PluginResourceLimits = { ...DEFAULT_PLUGIN_RESOURCES }
   for (const key of RESOURCE_KEYS) {
     const raw = value[key]
     if (raw === undefined) continue
-    const bounds = PLUGIN_RESOURCE_BOUNDS[key]
-    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < bounds.min || raw > bounds.max) return null
-    result[key] = raw
+    if (isWithinBounds(raw, PLUGIN_RESOURCE_BOUNDS[key])) result[key] = raw
+    else if (strict) return null
   }
   return result
 }
 
-function parseStoredResourceValues(value: unknown): PluginResourceLimits {
-  if (!isRecord(value)) return { ...DEFAULT_PLUGIN_RESOURCES }
-  const result = { ...DEFAULT_PLUGIN_RESOURCES }
-  for (const key of RESOURCE_KEYS) {
-    const raw = value[key]
-    if (raw === undefined) continue
-    const bounds = PLUGIN_RESOURCE_BOUNDS[key]
-    if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= bounds.min && raw <= bounds.max) {
-      result[key] = raw
-    }
+function parseGrantedHosts(value: unknown): { hosts: string[] } | { error: 'list' | 'host' | 'duplicate' } {
+  if (!Array.isArray(value) || value.length > 50) return { error: 'list' }
+  const hosts = new Set<string>()
+  for (const host of value) {
+    if (!isValidPluginNetworkHost(host, false)) return { error: 'host' }
+    const normalized = host.toLowerCase()
+    if (hosts.has(normalized)) return { error: 'duplicate' }
+    hosts.add(normalized)
   }
-  return result
+  return { hosts: [...hosts] }
 }
 
 function parseStoredPluginPreference(value: unknown): PluginInstancePreferences | null {
@@ -124,20 +105,11 @@ function parseStoredPluginPreference(value: unknown): PluginInstancePreferences 
   const targetPetId = value.targetPetId === undefined ? defaults.targetPetId : value.targetPetId
   const grantedHosts = value.grantedHosts === undefined ? defaults.grantedHosts : value.grantedHosts
   if (typeof enabled !== 'boolean' || typeof muted !== 'boolean'
-    || typeof rateLimitPer10Min !== 'number' || !Number.isSafeInteger(rateLimitPer10Min)
-    || rateLimitPer10Min < 1 || rateLimitPer10Min > 30) return null
+    || !isWithinBounds(rateLimitPer10Min, PLUGIN_RATE_BOUNDS)) return null
   if (targetPetId !== null && !isValidPetId(targetPetId, 64)) return null
-  if (!Array.isArray(grantedHosts) || grantedHosts.length > 50) return null
-  const normalizedHosts: string[] = []
-  const seenHosts = new Set<string>()
-  for (const host of grantedHosts) {
-    if (!isValidPluginNetworkHost(host, false)) return null
-    const normalized = host.toLowerCase()
-    if (seenHosts.has(normalized)) return null
-    seenHosts.add(normalized)
-    normalizedHosts.push(normalized)
-  }
-  return { enabled, muted, rateLimitPer10Min, targetPetId, grantedHosts: normalizedHosts }
+  const parsedHosts = parseGrantedHosts(grantedHosts)
+  if ('error' in parsedHosts) return null
+  return { enabled, muted, rateLimitPer10Min, targetPetId, grantedHosts: parsedHosts.hosts }
 }
 
 function parseStoredPreferences(value: unknown): PluginPreferences | null {
@@ -150,7 +122,7 @@ function parseStoredPreferences(value: unknown): PluginPreferences | null {
     ? DEFAULT_PLUGIN_CATALOG_URL
     : typeof value.catalogUrl === 'string' && value.catalogUrl.length <= 2_048
       && (value.catalogUrl === '' || isPluginCatalogUrl(value.catalogUrl)) ? value.catalogUrl : DEFAULT_PLUGIN_CATALOG_URL
-  const resources = parseStoredResourceValues(value.resources)
+  const resources = parseResourceValues(value.resources, false) ?? { ...DEFAULT_PLUGIN_RESOURCES }
 
   const plugins: Record<string, PluginInstancePreferences> = {}
   if (isRecord(value.plugins)) {
@@ -205,13 +177,19 @@ function parseGlobalPatch(value: unknown): {
     patch.catalogUrl = value.catalogUrl
   }
   if (value.resources !== undefined) {
-    const resources = parseResourceValues(value.resources, DEFAULT_PLUGIN_RESOURCES)
+    const resources = parseResourceValues(value.resources, true)
     if (!resources) throw new TypeError('Plugin resource limits are invalid or exceed their hard bounds')
     const supplied = value.resources as Record<string, number>
     patch.resources = Object.fromEntries(Object.keys(supplied).map(key => [key, resources[key as keyof PluginResourceLimits]]))
   }
   return patch
 }
+
+const GRANTED_HOSTS_ERRORS = {
+  list: 'Plugin granted hosts must contain at most 50 hosts',
+  host: 'Plugin granted host is invalid',
+  duplicate: 'Plugin granted hosts must be unique',
+} as const
 
 function parsePluginPatch(value: unknown): Partial<PluginInstancePreferences> {
   if (!isRecord(value)) throw new TypeError('Per-plugin preferences patch must be an object')
@@ -228,9 +206,8 @@ function parsePluginPatch(value: unknown): Partial<PluginInstancePreferences> {
     patch.muted = value.muted
   }
   if (value.rateLimitPer10Min !== undefined) {
-    if (typeof value.rateLimitPer10Min !== 'number' || !Number.isSafeInteger(value.rateLimitPer10Min)
-      || value.rateLimitPer10Min < 1 || value.rateLimitPer10Min > 30) {
-      throw new TypeError('Plugin notification rate must be an integer from 1 to 30')
+    if (!isWithinBounds(value.rateLimitPer10Min, PLUGIN_RATE_BOUNDS)) {
+      throw new TypeError(`Plugin notification rate must be an integer from ${PLUGIN_RATE_BOUNDS.min} to ${PLUGIN_RATE_BOUNDS.max}`)
     }
     patch.rateLimitPer10Min = value.rateLimitPer10Min
   }
@@ -242,19 +219,9 @@ function parsePluginPatch(value: unknown): Partial<PluginInstancePreferences> {
     patch.targetPetId = targetPetId as string | null
   }
   if (value.grantedHosts !== undefined) {
-    if (!Array.isArray(value.grantedHosts) || value.grantedHosts.length > 50) {
-      throw new TypeError('Plugin granted hosts must contain at most 50 hosts')
-    }
-    const normalizedHosts: string[] = []
-    const seenHosts = new Set<string>()
-    for (const host of value.grantedHosts) {
-      if (!isValidPluginNetworkHost(host, false)) throw new TypeError('Plugin granted host is invalid')
-      const normalized = host.toLowerCase()
-      if (seenHosts.has(normalized)) throw new TypeError('Plugin granted hosts must be unique')
-      seenHosts.add(normalized)
-      normalizedHosts.push(normalized)
-    }
-    patch.grantedHosts = normalizedHosts
+    const parsed = parseGrantedHosts(value.grantedHosts)
+    if ('error' in parsed) throw new TypeError(GRANTED_HOSTS_ERRORS[parsed.error])
+    patch.grantedHosts = parsed.hosts
   }
   return patch
 }

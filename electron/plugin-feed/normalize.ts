@@ -1,4 +1,5 @@
 // 插件給的通知內容與偏好值的正規化；不符就回失敗，不猜測。
+import { isWithinBounds, type PluginResourceBounds } from '#shared/types/plugin-resources.ts'
 import type { PluginLocalizedText } from '#shared/types/plugin.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
@@ -160,9 +161,7 @@ export function normalizeFeedInput(
   }
 }
 
-export function safeRateLimit(value: unknown, fallback: number, min: number, max: number): number | null {
-  const limit = value === undefined ? fallback : value
-  return typeof limit === 'number' && Number.isSafeInteger(limit) && limit >= min && limit <= max
-    ? limit
-    : null
+export function safeRateLimit(value: unknown, bounds: PluginResourceBounds): number | null {
+  const limit = value === undefined ? bounds.default : value
+  return isWithinBounds(limit, bounds) ? limit : null
 }

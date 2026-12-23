@@ -3,13 +3,13 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import test from 'node:test'
+import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { pluginPanelErrorCode } from '../electron/plugin-panel-validation.ts'
 import {
   DEFAULT_PLUGIN_PREFERENCES,
   DEFAULT_PLUGIN_RESOURCES,
   PLUGIN_PREFERENCES_FILENAME,
   PLUGIN_PREFERENCES_MAX_BYTES,
-  PLUGIN_RESOURCE_BOUNDS,
   PluginPreferencesFileError,
   PluginPreferencesStore,
   pluginHostMemoryBudgetMb,
