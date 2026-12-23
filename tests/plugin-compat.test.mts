@@ -10,20 +10,26 @@ import { loadPluginModules, readPluginData, recordPluginContract, writePluginDat
 const testRoot = path.dirname(fileURLToPath(import.meta.url))
 const fixtureRoot = path.join(testRoot, 'fixtures', 'plugins')
 const released = JSON.parse(fs.readFileSync(path.join(testRoot, 'fixtures', 'plugin-compat-1.15.0.json'), 'utf8')) as {
-  workerApi: unknown
-  panelApi: unknown
+  workerApi: { calls: Record<string, unknown> }
+  panelApi: Record<string, unknown>
   manifests: Record<string, unknown>
   data: { files: Record<string, unknown>; view: unknown }
 }
 const modules = await loadPluginModules(path.dirname(testRoot))
 const current = await recordPluginContract(modules, fixtureRoot)
 
+/** 新增的成員不影響舊插件；已發行的每一個成員都必須還在，而且行為相同。 */
+function releasedMembers(now: Record<string, unknown>, then: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.keys(then).map(name => [name, now[name]]))
+}
+
 test('plugin code sees the same worker API, requests and events as in the released version', () => {
-  assert.deepEqual(current.workerApi, released.workerApi)
+  const { calls, ...rest } = current.workerApi as typeof released.workerApi
+  assert.deepEqual({ ...rest, calls: releasedMembers(calls, released.workerApi.calls) }, released.workerApi)
 })
 
 test('plugin panels see the same page API as in the released version', () => {
-  assert.deepEqual(current.panelApi, released.panelApi)
+  assert.deepEqual(releasedMembers(current.panelApi as typeof released.panelApi, released.panelApi), released.panelApi)
 })
 
 test('every manifest the released version accepted is read the same way', () => {
