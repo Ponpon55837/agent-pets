@@ -78,7 +78,7 @@ export interface PetPlacement {
 
 function boundsForMode(state: PetWindowModeState, normal: WindowBounds, workArea: WorkArea): WindowBounds {
   if (state.mode === 'mini') return miniWindowBounds(normal, workArea)
-  if (state.mode === 'edge' && state.edge) return edgeWindowBounds(normal, workArea, state.edge)
+  if (state.mode === 'edge') return edgeWindowBounds(normal, workArea, state.edge)
   return normal
 }
 
@@ -198,7 +198,7 @@ export function createPetPlacement(deps: PetPlacementDeps): PetPlacement {
     // A pending permission request must keep the window fully usable; the Broker is the authority.
     if (mode === 'normal' || deps.hasActivePermissionRequests()) applyMode({ mode: 'normal' })
     else if (mode === 'mini') applyMode({ mode: 'mini' })
-    else if (current.edge) applyMode({ mode: 'edge', edge: current.edge })
+    else if (current.mode === 'edge') applyMode(current)
   }
 
   function cancelEdgeRedock(): void {
