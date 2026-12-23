@@ -1,4 +1,4 @@
-import type { AgentSource, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
+import { isIntegrationTestEvent, type AgentSource, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
 import type { AgentAdapterId } from '#shared/types/agent.ts'
 import type { AgentHost } from '#shared/types/host-app.ts'
 import { SESSION_REMOVE_MS } from '#shared/utils/session-lifecycle.ts'
@@ -42,7 +42,7 @@ export class SessionSnapshotStore {
   }
 
   record(event: AgentStatusEvent): void {
-    if (event.originalEvent === 'AgentPetsIntegrationTest') return
+    if (isIntegrationTestEvent(event)) return
     const key = snapshotKey(event.source, event.sessionId)
     if (event.state === 'offline') {
       this.entries.delete(key)

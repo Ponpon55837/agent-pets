@@ -1,4 +1,4 @@
-import type { AgentState } from './agent.ts'
+import { AGENT_STATE_POLICY, AGENT_STATES, type AgentState } from './agent.ts'
 
 export type HistoryTokenQuality = 'none' | 'estimated' | 'exact'
 
@@ -159,7 +159,10 @@ export type HistoryClearResult =
   | { ok: true }
   | { ok: false; error: 'unavailable' }
 
-export const HISTORY_TERMINAL_STATES = new Set<AgentState>(['success', 'error', 'offline'])
+/** 會結束一段 session 的狀態。 */
+export const HISTORY_TERMINAL_STATES: ReadonlySet<AgentState> = new Set(
+  AGENT_STATES.filter(state => !['open', 'keep'].includes(AGENT_STATE_POLICY[state].historyOutcome)),
+)
 
 /** `active` / `incomplete` are derived at read time from a still-open session. */
 export const HISTORY_SESSION_OUTCOMES = ['success', 'error', 'cancelled', 'active', 'incomplete'] as const

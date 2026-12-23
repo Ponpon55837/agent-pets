@@ -9,7 +9,7 @@ import type {
   PresentationStatusSnapshot,
 } from '#shared/types/presentation.ts'
 import { PRESENTATION_REACTIONS, type PresentationReaction } from '#shared/types/presentation.ts'
-import { FAMILY_ADAPTER_IDS, type AgentFamilyAdapterId } from '#shared/types/agent.ts'
+import { FAMILY_ADAPTER_IDS, type AgentFamilyAdapterId, isAgentState } from '#shared/types/agent.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
@@ -147,18 +147,6 @@ function normalizeMood(value: unknown): PresentationMood {
   return value === 'low' || value === 'happy' ? value : 'neutral'
 }
 
-function normalizeVisibleState(value: unknown): PresentationPetStatus['visibleState'] {
-  return value === 'idle'
-    || value === 'thinking'
-    || value === 'tool-running'
-    || value === 'waiting-permission'
-    || value === 'waiting-input'
-    || value === 'success'
-    || value === 'error'
-    ? value
-    : 'offline'
-}
-
 export function normalizePresentationStatus(value: unknown): PresentationStatusSnapshot {
   const raw = isRecord(value) ? value : {}
   const activePets: PresentationPetStatus[] = []
@@ -176,7 +164,7 @@ export function normalizePresentationStatus(value: unknown): PresentationStatusS
         agentFamily: isAgentFamilyAdapterId(candidate.agentFamily) ? candidate.agentFamily : null,
         mood: normalizeMood(candidate.mood),
         level: clampLevel(candidate.level),
-        visibleState: normalizeVisibleState(candidate.visibleState),
+        visibleState: isAgentState(candidate.visibleState) ? candidate.visibleState : 'offline',
       })
     }
   }

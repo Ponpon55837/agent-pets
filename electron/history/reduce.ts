@@ -1,5 +1,5 @@
 // 純函式：前一個 session 狀態 + 事件 → 新狀態 + 統計事實。不碰 SQLite。
-import { AGENT_STATE_POLICY, AGENT_STATES, type AgentState, type AgentStateHistoryOutcome, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { AGENT_STATE_POLICY, AGENT_STATES, type AgentState, type AgentStateHistoryOutcome, type AgentStatusEvent, isIntegrationTestEvent, isRunningState } from '#shared/types/agent.ts'
 import { HISTORY_TERMINAL_STATES, type HistoryTokenQuality, type HistoryTokenUsageRecord } from '#shared/types/history.ts'
 import { isOpaqueId256, isProjectId } from '#shared/types/id-patterns.ts'
 import { MAX_SESSION_ID_LENGTH } from '../event-normalizer.ts'
@@ -10,7 +10,7 @@ import {
   digest,
   eventTokenUsage,
   historySessionHash,
-  isActiveState,
+  isHeartbeatEvent,
   mergeTokenQuality,
   safeCount,
   safeModelId,
@@ -51,8 +51,6 @@ export interface SessionState {
   tokenOutput: number
   tokenQuality: HistoryTokenQuality
   lastState: AgentState
-  /** As stored; `lastState` folds waiting states into idle for the active-time rules. */
-  rawLastState: AgentState
   lastSeenAt: number
   rowid: number
   projectLabel: string
@@ -80,8 +78,6 @@ export interface NormalizedEvent {
   eventId: string
   sourceEventId: string | null
   localDate: string
-  // 心跳除了「仍在進行」沒有別的事實，所以每個 session、每天只留一列累計的活動時間；
-  // 沒有讀取端需要逐筆心跳（成功查詢用 state = 'success'，重建加總 active_delta_ms）。
   isHeartbeat: boolean
   toolName: string
   project: string | undefined
@@ -94,7 +90,7 @@ export function normalizeEvent(
   now: () => number,
   localDate: (timestamp: number) => string,
 ): NormalizedEvent | null {
-  if (event.originalEvent === 'AgentPetsIntegrationTest') return null
+  if (isIntegrationTestEvent(event)) return null
   const adapterId = isOpaqueId256(event.adapterId) ? event.adapterId : 'generic-http'
   const agentId = safeText(event.source, 'unknown')
   const externalId = safeText(event.sessionId).slice(0, MAX_SESSION_ID_LENGTH)
@@ -125,10 +121,7 @@ export function normalizeEvent(
       : digest(`${adapterId}:${agentId}:${externalId}:${state}:${occurredAt}:${projectId}:${event.originalEvent ?? ''}`),
     sourceEventId,
     localDate: localDate(occurredAt),
-    isHeartbeat: isActiveState(state)
-      && usage.quality === 'none'
-      && !isOpaqueId256(event.eventId)
-      && sourceEventId === null,
+    isHeartbeat: isHeartbeatEvent(event),
     toolName: state === 'tool-running' ? sanitizeToolName(event.toolName) : '',
     project: event.project,
   }
@@ -177,14 +170,14 @@ export function reduceEvent(
   const aggregateTransition = completionKind === 'success'
     ? successAlreadyRecorded ? null : 'success'
     : terminalTransition
-  const activeDeltaMs = previous && isActiveState(previous.lastState) && occurredAt > previous.lastSeenAt
+  const activeDeltaMs = previous && isRunningState(previous.lastState) && occurredAt > previous.lastSeenAt
     ? Math.min(occurredAt - previous.lastSeenAt, MAX_ACTIVE_GAP_MS)
     : 0
 
   const transition = !previous
-    || previous.rawLastState !== state
+    || previous.lastState !== state
     || (state === 'tool-running' && toolName !== '' && toolName !== previous.lastTool)
-  const leftPermission = transition && previous?.rawLastState === 'waiting-permission' && state !== 'waiting-permission'
+  const leftPermission = transition && previous?.lastState === 'waiting-permission' && state !== 'waiting-permission'
   const waitStartedAt = previous?.stateSince ?? 0
   const waitedMs = leftPermission && waitStartedAt > 0
     ? Math.min(MAX_PERMISSION_WAIT_MS, Math.max(0, occurredAt - waitStartedAt))

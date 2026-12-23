@@ -120,6 +120,26 @@ export function isAgentState(value: unknown): value is AgentState {
   return typeof value === 'string' && AGENT_STATE_SET.has(value)
 }
 
+// 狀態的分類一律由上面的表推導，不另外列清單。參數收寬鬆的字串：呼叫端常拿到尚未驗證的值。
+function statesWhere(matches: (policy: AgentStatePolicy) => boolean): ReadonlySet<string> {
+  return new Set(AGENT_STATES.filter(state => matches(AGENT_STATE_POLICY[state])))
+}
+
+const LIVE_STATES = statesWhere(policy => policy.historyOutcome === 'open')
+const ATTENTION_STATES = statesWhere(policy => policy.petFocus === 'attention')
+const NOTIFIABLE_STATES = statesWhere(policy => policy.notification !== null)
+
+/** 工作還沒結束：正在做或在等人。 */
+export const isLiveState = (state: string): boolean => LIVE_STATES.has(state)
+/** 需要人注意：在等人，或出錯。 */
+export const isAttentionState = (state: string): boolean => ATTENTION_STATES.has(state)
+/** 會發通知：在等人，或有結果。 */
+export const isNotifiableState = (state: string): boolean => NOTIFIABLE_STATES.has(state)
+/** 在等人回覆。 */
+export const isWaitingState = (state: string): boolean => LIVE_STATES.has(state) && ATTENTION_STATES.has(state)
+/** agent 自己在做事；活躍時間只算這種狀態。 */
+export const isRunningState = (state: string): boolean => LIVE_STATES.has(state) && !ATTENTION_STATES.has(state)
+
 export type NotifiableAgentState = {
   [K in AgentState]: (typeof AGENT_STATE_POLICY)[K]['notification'] extends null ? never : K
 }[AgentState]
@@ -254,3 +274,10 @@ export const LOCAL_USAGE_SOURCE_BY_ADAPTER: Readonly<Partial<Record<AgentAdapter
 export const LOCAL_USAGE_ADAPTER_IDS: ReadonlySet<string> = new Set(Object.keys(LOCAL_USAGE_SOURCE_BY_ADAPTER))
 /** 以事件來源判斷，因為舊事件沒有 adapterId。 */
 export const LOCAL_USAGE_SOURCES: ReadonlySet<string> = new Set(LOCAL_USAGE_FAMILIES.flatMap(family => FAMILY_SOURCES[family]))
+
+/** 設定精靈與診斷送出的測試事件；不可以進統計、通知或跳轉目標。 */
+export const INTEGRATION_TEST_EVENT = 'AgentPetsIntegrationTest'
+
+export function isIntegrationTestEvent(event: { readonly originalEvent?: unknown }): boolean {
+  return event.originalEvent === INTEGRATION_TEST_EVENT
+}

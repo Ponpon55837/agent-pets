@@ -20,7 +20,6 @@ import type { SessionSearchIndex } from './search-index.ts'
 import {
   LOCAL_USAGE_PET_ID,
   digest,
-  isActiveState,
   isTokenQuality,
   localUsageKeySource,
   safeModelId,
@@ -60,7 +59,6 @@ function eventType(state: AgentState): string {
 
 function readSession(row: SqliteRow | undefined): SessionState | null {
   if (!row || typeof row.session_pk !== 'string' || typeof row.adapter_id !== 'string') return null
-  const state = typeof row.last_state === 'string' ? row.last_state as AgentState : 'idle'
   return {
     adapterId: row.adapter_id,
     projectId: safeText(row.project_id),
@@ -71,9 +69,8 @@ function readSession(row: SqliteRow | undefined): SessionState | null {
     tokenInput: Math.max(0, asInteger(row.token_input)),
     tokenOutput: Math.max(0, asInteger(row.token_output)),
     tokenQuality: isTokenQuality(row.token_quality) ? row.token_quality : 'none',
-    lastState: isActiveState(state) || isTerminalState(state) || state === 'idle' ? state : 'idle',
+    lastState: isAgentState(row.last_state) ? row.last_state : 'idle',
     lastSeenAt: Math.max(0, asInteger(row.last_seen_at)),
-    rawLastState: isAgentState(state) ? state : 'idle',
     rowid: asInteger(row.session_rowid),
     projectLabel: safeText(row.project_label),
     finalState: STORED_FINAL_STATES.has(row.final_state as string) ? row.final_state as StoredSessionFinalState : 'open',

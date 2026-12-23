@@ -1,3 +1,4 @@
+import { isIntegrationTestEvent } from '#shared/types/agent.ts'
 // Entries are removed when the underlying state clears, so one permission wait visible as both a broker request and a status event is never double counted.
 
 export interface AttentionSummary {
@@ -34,7 +35,7 @@ export class AttentionTracker {
   private requests: AttentionRequestLike[] = []
 
   observeEvent(event: AttentionEventLike, now = Date.now()): boolean {
-    if (event.originalEvent === 'AgentPetsIntegrationTest') return false
+    if (isIntegrationTestEvent(event)) return false
     const key = `${event.source}:${event.sessionId}`
     if (event.state === 'waiting-input' || event.state === 'waiting-permission') {
       const kind = event.state === 'waiting-input' ? 'input' : 'permission'

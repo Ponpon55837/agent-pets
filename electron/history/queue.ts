@@ -1,8 +1,7 @@
 // 事件佇列、丟棄策略與退避重試；不知道 SQLite，寫入與 timer 都由外部注入。
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
-import { isOpaqueId256 } from '#shared/types/id-patterns.ts'
 import { eventPipelineStats } from '../event-stats.ts'
-import { eventTokenUsage, isActiveState } from './values.ts'
+import { isHeartbeatEvent } from './values.ts'
 
 const MAX_QUEUED_EVENTS = 500
 const FLUSH_RETRY_BASE_MS = 250
@@ -30,21 +29,13 @@ export interface EventQueueDependencies {
   timers: QueueTimers
 }
 
-function isQueuedHeartbeat(item: HistoryQueuedEvent): boolean {
-  const { event } = item
-  return isActiveState(event.state)
-    && eventTokenUsage(event).quality === 'none'
-    && !isOpaqueId256(event.eventId)
-    && !event.sourceEventId
-}
-
 /** 超過上限時先丟最舊的心跳，心跳丟完才丟最舊的其他事件。 */
 export function trimQueuedEvents(items: HistoryQueuedEvent[], limit: number): HistoryQueuedEvent[] {
   let excess = items.length - limit
   if (excess <= 0) return items
   const drop = new Set<number>()
   for (let i = 0; i < items.length && excess > 0; i += 1) {
-    if (isQueuedHeartbeat(items[i]!)) { drop.add(i); excess -= 1 }
+    if (isHeartbeatEvent(items[i]!.event)) { drop.add(i); excess -= 1 }
   }
   eventPipelineStats.historyDroppedHeartbeats += drop.size
   if (excess > 0) {

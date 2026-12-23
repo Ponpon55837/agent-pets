@@ -1,4 +1,4 @@
-import { isAgentState, type AgentSource, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { isAgentState, type AgentSource, type AgentState, type AgentStatusEvent, isRunningState } from '#shared/types/agent.ts'
 import {
   ACTIVE_CODING_INTERVAL_MS,
   ACTIVE_CODING_MAX_POINTS_PER_SESSION,
@@ -10,7 +10,6 @@ import { previousLocalDate } from '#shared/utils/local-date.ts'
 // history 的 session 活躍時長也用這個值截斷間隔，兩邊算出的時間才對得上。
 export const MAX_ACTIVE_GAP_MS = 5 * 60 * 1000
 const MAX_SESSION_KEY_LENGTH = 600
-const ACTIVE_STATES = new Set<AgentState>(['thinking', 'tool-running'])
 
 export interface SessionActivity {
   activeMs: number
@@ -45,7 +44,7 @@ export function completionSessionKey(event: AgentStatusEvent): string {
 
 export function advanceActivity(previous: SessionActivity | null, state: unknown, occurredAt: number): SessionActivity {
   let activeMs = previous?.activeMs ?? 0
-  if (previous && occurredAt > previous.lastSeenAt && ACTIVE_STATES.has(previous.lastState)) {
+  if (previous && occurredAt > previous.lastSeenAt && isRunningState(previous.lastState)) {
     activeMs += Math.min(occurredAt - previous.lastSeenAt, MAX_ACTIVE_GAP_MS)
   }
   return {

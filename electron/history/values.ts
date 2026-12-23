@@ -1,5 +1,6 @@
-import { LOCAL_USAGE_SOURCE_BY_ADAPTER, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { isRunningState, LOCAL_USAGE_SOURCE_BY_ADAPTER, type AgentStatusEvent } from '#shared/types/agent.ts'
 import type { HistoryTokenQuality } from '#shared/types/history.ts'
+import { isOpaqueId256 } from '#shared/types/id-patterns.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { MAX_TOKEN_COUNT } from '../event-normalizer.ts'
 import { hexDigest, petIdOr, replaceControlChars } from '../safe-values.ts'
@@ -7,7 +8,6 @@ import { asInteger } from '../storage/sqlite.ts'
 
 export const LOCAL_USAGE_PET_ID = 'local-usage'
 const MAX_TEXT_LENGTH = 128
-const ACTIVE_STATES = new Set<AgentState>(['thinking', 'tool-running'])
 // 佔位值、含空白、`..`、磁碟代號或像本機路徑的字串一律視為未知，避免路徑外洩到 UI 或匯出。
 const MODEL_SEGMENT = '[A-Za-z0-9][A-Za-z0-9._:@+-]{0,63}'
 const MODEL_ID = new RegExp(`^${MODEL_SEGMENT}(?:/${MODEL_SEGMENT})?$`)
@@ -53,8 +53,15 @@ export function historySessionPk(adapterId: string, agentId: string, sessionId: 
   return `${adapterId}:${agentId}:${historySessionHash(adapterId, agentId, sessionId, projectId)}`
 }
 
-export function isActiveState(value: unknown): value is AgentState {
-  return typeof value === 'string' && ACTIVE_STATES.has(value as AgentState)
+/**
+ * 心跳除了「仍在進行」沒有別的事實，所以每個 session、每天只留一列累計的活動時間，佇列爆量時也先丟它。
+ * 沒有讀取端需要逐筆心跳（成功查詢用 state = 'success'，重建加總 active_delta_ms）。
+ */
+export function isHeartbeatEvent(event: AgentStatusEvent): boolean {
+  return isRunningState(event.state)
+    && eventTokenUsage(event).quality === 'none'
+    && !isOpaqueId256(event.eventId)
+    && typeof event.sourceEventId !== 'string'
 }
 
 export function isTokenQuality(value: unknown): value is HistoryTokenQuality {

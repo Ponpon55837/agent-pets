@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import path from 'node:path'
-import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import { isIntegrationTestEvent, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { windowsExecutablesFor, type HostAppId } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
 import { isValidBundleId, parseHostHints, resolveHostBundleId } from './host-app.ts'
@@ -150,7 +150,7 @@ export class SessionJumpService {
   }
 
   record(event: AgentStatusEvent, context?: SessionJumpContext): void {
-    if (event.originalEvent === 'AgentPetsIntegrationTest') return
+    if (isIntegrationTestEvent(event)) return
     const key = sessionJumpKey(event.source, event.sessionId)
     if (event.state === 'offline') {
       this.entries.delete(key)

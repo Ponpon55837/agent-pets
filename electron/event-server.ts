@@ -1,6 +1,6 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http'
 import type { BrowserWindow } from 'electron'
-import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import { isNotifiableState, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { createOrderedBatchCoalescer } from './ipc/broadcast-coalescer.ts'
 import { IPC } from '#shared/ipc/contract.ts'
 import { emit } from './ipc/emit.ts'
@@ -15,7 +15,6 @@ export type { AgentStatusEvent } from '#shared/types/agent.ts'
 
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_QUEUED_EVENTS = 1_000
-const TERMINAL_STATES = new Set(['success', 'error', 'waiting-permission', 'waiting-input'])
 const SEND_FAILURE_LOG_INTERVAL_MS = 10_000
 
 export type EventIngressNormalizer = (
@@ -62,7 +61,7 @@ export function createEventServer(
   }, undefined, {
     maxPending: MAX_QUEUED_EVENTS,
     // Under backpressure keep completions/errors/permission prompts and shed heartbeats first.
-    isPriority: ({ event }) => TERMINAL_STATES.has(event.state),
+    isPriority: ({ event }) => isNotifiableState(event.state),
     onDrop: () => { eventPipelineStats.droppedByBackpressure += 1 },
   })
 
@@ -155,7 +154,7 @@ export function createEventServer(
       return
     }
 
-    if (!limiter.allowEvent(`${event.source}:${event.sessionId}`, TERMINAL_STATES.has(event.state))) {
+    if (!limiter.allowEvent(`${event.source}:${event.sessionId}`, isNotifiableState(event.state))) {
       eventPipelineStats.rateLimited += 1
       sendJson(response, 429, { error: 'too many events' }, { 'retry-after': '10' })
       return

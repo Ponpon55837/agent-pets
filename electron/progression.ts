@@ -1,4 +1,4 @@
-import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import { isIntegrationTestEvent, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import {
   progressionForTotalXp,
@@ -80,7 +80,7 @@ export class ProgressionStore {
   handleEvent(event: AgentStatusEvent, routedPetId?: string): ProgressionEventResult {
     const occurredAt = Number.isFinite(event.timestamp) ? event.timestamp : this.now()
     const petId = petIdOr(routedPetId ?? event.routedPetId, this.activePetId)
-    if (event.originalEvent === 'AgentPetsIntegrationTest') {
+    if (isIntegrationTestEvent(event)) {
       const snapshot = this.getSnapshot(petId)
       return { snapshot, awards: [], levelBefore: snapshot.level, stageBefore: snapshot.evolutionStage }
     }

@@ -1,4 +1,4 @@
-import { LOCAL_USAGE_ADAPTER_IDS, LOCAL_USAGE_SOURCES, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { LOCAL_USAGE_ADAPTER_IDS, LOCAL_USAGE_SOURCES, type AgentStatusEvent, isIntegrationTestEvent } from '#shared/types/agent.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import type { ProgressionSnapshot } from '#shared/types/progression.ts'
 import {
@@ -150,7 +150,7 @@ function eventTokenKey(event: AgentStatusEvent, petId: string): string {
 }
 
 export function isRewardableEvent(event: AgentStatusEvent): boolean {
-  return event.originalEvent !== 'AgentPetsIntegrationTest'
+  return !isIntegrationTestEvent(event)
     && (event.state === 'success' || event.tokenUsage !== undefined)
 }
 

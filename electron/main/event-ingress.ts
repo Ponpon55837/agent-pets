@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { request as httpRequest } from 'node:http'
 import type { BrowserWindow } from 'electron'
-import type { AgentStatusEvent } from '#shared/types/agent.ts'
+import { INTEGRATION_TEST_EVENT, isIntegrationTestEvent, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { LOCAL_WIRE_HEADERS, LOCAL_WIRE_HOST, LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
 import { createEventServer, type EventIngressNormalizer } from '../event-server.ts'
 import type { IntegrationTestSource } from '../ipc/integrations.ts'
@@ -11,7 +11,6 @@ import { SessionSnapshotStore, type SessionSnapshotEntry } from './session-snaps
 import { createTurnEndWatcher, type TurnEndWatcher, type TurnEndWatcherDeps } from './turn-end-watcher.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
 
-const TEST_EVENT = 'AgentPetsIntegrationTest'
 const TEST_TIMEOUT_MS = 1_500
 
 export interface EventIngressDeps {
@@ -68,7 +67,7 @@ export function createEventIngress(deps: EventIngressDeps): EventIngress {
   let watcher: TurnEndWatcher | null = null
 
   function onEvent(event: AgentStatusEvent): void {
-    if (event.originalEvent === TEST_EVENT) pendingTests.get(event.sessionId)?.()
+    if (isIntegrationTestEvent(event)) pendingTests.get(event.sessionId)?.()
     snapshot.record(event)
     for (const { name, handle } of deps.consumers) {
       try {
@@ -150,7 +149,7 @@ export function createEventIngress(deps: EventIngressDeps): EventIngress {
       sessionId,
       project: 'Agent Pets Test',
       state,
-      originalEvent: TEST_EVENT,
+      originalEvent: INTEGRATION_TEST_EVENT,
       timestamp: Date.now(),
     }),
     waitForTestReceipt,
