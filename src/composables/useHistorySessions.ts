@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { onUnmounted, ref, shallowRef, watch } from 'vue'
 import {
   HISTORY_SESSION_PAGE_DEFAULT,
   HISTORY_SESSION_SEARCH_MAX,
@@ -8,6 +8,7 @@ import {
   type HistorySessionQuery,
 } from '#shared/types/history.ts'
 import { backend } from '#src/backend.ts'
+import { useHistoryRefresh } from '#src/composables/useHistoryRefresh.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const SEARCH_DEBOUNCE_MS = 250
@@ -29,7 +30,6 @@ export function useHistorySessions(props: HistorySessionScope) {
   const fromDate = ref('')
   const toDate = ref('')
   let searchTimer: ReturnType<typeof setTimeout> | null = null
-  let refreshTimer: ReturnType<typeof setTimeout> | null = null
 
   /** Day arithmetic goes through Date so a DST day (23 or 25 hours) still ends at the next local midnight. */
   function localDayStart(value: string, dayOffset = 0): number {
@@ -131,20 +131,14 @@ export function useHistorySessions(props: HistorySessionScope) {
     if (props.active && items.value.length <= HISTORY_SESSION_PAGE_DEFAULT) void reload()
   }
 
-  let cleanupHistoryUpdated: (() => void) | null = null
-  onMounted(() => {
-    cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
-      // Only the first page refreshes on its own, so a reader who loaded more keeps their place.
-      if (!props.active || items.value.length > HISTORY_SESSION_PAGE_DEFAULT) return
-      if (selected.value) { missedRefresh = true; return }
-      if (refreshTimer) clearTimeout(refreshTimer)
-      refreshTimer = setTimeout(() => { refreshTimer = null; void reload() }, REFRESH_DEBOUNCE_MS)
-    }) ?? null
+  useHistoryRefresh(() => { void reload() }, REFRESH_DEBOUNCE_MS, () => {
+    // Only the first page refreshes on its own, so a reader who loaded more keeps their place.
+    if (!props.active || items.value.length > HISTORY_SESSION_PAGE_DEFAULT) return false
+    if (selected.value) { missedRefresh = true; return false }
+    return true
   })
   onUnmounted(() => {
-    cleanupHistoryUpdated?.()
     if (searchTimer) clearTimeout(searchTimer)
-    if (refreshTimer) clearTimeout(refreshTimer)
     requestSeq += 1
   })
 

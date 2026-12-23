@@ -2,6 +2,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { HistoryRangeDays, HistorySummary } from '#shared/types/history.ts'
 import { localDateKey } from '#shared/utils/local-date.ts'
 import { backend } from '#src/backend.ts'
+import { useHistoryRefresh } from '#src/composables/useHistoryRefresh.ts'
 import { createCoalescedRefresh } from '#src/utils/async-refresh.ts'
 import { t } from '#src/i18n.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -11,13 +12,10 @@ import { STORAGE_KEYS } from '#src/utils/storage-keys.ts'
 /** 歷史摘要的讀取、匯出、清除與自動更新（歷史事件、跨日）。 */
 export function useHistorySummary(active: () => boolean) {
   const store = useAgentStore()
-  let cleanupHistoryUpdated: (() => void) | null = null
   let actionTimer: ReturnType<typeof setTimeout> | null = null
   let dayWatchTimer: ReturnType<typeof setInterval> | null = null
   const historySummary = ref<HistorySummary | null>(null)
   const historyLoading = ref(false)
-  const HISTORY_REFRESH_DEBOUNCE_MS = 500
-  let historyRefreshTimer: ReturnType<typeof setTimeout> | null = null
   const historyError = ref('')
   const historyAction = ref('')
   const historyProjectFilter = ref('')
@@ -133,17 +131,12 @@ export function useHistorySummary(active: () => boolean) {
     if (active() && summary && summary.localDate !== localDateKey(Date.now())) void refreshHistory()
   }
 
+  useHistoryRefresh(() => { void refreshHistory() }, 500, active)
+
   onMounted(() => {
     dayWatchTimer = setInterval(refreshWhenDayChanges, 60_000)
-    cleanupHistoryUpdated = backend()?.onHistoryUpdated(() => {
-      if (!active()) return
-      if (historyRefreshTimer) clearTimeout(historyRefreshTimer)
-      historyRefreshTimer = setTimeout(() => { historyRefreshTimer = null; void refreshHistory() }, HISTORY_REFRESH_DEBOUNCE_MS)
-    }) ?? null
   })
   onUnmounted(() => {
-    cleanupHistoryUpdated?.()
-    if (historyRefreshTimer) clearTimeout(historyRefreshTimer)
     if (actionTimer) clearTimeout(actionTimer)
     if (dayWatchTimer) clearInterval(dayWatchTimer)
   })
