@@ -93,15 +93,6 @@ function soundGate() {
 
 watch(() => store.soundVolume, setSoundVolume, { immediate: true })
 
-// A broker request can arrive without a status event, so the permission cue also follows new requests.
-watch(() => store.permissionRequests.map(request => request.requestId).join(','), (ids, previous) => {
-  if (isPanelWindow || !store.desktopPreferencesReady || !ids) return
-  const known = new Set((previous ?? '').split(','))
-  if (ids.split(',').some(id => !known.has(id))) {
-    playCueIfAllowed('waiting-permission')
-  }
-})
-
 // Both windows process every event; only the pet window plays audio or it would sound twice.
 function playCueIfAllowed(cue: SoundCue): void {
   if (!isPanelWindow && store.desktopPreferencesReady && shouldPlayCue(cue, soundGate())) {
@@ -110,16 +101,13 @@ function playCueIfAllowed(cue: SoundCue): void {
 }
 
 onMounted(() => {
-  store.setCueSink(playCueIfAllowed)
+  cleanups.push(store.onCue(playCueIfAllowed))
   document.documentElement.style.setProperty('--pet-scale', String(store.petScale))
   document.documentElement.style.setProperty('--pet-w', store.scaledW + 'px')
   document.documentElement.style.setProperty('--pet-cell-w', `${PET_CELL_WIDTH}px`)
 
   const electronAPI = backend()
-  track(electronAPI?.onAgentStatusEvent((event) => {
-    const cue = store.handleEvent(event)
-    if (cue) playCueIfAllowed(cue)
-  }))
+  track(electronAPI?.onAgentStatusEvent((event) => { store.handleEvent(event) }))
   void electronAPI?.getSessionSnapshot()
     .then((entries: unknown) => { store.restoreSessionSnapshot(entries) })
     .catch(() => {})
@@ -196,7 +184,6 @@ watch(() => store.scaledW, (w) => {
 })
 
 onUnmounted(() => {
-  store.setCueSink(null)
   for (const dispose of cleanups.splice(0)) dispose()
   recurringWork.stop()
 })

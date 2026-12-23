@@ -106,13 +106,13 @@ const EXPECTED_ACTIONS = [
   'dismissToast', 'getPetForFamily', 'getPresentationStatus', 'handleAchievementUnlocked', 'handleEvent',
   'handlePanelOpened', 'handlePluginFeedItem', 'handlePluginSkinsChanged', 'handlePresentationIntent',
   'handleProgressionAwarded', 'handleSuccessTimeout', 'initializeAchievements', 'initializeDesktopPreferences',
-  'initializePermissionRequests', 'initializePetWindowMode', 'initializeProgression', 'loadPets', 'markPetInteraction',
+  'initializePermissionRequests', 'initializePetWindowMode', 'initializeProgression', 'loadPets', 'markPetInteraction', 'onCue',
   'openLoginItemsSettings', 'openPluginFeedLink', 'openProjectMcpPanel', 'openSettings', 'openSetupWizard', 'patPet',
   'pauseToast', 'quotaForecast', 'refreshProjectPets', 'refreshQuota', 'removePet', 'removeProjectPet', 'removeSession', 'renamePet',
   'resetMood', 'resizePetWindow', 'restoreSessionSnapshot', 'resumeToast', 'runSessionJump', 'sessionByKey',
   'setAchievementsEnabled', 'setAchievementsSnapshot', 'setActivityBubbleEnabled', 'setAmbientEnabled',
   'setBubbleEnabled', 'setCaptureExclusionEnabled', 'setClaudePermissionRespondEnabled',
-  'setClaudePermissionWaitSeconds', 'setCompletionMarkersEnabled', 'setCueSink', 'setDndEnabled',
+  'setClaudePermissionWaitSeconds', 'setCompletionMarkersEnabled', 'setDndEnabled',
   'setEdgeModeEnabled', 'setFamilyPet', 'setFullscreenAutoHideEnabled', 'setLaunchAtStartup', 'setLocalePreference',
   'setMoodVisualsEnabled', 'setMultiPetEnabled', 'setNotificationsEnabled', 'setPanelModalLock', 'setPanelPinned',
   'setPermissionBubbleEnabled', 'setPermissionRequests', 'setPet', 'setPetMode', 'setPetWindowModeState',
@@ -419,7 +419,10 @@ test('a turn whose end never arrives settles to idle quietly, and the next real 
 
   store.handleEvent(event('stuck', 'tool-running'))
   assert.equal(store.sessionByKey('claude:stuck')?.state, 'tool-running')
-  assert.equal(store.handleEvent(event('stuck', 'success')), 'success')
+  const cues: string[] = []
+  store.onCue(cue => cues.push(cue))
+  store.handleEvent(event('stuck', 'success'))
+  assert.deepEqual(cues, ['success'])
   assert.ok(store.toast)
 })
 
@@ -504,18 +507,44 @@ test('a restored snapshot keeps stateChangedAt, or falls back to lastSeenAt', ()
   assert.equal(store.sessionByKey('codex:bad')?.stateChangedAt, now - 3_000)
 })
 
-test('handleEvent returns the sound cue for new terminal and permission states only', () => {
+test('each status event sounds exactly once or not at all', () => {
   const { store, tick } = open()
-  assert.equal(store.handleEvent(event('a', 'waiting-permission')), 'waiting-permission')
-  assert.equal(store.handleEvent(event('a', 'waiting-permission')), null)
-  assert.equal(store.handleEvent(event('a', 'error')), 'error')
-  assert.equal(store.handleEvent(event('a', 'error')), null)
-  store.handleEvent(event('quick', 'thinking'))
-  assert.equal(store.handleEvent(event('quick', 'success')), null)
-  store.handleEvent(event('long', 'thinking'))
+  const cues: string[] = []
+  store.onCue(cue => cues.push(cue))
+  const sounds = (key: string, state: AgentState) => {
+    cues.length = 0
+    store.handleEvent(event(key, state))
+    return [...cues]
+  }
+  assert.deepEqual(sounds('a', 'waiting-permission'), ['waiting-permission'])
+  assert.deepEqual(sounds('a', 'waiting-permission'), [])
+  assert.deepEqual(sounds('a', 'error'), ['error'])
+  assert.deepEqual(sounds('a', 'error'), [])
+  assert.deepEqual(sounds('quick', 'thinking'), [])
+  assert.deepEqual(sounds('quick', 'success'), [])
+  sounds('long', 'thinking')
   tick(15_000)
-  assert.equal(store.handleEvent(event('long', 'success')), 'success')
-  assert.equal(store.handleEvent(event('x', 'thinking')), null)
+  assert.deepEqual(sounds('long', 'success'), ['success'])
+  assert.deepEqual(sounds('x', 'thinking'), [])
+  for (const state of ['idle', 'tool-running', 'waiting-input', 'offline'] as const) assert.deepEqual(sounds('y', state), [], state)
+})
+
+test('each new permission request batch sounds once, and a repeated or shrinking list stays silent', () => {
+  const { store } = open()
+  const cues: string[] = []
+  const off = store.onCue(cue => cues.push(cue))
+  const sounds = (...ids: string[]) => {
+    cues.length = 0
+    store.setPermissionRequests(ids.map(id => permissionRequest(id)))
+    return [...cues]
+  }
+  assert.deepEqual(sounds('r1'), ['waiting-permission'])
+  assert.deepEqual(sounds('r1'), [])
+  assert.deepEqual(sounds('r1', 'r2', 'r3'), ['waiting-permission'])
+  assert.deepEqual(sounds('r3'), [])
+  assert.deepEqual(sounds(), [])
+  off()
+  assert.deepEqual(sounds('r4'), [])
 })
 
 test('a finished quota-capable session bumps the stale signal', () => {
@@ -620,7 +649,7 @@ test('hover pauses the countdown and resume continues from what was left', () =>
 test('an unanswered prompt shows the waiting toast after the grace period and asks for its cue', () => {
   const { store, tick } = open()
   const cues: string[] = []
-  store.setCueSink(cue => cues.push(cue))
+  store.onCue(cue => cues.push(cue))
   store.handleEvent(event('w', 'waiting-input'))
   tick(WAITING_INPUT_DELAY_MS - 1)
   assert.equal(peek(() => store.toast), null)

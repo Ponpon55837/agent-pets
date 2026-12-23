@@ -2,7 +2,6 @@ import type { AgentSession, AgentSource, AgentState, AgentStatusEvent } from '#s
 import { AGENT_STATE_POLICY, isAgentState, isIntegrationTestEvent, isQuotaCapableSource } from '#shared/types/agent.ts'
 import { isHostAppId, type AgentHost } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
-import type { SoundCue } from '#shared/types/sound.ts'
 import { backend } from '#src/backend.ts'
 import { AgentSessionIndex } from '#src/utils/agent-session-index.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
@@ -11,6 +10,7 @@ import { SESSION_REMOVE_MS, sessionLifecycleAction } from '#shared/utils/session
 import { shouldPlaySuccessSound } from '#src/utils/sound-policy.ts'
 import type { usePetMood } from '#src/stores/agent/mood.ts'
 import { isUrgentForPresentation } from '#src/stores/agent/presentation.ts'
+import type { useSoundCues } from '#src/stores/agent/sound-cues.ts'
 import type { useToastQueue } from '#src/stores/agent/toast.ts'
 import type { useUnreadAlerts } from '#src/stores/agent/unread-alerts.ts'
 import type { ViewSession } from '#src/stores/agent/session-views.ts'
@@ -31,6 +31,7 @@ export interface SessionsDeps {
   showToast: ReturnType<typeof useToastQueue>['showToast']
   unreadAlerts: Pick<ReturnType<typeof useUnreadAlerts>, 'noteUnreadResult' | 'scheduleWaitingInputReminder' | 'cancelWaitingInputReminder'>
   clearPresentation: () => void
+  emitCue: ReturnType<typeof useSoundCues>['emitCue']
   markQuotaStale: () => void
   /** 權限模組在 session 之後才建立，所以用函式延後解析。 */
   hasPendingPermission: () => boolean
@@ -49,8 +50,7 @@ export function useSessions(deps: SessionsDeps) {
     unreadAlerts.cancelWaitingInputReminder(key)
   }
 
-  // 兩個視窗都跑同一份 store，音效只能由其中一個發出，否則會播兩次；所以只回傳 cue，由 App.vue 決定播不播。
-  function handleEvent(event: AgentStatusEvent): SoundCue | null {
+  function handleEvent(event: AgentStatusEvent): void {
     const key = agentSessionKey(event)
     const existing = sessionIndex.get(key)
     const prevState = existing?.state
@@ -58,7 +58,7 @@ export function useSessions(deps: SessionsDeps) {
 
     if (isIntegrationTestEvent(event) && event.state === 'offline') {
       forgetSession(key)
-      return null
+      return
     }
 
     if (existing) {
@@ -120,15 +120,13 @@ export function useSessions(deps: SessionsDeps) {
       )
       unreadAlerts.noteUnreadResult(event.state)
       petMood.rewardOutcome(event.state)
-      if (event.state === 'success' && !shouldPlaySuccessSound(taskElapsedMs)) return null
-      return AGENT_STATE_PRESENTATION[event.state].cue
+      if (event.state !== 'success' || shouldPlaySuccessSound(taskElapsedMs)) deps.emitCue(AGENT_STATE_PRESENTATION[event.state].cue)
+      return
     }
 
     if (event.state === 'waiting-permission' && prevState !== 'waiting-permission') {
-      return AGENT_STATE_PRESENTATION['waiting-permission'].cue
+      deps.emitCue(AGENT_STATE_PRESENTATION['waiting-permission'].cue)
     }
-
-    return null
   }
 
   // 只改顯示：不發通知、不播音效、不動 lastSeenAt，下一個真實事件會直接蓋過。
