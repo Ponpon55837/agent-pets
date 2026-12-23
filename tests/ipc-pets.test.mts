@@ -1,16 +1,32 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as fs from 'node:fs'
+import { tmpdir } from 'node:os'
+import * as path from 'node:path'
+import test, { type TestContext } from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
 import { loadPets, createPetsIpc, type PetLoadItem, type PetsIpcDependencies } from '../electron/ipc/pets.ts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { registerIpc } from '../electron/ipc/register.ts'
+import { removeTempTree } from './support/temp-dir.mts'
 import { fakeIpcSource, ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
-function makeDeps(): { deps: PetsIpcDependencies; files: Map<string, string> } {
-  const files = new Map<string, string>([
-    ['/pets.json', JSON.stringify([{ id: 'built-in', displayName: 'Built in' }])],
-    ['/deploy/custom/custom-one/pet.json', JSON.stringify({ id: 'custom-one', displayName: 'Custom one' })],
-  ])
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+function makeDeps(t: TestContext): { deps: PetsIpcDependencies; pluginRoot: string } {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'ipc-pets-'))
+  t.after(() => removeTempTree(root))
+  const write = (file: string, content: string | Buffer) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content)
+  }
+  const builtin = path.join(root, 'pets.json')
+  const deploy = path.join(root, 'deploy')
+  const pluginRoot = path.join(root, 'plugin-root')
+  write(builtin, JSON.stringify([{ id: 'built-in', displayName: 'Built in' }]))
+  write(path.join(deploy, 'custom', 'custom-one', 'pet.json'), JSON.stringify({ id: 'custom-one', displayName: 'Custom one' }))
+  // 清掉不允許的字元後是空字串，這個資料夾必須略過。
+  write(path.join(deploy, 'custom', '!!!', 'pet.json'), JSON.stringify({ id: 'escape' }))
+  write(path.join(pluginRoot, 'skins', 'blue cat.png'), PNG)
   const contexts = new Map([
     ['skin-plugin', {
       enabled: true,
@@ -28,46 +44,24 @@ function makeDeps(): { deps: PetsIpcDependencies; files: Map<string, string> } {
     }],
   ])
   const deps: PetsIpcDependencies = {
-    // fs/promises 的 readFile/lstat/readdir 有大量多載與完整 Stats/Dirent，這裡只實作載入寵物會用到的最小欄位。
-    fs: {
-      readFile: async (filePath: string) => {
-        const value = files.get(filePath)
-        if (value === undefined) throw new Error('missing file')
-        return value
-      },
-      lstat: async (filePath: string) => {
-        if (filePath === '/deploy/custom') return { isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false }
-        if (files.has(filePath)) return { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }
-        throw new Error('missing file')
-      },
-      readdir: async () => [{ name: 'custom-one', isDirectory: () => true }, { name: '../escape', isDirectory: () => true }],
-    } as unknown as PetsIpcDependencies['fs'],
-    path: { resolve: (...parts: string[]) => parts.join('/') },
-    builtinPetsPath: () => '/pets.json',
-    customPetsPath: () => '/deploy',
-    parseBehaviorManifest: () => undefined,
-    sanitizePetId: value => typeof value === 'string' && /^[a-z-]+$/.test(value) ? value : null,
-    safeJoin: (base, ...parts) => `${base}/${parts.join('/')}`,
+    builtinPetsPath: () => builtin,
+    customPetsPath: () => deploy,
     pluginsEnabled: () => true,
     pluginContexts: () => contexts,
-    enabledPluginRoot: pluginId => pluginId === 'skin-plugin' ? '/plugin-root' : null,
-    createPluginSkinPetId: (pluginId, skinId) => `plugin-skin:${pluginId}:${skinId}`,
-    readRegularFileWithin: () => new Uint8Array([1, 2, 3]),
-    rasterContentType: () => 'image/png',
-    pluginSkinImageMaxBytes: 100,
+    enabledPluginRoot: pluginId => pluginId === 'skin-plugin' ? pluginRoot : null,
     locale: () => 'en-US',
     pluginVersion: () => '1.2.3',
   }
-  return { deps, files }
+  return { deps, pluginRoot }
 }
 
-test('loadPets combines built-in, safe custom, and enabled plugin skins', async () => {
-  const { deps } = makeDeps()
+test('loadPets combines built-in, safe custom, and enabled plugin skins', async t => {
+  const { deps } = makeDeps(t)
   const pets = await loadPets(deps)
   assert.deepEqual(pets.map(pet => pet.id), [
     'built-in',
     'custom-one',
-    'plugin-skin:skin-plugin:blue-cat',
+    'plugin:skin-plugin:blue-cat',
   ])
   assert.deepEqual(pets[2]?.pluginSkin, {
     pluginId: 'skin-plugin',
@@ -78,17 +72,18 @@ test('loadPets combines built-in, safe custom, and enabled plugin skins', async 
   })
 })
 
-test('loadPets skips plugin skins without a readable supported image or enabled root', async () => {
-  const { deps } = makeDeps()
-  const pets = await loadPets({
-    ...deps,
-    readRegularFileWithin: () => null,
-  })
-  assert.deepEqual(pets.map(pet => pet.id), ['built-in', 'custom-one'])
+test('loadPets skips plugin skins without a readable supported image or enabled root', async t => {
+  const { deps, pluginRoot } = makeDeps(t)
+  const ids = async (input: PetsIpcDependencies) => (await loadPets(input)).map(pet => pet.id)
+  assert.deepEqual(await ids({ ...deps, enabledPluginRoot: () => null }), ['built-in', 'custom-one'])
+  fs.writeFileSync(path.join(pluginRoot, 'skins', 'blue cat.png'), 'not an image')
+  assert.deepEqual(await ids(deps), ['built-in', 'custom-one'])
+  fs.rmSync(path.join(pluginRoot, 'skins', 'blue cat.png'))
+  assert.deepEqual(await ids(deps), ['built-in', 'custom-one'])
 })
 
-test('pets IPC checks the trusted sender before reading pet data', async () => {
-  const { deps } = makeDeps()
+test('pets IPC checks the trusted sender before reading pet data', async t => {
+  const { deps } = makeDeps(t)
   let reads = 0
   const { ipcMain, handlers } = createFakeIpcMain()
   registerIpc(ipcMain, ipcWindows, { pets: createPetsIpc({
@@ -98,5 +93,5 @@ test('pets IPC checks the trusted sender before reading pet data', async () => {
   assert.equal(reads, 0)
   const result = await handlers.get(IPC.pets.loadPets.channel)!(ipcEvent('pet')) as PetLoadItem[]
   assert.equal(reads, 1)
-  assert.deepEqual(result.map(pet => pet.id), ['built-in', 'custom-one', 'plugin-skin:skin-plugin:blue-cat'])
+  assert.deepEqual(result.map(pet => pet.id), ['built-in', 'custom-one', 'plugin:skin-plugin:blue-cat'])
 })

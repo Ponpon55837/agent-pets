@@ -4,7 +4,6 @@ import * as path from 'path'
 import { app, shell, Menu } from 'electron'
 import { getQuotaUsage } from '../quota.ts'
 import { writeJsonAtomic } from '../storage/json-file.ts'
-import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
 import { locale, t } from '../i18n.ts'
 import { hookScriptDeployPath } from '../integrations/paths.ts'
 import { installIntegration, uninstallIntegration } from '../integrations/registry.ts'
@@ -12,15 +11,14 @@ import { parsePetBehaviorManifest } from '../pet-behavior-manifest.ts'
 import { ensureDirectoryWithin, writeFileWithin } from '../storage/contained-files.ts'
 import { pruneCorruptCopies } from './db-recovery.ts'
 import { agentConfigEnvReady } from '../agent-config-dirs.ts'
-import { isSupportedRasterImage, rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
+import { isSupportedRasterImage } from '#shared/utils/pet-sprite-validation.ts'
 import { OnboardingStore } from '../onboarding-state.ts'
 import { appUserDataPaths } from './app-user-data.ts'
 import { relaunchApp } from '../relaunch.ts'
 import { logMain } from '../diagnostics/main-log.ts'
-import { createPluginSkinPetId } from '#shared/utils/pet-id.ts'
 import { MAX_PET_IMAGE_BYTES, MAX_PET_JSON_BYTES, MAX_PET_UNCOMPRESSED_BYTES, MAX_PET_ZIP_BYTES, MAX_PET_ZIP_ENTRIES } from '../pet-file-limits.ts'
 import { sanitizePetId } from '../pet-id.ts'
-import { readRegularFileWithin, safeJoin } from '../regular-file.ts'
+import { safeJoin } from '../regular-file.ts'
 import type { MainServices } from './services.ts'
 import { createSessionJumpIpc } from '../ipc/session-jump.ts'
 import { createReliabilityIpc } from '../ipc/reliability.ts'
@@ -203,20 +201,11 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     }),
 
     pets: createPetsIpc({
-      fs: fs.promises,
-      path,
       builtinPetsPath: () => petCatalog.builtinPetsFile,
       customPetsPath: hookScriptDeployPath,
-      parseBehaviorManifest: parsePetBehaviorManifest,
-      sanitizePetId,
-      safeJoin,
       pluginsEnabled: () => plugins.contexts.preferences()?.pluginsEnabled === true,
       pluginContexts: plugins.contexts.all,
       enabledPluginRoot: plugins.contexts.root,
-      createPluginSkinPetId,
-      readRegularFileWithin,
-      rasterContentType,
-      pluginSkinImageMaxBytes: PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES,
       locale: () => locale.value,
       pluginVersion: plugins.contexts.version,
     }),
