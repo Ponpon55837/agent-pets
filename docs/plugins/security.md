@@ -10,7 +10,7 @@ Treat every plugin as untrusted code. Request only the hosts, secrets, and API p
 - `usage`, `quota` and `turns` may be combined with `network`; the user is told which data could reach which site. Send only what your feature needs, and say so in your description.
 - A panel may open only exact HTTPS hosts declared in `permissions.links`, through `links.openExternal`, after a current trusted user activation. It never receives `shell`, navigation, or arbitrary IPC access.
 - Plugin network requests do not send or store cookies. Use an `authorization` header and a declared secret for APIs that require authentication. Secret values are never included in `settings.onChange` events; call `api.secrets.get` from the callback when needed.
-- DNS is checked before each request, and the connection goes only to the addresses that were checked, so there is no DNS rebinding race between the check and the connection. With a system proxy the proxy resolves the name itself; there HTTPS-only, port 443 and TLS certificate validation are what remains.
+- DNS is checked before each request. HTTPS-only, port 443, and TLS certificate validation mitigate a DNS rebinding race between the check and connection, but do not eliminate it; this remains a known residual risk.
 - A plugin cannot read another plugin's storage, secrets, or runtime state. Users can disable plugins, revoke dynamic hosts, or remove a plugin; removal deletes its secrets.
 - Manifest permission changes require renewed consent. Developer mode is off by default. While it is on, only folders explicitly selected by the user are loaded, and changes are revalidated. Do not load an untrusted development folder.
 

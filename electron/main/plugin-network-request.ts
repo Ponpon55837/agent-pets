@@ -1,35 +1,11 @@
-import { net, session } from 'electron'
+import { net } from 'electron'
 import { Readable } from 'node:stream'
-import { createPluginNetworkRelay, relayRoute, type PluginNetworkRelay, type ResolvedAddress } from '../plugin-network-relay.ts'
-import { applyProxy } from '../plugin-session-egress.ts'
 
-let relayed: Promise<PluginNetworkRelay> | null = null
-
-function relayFor(networkSession: Electron.Session): Promise<PluginNetworkRelay> {
-  relayed ??= createPluginNetworkRelay().then(async relay => {
-    await applyProxy(networkSession, relay.proxy)
-    return relay
-  })
-  relayed.catch(() => { relayed = null })
-  return relayed
-}
-
-/** 經過轉接端送出；`addresses` 是呼叫端剛檢查過的位址。 */
-export async function requestPluginNetwork(
+export function requestPluginNetwork(
   networkSession: Electron.Session,
   url: string,
   init: RequestInit,
-  addresses: readonly ResolvedAddress[],
 ): Promise<Response> {
-  const relay = await relayFor(networkSession)
-  // 使用者的系統 proxy 只有預設 session 知道：插件用的 session 已經指向轉接端。
-  const route = relayRoute(await session.defaultSession.resolveProxy(url), addresses)
-  if (!route) throw new Error('The system proxy type is not supported')
-  relay.allow(new URL(url).hostname, route)
-  return sendRequest(networkSession, url, init)
-}
-
-function sendRequest(networkSession: Electron.Session, url: string, init: RequestInit): Promise<Response> {
   return new Promise((resolve, reject) => {
     const headers = Object.fromEntries(new Headers(init.headers).entries())
     const request = net.request({

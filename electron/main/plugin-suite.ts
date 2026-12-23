@@ -37,7 +37,6 @@ import type { PresentationController } from '../presentation-controller.ts'
 import { denySessionPermissions } from '../plugin-isolation.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
 import { PanelThemeRuntime } from './panel-theme-runtime.ts'
-import type { ResolvedAddress } from '../plugin-network-relay.ts'
 import type { PluginContext, PluginContexts } from './plugin-contexts.ts'
 import { liveWindow, type WindowPair } from './window-pair.ts'
 
@@ -90,7 +89,7 @@ export interface PluginSuiteDeps {
   showDialog(parent: BrowserWindow | null, options: MessageBoxOptions): Promise<MessageBoxReturnValue>
   createWebContentsView(options: ConstructorParameters<typeof WebContentsView>[0]): WebContentsView
   createHostWindow(options: ConstructorParameters<typeof PluginHostWindowController>[0]): PluginHostWindowController
-  requestNetwork(networkSession: Session, url: string, init: RequestInit, addresses: readonly ResolvedAddress[]): Promise<Response>
+  requestNetwork(networkSession: Session, url: string, init: RequestInit): Promise<Response>
   /** 省略時查系統 DNS。 */
   lookupAll?: PluginNetDependencies['lookupAll']
   ports: { inventory: PortInventory; processControl: ProcessControl }
@@ -345,7 +344,7 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
   })
 
   const networkSession = createNetworkSession(deps)
-  const network = new PluginNetworkClient({ lookupAll: deps.lookupAll, request: (url, init, addresses) => deps.requestNetwork(networkSession, url, init, addresses) })
+  const network = new PluginNetworkClient({ lookupAll: deps.lookupAll, request: (url, init) => deps.requestNetwork(networkSession, url, init) })
 
   const broker = new PluginBroker({
     userDataDirectory,

@@ -114,11 +114,19 @@ async function sendTurn(sessionId) {
 // proxy 管不到 DNS 查詢；頁面能把資料編進主機名送出去的三條路都要真的走一次，再看網路程序的紀錄。
 async function checkNoDns(view) {
   const file = join(app.root, 'net-log.json')
-  const main = code => evaluateIn(inspectPort, () => true, `(async () => { const { netLog } = process.mainModule.require('electron'); ${code} })()`)
+  const main = code => evaluateIn(inspectPort, () => true, `(async () => { const { netLog, session } = process.mainModule.require('electron'); ${code} })()`)
   await main(`await netLog.startLogging(${JSON.stringify(file)}, { captureMode: 'everything' })`)
+  // 對照：真的查了 DNS 的話，記錄裡看得到主機名。
+  await main("await session.defaultSession.resolveHost('control.test').catch(() => {})")
   await view.evaluate(`(async () => {
-    const link = Object.assign(document.createElement('link'), { rel: 'dns-prefetch', href: '//prefetch.leak.test' })
-    document.head.append(link)
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    for (const [target, name] of [[document, 'page'], [frame.contentDocument, 'frame']]) {
+      for (const host of [name + '.leak.test', name + '-leak.local']) target.head.append(Object.assign(target.createElement('link'), { rel: 'dns-prefetch', href: '//' + host }))
+    }
+    await new Promise(resolve => setTimeout(resolve, 1_000))
+  })()`)
+  // Chromium 可能因為 WebRTC 直接關掉這個頁面，所以放最後，也不等它回答。
+  void view.evaluate(`(async () => {
     const caller = new RTCPeerConnection({ iceServers: [{ urls: ['turn:turn.leak.test?transport=tcp', 'stun:stun.leak.test'], username: 'a', credential: 'b' }] })
     const callee = new RTCPeerConnection()
     caller.createDataChannel('x')
@@ -127,16 +135,14 @@ async function checkNoDns(view) {
     await callee.setLocalDescription(await callee.createAnswer())
     await caller.setRemoteDescription(callee.localDescription)
     await caller.addIceCandidate({ candidate: 'candidate:1 1 udp 2122260223 candidate.leak.test 5000 typ host', sdpMid: '0', sdpMLineIndex: 0 })
-    await new Promise(resolve => setTimeout(resolve, 2_000))
-    caller.close(); callee.close()
-  })()`)
+  })()`).catch(() => {})
+  await new Promise(resolve => setTimeout(resolve, 2_000))
   await main('await netLog.stopLogging()')
   const { constants, events } = JSON.parse(readFileSync(file, 'utf8'))
   const dnsTypes = new Set(Object.entries(constants.logEventTypes).filter(([name]) => /^(DNS_|HOST_RESOLVER)/.test(name)).map(([, type]) => type))
   const lookups = events.filter(event => dnsTypes.has(event.type)).map(event => JSON.stringify(event.params ?? {}))
-  const leaked = lookups.filter(params => params.includes('leak.test'))
-  // 對照：請求真的到了 Chromium 的解析器，並且被改成不存在的主機。
-  check('a panel cannot send data out inside a DNS lookup', leaked.length === 0 && lookups.some(params => params.includes('~notfound')), leaked.length ? leaked.slice(0, 4).join(' ') : `${lookups.length} resolver events`)
+  const leaked = lookups.filter(params => /leak\.(test|local)/.test(params))
+  check('a panel cannot send data out inside a DNS lookup', leaked.length === 0 && lookups.some(params => params.includes('control.test')), leaked.length ? leaked.slice(0, 4).join(' ') : `${lookups.length} resolver events`)
 }
 
 async function main() {

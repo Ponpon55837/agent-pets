@@ -4,7 +4,6 @@ import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
-import type { ResolvedAddress } from './plugin-network-relay.ts'
 import { KeyedLimiter } from './keyed-limiter.ts'
 import { PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
@@ -31,9 +30,8 @@ export interface PluginNetResponse {
 }
 
 export interface PluginNetDependencies {
-  lookupAll: (host: string) => Promise<ResolvedAddress[]>
-  /** 只能連到 `addresses`：它們剛通過檢查，重查一次可能得到別的位址。 */
-  request: (url: string, init: RequestInit, addresses: readonly ResolvedAddress[]) => Promise<Response>
+  lookupAll: (host: string) => Promise<Array<{ address: string; family: number }>>
+  request: (url: string, init: RequestInit) => Promise<Response>
   now: () => number
 }
 
@@ -293,7 +291,7 @@ export class PluginNetworkClient {
       for (let redirects = 0; redirects <= PLUGIN_NET_MAX_REDIRECTS; redirects += 1) {
         const validated = validatePluginNetUrl(currentUrl.href, allowedHosts)
         if (!validated) return { ok: false, error: 'host_not_allowed' }
-        let addresses: ResolvedAddress[]
+        let addresses: Array<{ address: string; family: number }>
         try { addresses = await Promise.race([this.dependencies.lookupAll(validated.hostname), timeoutPromise]) } catch {
           return { ok: false, error: controller.signal.aborted ? 'timeout' : 'host_not_allowed' }
         }
@@ -309,7 +307,7 @@ export class PluginNetworkClient {
             ...(request.body === undefined ? {} : { body: request.body }),
             redirect: 'manual',
             signal: controller.signal,
-          }, addresses), timeoutPromise])
+          }), timeoutPromise])
         } catch {
           return { ok: false, error: controller.signal.aborted ? 'timeout' : 'invalid_request' }
         }

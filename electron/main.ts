@@ -17,7 +17,6 @@ import { createMainServices } from './main/services.ts'
 import { createShutdownCoordinator } from './main/shutdown.ts'
 import { createStartupRunner } from './main/startup-runner.ts'
 import { showSystemNotice } from './main/system-notice.ts'
-import { NO_DNS_SWITCH } from './plugin-session-egress.ts'
 import { acquireSingleInstanceLock, relaunchApp } from './relaunch.ts'
 import { configureSetupEnvironment } from './setup-environment.ts'
 
@@ -63,7 +62,6 @@ if (shouldDisableDevHardwareAcceleration(
 }
 // node:sqlite is behind Electron's experimental switch; keeping it in main avoids renderer access to the database.
 app.commandLine.appendSwitch('experimental-sqlite')
-app.commandLine.appendSwitch(NO_DNS_SWITCH.name, NO_DNS_SWITCH.value)
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'agent-pets',

@@ -10,7 +10,7 @@
 - `usage`、`quota`、`turns` 可以和 `network` 一起宣告，使用者會看到哪些資料可能送到哪些網站。只送出功能需要的部分，並在說明中寫清楚。
 - 面板只能在 `permissions.links` 宣告精確 HTTPS 網域，並於目前這次可信任使用者操作後透過 `links.openExternal` 開啟。面板不會取得 `shell`、導覽或任意 IPC 能力。
 - 插件網路請求不會送出或儲存 Cookie。需要登入的 API 請使用 `authorization` header 與已宣告的密鑰。`settings.onChange` 不會包含密鑰值；需要時請在 callback 中呼叫 `api.secrets.get`。
-- 每一跳連線前都會檢查 DNS，而且只連到檢查過的位址，所以檢查與連線之間沒有 DNS rebinding 時間差風險。使用系統 proxy 時由 proxy 自己解析主機名，這時靠的是 HTTPS-only、443 port 與 TLS 憑證驗證。
+- 每一跳連線前都會檢查 DNS；HTTPS-only、443 port 與 TLS 憑證驗證可降低 DNS rebinding 時間差風險，但無法完全消除，仍列為已知殘餘風險。
 - 插件不能讀取其他插件的儲存、密鑰或執行狀態。使用者可停用插件、撤銷動態 host 或移除插件；移除會刪除密鑰。
 - Manifest 權限更新會要求重新同意。開發者模式預設關閉；開啟期間只載入你明確選取的資料夾，檔案變更會重新驗證。不要執行來源不明的開發資料夾。
 

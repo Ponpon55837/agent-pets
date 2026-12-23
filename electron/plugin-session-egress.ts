@@ -1,11 +1,10 @@
 import { createServer } from 'node:net'
 
 /**
- * proxy 只管連線：dns-prefetch、TURN 與 ICE candidate 的主機名會先交給 Chromium 查 DNS，插件頁面能把資料編在裡面送出去。
- * 所以整個 Chromium 都不查主機名；app 自己的頁面只用自訂協定與本機開發伺服器，插件的連線由 `plugin-network-relay.ts` 代查。
- * 必須在 app ready 之前設定。
+ * proxy 只管連線：dns-prefetch、TURN 與 ICE candidate 的主機名會先查 DNS，插件頁面能把資料編在裡面送出去。
+ * 白名單由網路程序對這份文件和它內嵌的文件執行，查詢之前就擋掉；只作用在插件頁面，app 其餘部分與系統 proxy 不受影響。
  */
-export const NO_DNS_SWITCH = { name: 'host-resolver-rules', value: 'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1' } as const
+export const PLUGIN_CONNECTION_ALLOWLIST = { header: 'connection-allowlist', value: '(response-origin)' } as const
 
 export interface FixedProxy {
   readonly mode: 'fixed_servers'
