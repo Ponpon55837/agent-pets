@@ -62,11 +62,15 @@ export function createPluginCatalogIpc(deps: PluginCatalogIpcDependencies): IpcG
       if (!downloaded.ok) return { ok: false, error: downloaded.error }
       const planned = registry.planInstall(downloaded.value)
       if (!planned.ok) return { ok: false, error: planned.error }
-      if (planned.value.kind === 'incompatible' || planned.value.pluginId !== plugin.id
-        || planned.value.version !== latestVersion.version) return { ok: false, error: 'catalog_invalid' }
-      if (!deps.catalogFingerprintMatches(plugin.publicKeyFingerprint, planned.value.signatureFingerprint)
-        || (plugin.publicKeyFingerprint !== undefined && planned.value.signatureStatus !== 'valid')) {
-        return { ok: false, error: 'signature_mismatch' }
+      const rejected = planned.value.kind === 'incompatible' || planned.value.pluginId !== plugin.id
+        || planned.value.version !== latestVersion.version
+        ? 'catalog_invalid'
+        : !deps.catalogFingerprintMatches(plugin.publicKeyFingerprint, planned.value.signatureFingerprint)
+          || (plugin.publicKeyFingerprint !== undefined && planned.value.signatureStatus !== 'valid')
+          ? 'signature_mismatch' : null
+      if (rejected) {
+        registry.discardPlan(planned.value.token)
+        return { ok: false, error: rejected }
       }
       deps.pendingInstalls.remember(planned.value.token, { pluginId: plugin.id })
       return { ok: true, value: { ...planned.value, source: 'catalog' as const } }

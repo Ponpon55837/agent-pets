@@ -36,6 +36,7 @@ function fixture() {
     development: false,
     preference: { enabled: true, muted: false, rateLimitPer10Min: 30, targetPetId: null, grantedHosts: [] },
   }
+  const removal = { ok: true }
   const registry = {
     list: () => [plugin],
     planInstall: () => ({ ok: true, value: plan }),
@@ -46,7 +47,7 @@ function fixture() {
     },
     remove: (pluginId: string, keepData: boolean) => {
       calls.push(`remove:${pluginId}:${keepData}`)
-      return { ok: true, value: { removed: true } }
+      return removal.ok ? { ok: true, value: { removed: true } } : { ok: false, error: 'install_failed' }
     },
   }
   const preferences = {
@@ -94,6 +95,7 @@ function fixture() {
     calls,
     pendingInstalls,
     developerSourceFolders,
+    removal,
     setDialogResult(value: typeof dialogResult) { dialogResult = value },
   }
 }
@@ -134,8 +136,8 @@ test('plugin removal clears runtime grants and preserves or removes preferences 
     value: { removed: true },
   })
   assert.deepEqual(state.calls, [
-    'secrets:remove:sample-plugin',
     'remove:sample-plugin:true',
+    'secrets:remove:sample-plugin',
     'unwatch:sample-plugin',
     'broker:remove:sample-plugin:true',
     'forget:sample-plugin',
@@ -149,4 +151,12 @@ test('plugin removal clears runtime grants and preserves or removes preferences 
   })
   assert.ok(state.calls.includes('preferences:remove:sample-plugin'))
   assert.ok(state.calls.includes('feed:clear:sample-plugin'))
+})
+
+test('a removal the registry refuses leaves the plugin secrets in place', async () => {
+  const state = fixture()
+  state.removal.ok = false
+  const remove = state.handlers.get('plugin-remove')!
+  assert.deepEqual(await remove(state.panelEvent, 'sample-plugin', true), { ok: false, error: 'install_failed' })
+  assert.deepEqual(state.calls, ['remove:sample-plugin:true'])
 })

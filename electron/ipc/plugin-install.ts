@@ -125,9 +125,6 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
       if (!registry || !preferences) return { ok: false, error: 'plugin_service_unavailable' }
       if (!deps.isPluginPanelPluginId(pluginId) || typeof keepData !== 'boolean') return { ok: false, error: 'invalid_request' }
       if (!registry.list().some(entry => entry.id === pluginId)) return { ok: false, error: 'plugin_not_found' }
-      try { deps.getSecretsStore()?.remove(pluginId) } catch (error) {
-        return { ok: false, error: deps.pluginPanelError(error) }
-      }
       if (!keepData) {
         try { preferences.updatePlugin(pluginId, {}) } catch (error) {
           return { ok: false, error: deps.pluginPanelError(error) }
@@ -135,6 +132,12 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
       }
       const removed = registry.remove(pluginId, keepData)
       if (!removed.ok) return { ok: false, error: removed.error }
+      // 不保留資料時，秘密檔已隨插件目錄一起刪掉。
+      if (keepData) {
+        try { deps.getSecretsStore()?.remove(pluginId) } catch (error) {
+          return { ok: false, error: deps.pluginPanelError(error) }
+        }
+      }
       deps.developerSourceFolders.delete(pluginId)
       deps.getDeveloperModeWatcher()?.unwatch(pluginId)
       deps.getPluginBroker()?.removePlugin(pluginId, keepData)

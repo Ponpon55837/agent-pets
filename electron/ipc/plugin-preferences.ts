@@ -55,7 +55,9 @@ export function createPluginPreferencesIpc(deps: PluginPreferencesIpcDependencie
         }
         const preferences = preferencesStore.updatePlugin(pluginId, patch)
         if (typeof patch.enabled === 'boolean') {
-          registry.setStatus(pluginId, patch.enabled ? 'enabled' : 'installed')
+          if (!registry.setStatus(pluginId, patch.enabled ? 'enabled' : 'installed')) {
+            return { ok: false, error: 'registry_unavailable' }
+          }
           if (patch.enabled) deps.markEnabled(pluginId)
           else deps.markDisabled(pluginId)
         }

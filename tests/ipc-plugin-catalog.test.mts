@@ -39,6 +39,7 @@ function fixture() {
       token: 'fixture-plan', kind: 'update', pluginId: 'sample-plugin', version: '1.2.0',
       signatureFingerprint: undefined, signatureStatus: 'unsigned',
     } }),
+    discardPlan: (token: string) => { calls.push(`discard:${token}`) },
   }
   let cache: { url: string; document: PluginCatalogDocument } | null = null
   const opened: string[] = []
@@ -63,7 +64,7 @@ function fixture() {
     openExternal: async url => { opened.push(url) },
   }
   registerIpc(ipcMain, ipcWindows, { pluginCatalog: createPluginCatalogIpc(deps) })
-  return { handlers, panelEvent, calls, opened, document, pluginVersion }
+  return { handlers, panelEvent, calls, opened, document, plugin, pluginVersion }
 }
 
 test('catalog IPC loads through the injected gateway and remembers a validated install plan', async () => {
@@ -97,4 +98,13 @@ test('issue report IPC only passes a validated report URL to the injected extern
   assert.match(state.opened[0]!, /^https:\/\/github\.com\/example\/plugins\/issues\/new\?/)
   assert.deepEqual(await report(state.panelEvent, 'bad id'), { ok: false, error: 'invalid_request' })
   assert.equal(state.opened.length, 1)
+})
+
+test('a catalog download that fails verification is discarded at once', async () => {
+  const state = fixture()
+  await state.handlers.get('plugin-catalog-list')!(state.panelEvent)
+  const install = state.handlers.get('plugin-catalog-install')!
+  state.plugin.publicKeyFingerprint = 'b'.repeat(64)
+  assert.deepEqual(await install(state.panelEvent, 'sample-plugin', '1.2.0'), { ok: false, error: 'signature_mismatch' })
+  assert.equal(state.calls.filter(call => call === 'discard:fixture-plan').length, 1)
 })

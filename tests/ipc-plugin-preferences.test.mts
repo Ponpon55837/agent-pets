@@ -17,6 +17,7 @@ function fixture() {
   const panelEvent = ipcEvent('panel')
   let enabledCount = 0
   let maxEnabled = 1
+  let statusWritable = true
   let preferences = {
     onlineCatalogEnabled: false,
     catalogUrl: 'https://catalog.invalid/index.json',
@@ -24,7 +25,10 @@ function fixture() {
   }
   const registry = {
     list: () => [{ id: 'sample-plugin' }],
-    setStatus: (id: string, status: string) => { calls.push(`status:${id}:${status}`) },
+    setStatus: (id: string, status: string) => {
+      calls.push(`status:${id}:${status}`)
+      return statusWritable
+    },
   }
   const store = {
     get: () => preferences,
@@ -54,7 +58,7 @@ function fixture() {
     pluginPanelError: () => 'plugin_action_failed',
   }
   registerIpc(ipcMain, ipcWindows, { pluginPreferences: createPluginPreferencesIpc(deps) })
-  return { handlers, panelEvent, calls, setEnabledCount: (value: number) => { enabledCount = value }, setMaxEnabled: (value: number) => { maxEnabled = value } }
+  return { handlers, panelEvent, calls, breakStatusWrites: () => { statusWritable = false }, setEnabledCount: (value: number) => { enabledCount = value }, setMaxEnabled: (value: number) => { maxEnabled = value } }
 }
 
 test('global plugin preferences notify catalog state, sync the host, and schedule opted-in checks', async () => {
@@ -96,4 +100,15 @@ test('plugin enable preferences enforce the limit and update registry order only
     'order:enabled:sample-plugin',
     'host:sync',
   ])
+})
+
+test('a status that cannot be written is reported instead of answering ok', async () => {
+  const state = fixture()
+  state.breakStatusWrites()
+  const handler = state.handlers.get('plugin-preferences-instance-set')!
+  assert.deepEqual(await handler(state.panelEvent, 'sample-plugin', { enabled: true }), {
+    ok: false,
+    error: 'registry_unavailable',
+  })
+  assert.ok(!state.calls.includes('order:enabled:sample-plugin'))
 })
