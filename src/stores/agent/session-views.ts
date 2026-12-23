@@ -56,6 +56,11 @@ export function useSessionViews(deps: SessionViewsDeps) {
     return activeSessions.value.some((s) => s.state === 'success')
   })
 
+  // 路由指定的寵物可能已被移除。
+  function resolveRoutedPet(routedPetId: string | undefined, fallback: () => string): string {
+    return routedPetId && petsById.value.has(routedPetId) ? routedPetId : fallback()
+  }
+
   const familyLines = computed(() => summarizeFamilies(sessionsByKey.values()).map((family) => {
     const top = family.top
     const variants = FAMILY_SOURCES[family.key]
@@ -68,7 +73,7 @@ export function useSessionViews(deps: SessionViewsDeps) {
       state: top.state,
       project: top.project,
       since: top.lastSeenAt,
-      petId: top.routedPetId ?? getPetForFamily(family.key),
+      petId: resolveRoutedPet(top.routedPetId, () => getPetForFamily(family.key)),
       sessionKey: top.key,
     }
   }))
@@ -96,12 +101,10 @@ export function useSessionViews(deps: SessionViewsDeps) {
     return source ? familyOfSource(source) : null
   })
 
-  const activePetId = computed(() => {
-    const routedPetId = highestPrioritySession.value?.routedPetId
-    if (routedPetId && petsById.value.has(routedPetId)) return routedPetId
+  const activePetId = computed(() => resolveRoutedPet(highestPrioritySession.value?.routedPetId, () => {
     if (!multiPetEnabled.value) return selectedPet.value
     return currentFamilyKey.value ? getPetForFamily(currentFamilyKey.value) : selectedPet.value
-  })
+  }))
 
   const activityText = computed<string | null>(() => {
     const s = highestPrioritySession.value

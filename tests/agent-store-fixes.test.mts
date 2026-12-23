@@ -21,6 +21,7 @@ function event(sessionId: string, state: AgentStatusEvent['state'], extra: Parti
 }
 
 const notice: PermissionNotice = { responseMode: 'external_only' }
+const pet = (id: string) => ({ id, displayName: id, folder: id, builtIn: false })
 
 test('a dismissed permission notice comes back after the session finished and asks again', () => {
   const { store, tick } = open()
@@ -40,4 +41,13 @@ test('a removed session does not leave its dismissal behind', () => {
   store.removeSession('claude:s')
   store.handleEvent(event('s', 'waiting-permission', { permissionNotice: notice }))
   assert.equal(store.permissionNotice?.items.length, 1)
+})
+
+test('a status line never names a routed pet that is not installed', () => {
+  const { store } = open()
+  store.pets = [pet('mine')]
+  store.selectedPet = 'mine'
+  store.handleEvent(event('s', 'thinking', { routedPetId: 'gone' }))
+  assert.equal(store.familyLines[0].petId, 'mine')
+  assert.equal(store.activePetId, 'mine')
 })
