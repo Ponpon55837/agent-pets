@@ -1,3 +1,4 @@
+import { normalizePlainText } from '#shared/utils/plain-text.ts'
 import { isWithinBounds, PLUGIN_RESOURCE_BOUNDS } from '#shared/types/plugin-resources.ts'
 import { isIP } from 'node:net'
 import { parsePetBehaviorManifest } from './pet-behavior-manifest.ts'
@@ -62,16 +63,6 @@ function reject(code: PluginManifestError, diagnostic?: string): never {
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
   const accepted = new Set(allowed)
   return Object.keys(value).every(key => accepted.has(key))
-}
-
-function normalizePlainText(value: unknown, maxLength: number): string | null {
-  if (typeof value !== 'string') return null
-  const text = value
-    .normalize('NFKC')
-    .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text.length > 0 && text.length <= maxLength ? text : null
 }
 
 function parseLocalizedText(value: unknown, maxLength: number): PluginLocalizedText | null {

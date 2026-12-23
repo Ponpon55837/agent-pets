@@ -1,3 +1,4 @@
+import { cleanPlainText } from '#shared/utils/plain-text.ts'
 import { enabledContext } from './plugin-active-context.ts'
 import type {
   PluginEventSourceState,
@@ -76,7 +77,7 @@ function normalizeSafeLocalizedText(value: PluginLocalizedText): PluginLocalized
   for (const language of SUPPORTED_LOCALES) {
     const raw = value?.[language]
     if (typeof raw !== 'string') return null
-    const text = raw.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim()
+    const text = cleanPlainText(raw)
     if (text.length === 0 || Array.from(text).length > PLUGIN_EVENT_SOURCE_MAX_DISPLAY_NAME_CODE_POINTS) return null
     normalized[language] = text
   }

@@ -1,3 +1,4 @@
+import { normalizePlainText } from '#shared/utils/plain-text.ts'
 import { readClock } from './read-clock.ts'
 import { isIP } from 'node:net'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
@@ -15,12 +16,6 @@ export type PluginHostGrantDecision =
 
 interface PluginHostGrantOptions {
   now?: () => number
-}
-
-function normalizeReason(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const normalized = value.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim()
-  return normalized.length > 0 && normalized.length <= 120 ? normalized : null
 }
 
 export function normalizePluginHostRequest(value: unknown): string | null {
@@ -49,7 +44,7 @@ export class PluginHostGrantController {
 
   begin(pluginId: string, rawHost: unknown, rawReason: unknown, grantedHosts: readonly string[]): PluginHostGrantDecision {
     const host = normalizePluginHostRequest(rawHost)
-    if (!isPluginId(pluginId) || !host || !normalizeReason(rawReason)) {
+    if (!isPluginId(pluginId) || !host || !sanitizePluginHostRequestReason(rawReason)) {
       return { ok: false, error: 'invalid_request' }
     }
     if (grantedHosts.some(item => item.toLowerCase() === host)) return { ok: true, host, alreadyGranted: true }
@@ -86,5 +81,5 @@ export class PluginHostGrantController {
 }
 
 export function sanitizePluginHostRequestReason(value: unknown): string | null {
-  return normalizeReason(value)
+  return normalizePlainText(value, 120)
 }
