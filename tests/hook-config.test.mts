@@ -4,7 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { escapeCmdQuotedPath, leadingExecutable, nodeExecutableFromHookWrapper } from '../electron/hook-command-line.ts'
 import {
+  configuredHookExecutableFromRoot,
   ensureAgentPetsHookEntries,
   fileHasAgentPetsHooksAsync,
   isAgentPetsHook,
@@ -279,7 +281,6 @@ test('removing Codex hooks leaves Claude Code hooks (shared script) intact', asy
   } finally { removeTempTree(dir) }
 })
 
-import { configuredHookExecutableFromRoot, leadingExecutable, nodeExecutableFromHookWrapper } from '../electron/hook-config.ts'
 import { isCodexHooksFeatureEnabled } from '../electron/integrations/codex-config.ts'
 
 test('codex hooks feature requires an explicit hooks = true under [features]', () => {
@@ -298,7 +299,6 @@ test('configured hook executable is read from exec-form and shell-form hooks', (
   assert.equal(leadingExecutable('node /x/.desktop-pet/agent-hook.mjs codex'), 'node')
 })
 
-import { escapeCmdQuotedPath } from '../electron/hook-config.ts'
 import { codexHookCommand } from '../electron/integrations/codex-config.ts'
 
 test('Windows Codex hook commands never start with a quoted path (PowerShell parse error)', () => {

@@ -6,11 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { PermissionBroker } from '../electron/permission-broker.ts'
-import {
-  createPermissionAdapterServer,
-  PermissionAdapterRelay,
-  type PermissionAdapterSource,
-} from '../electron/permission-adapter-server.ts'
+import { createPermissionAdapterServer } from '../electron/permission-adapter-server.ts'
+import { PermissionAdapterRelay } from '../electron/permission/relay.ts'
+import type { PermissionAdapterSource } from '../electron/permission/wire.ts'
 import { linkDirectory } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

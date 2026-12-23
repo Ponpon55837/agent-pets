@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { clipboard, shell } from 'electron'
-import { activateMacBundle, SessionJumpService } from '../session-jump.ts'
+import { activateMacBundle } from '../mac-app-activator.ts'
+import { SessionJumpService } from '../session-jump.ts'
 import { activateWindowsApp } from '../windows-window-activator.ts'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 

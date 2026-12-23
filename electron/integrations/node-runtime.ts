@@ -2,7 +2,7 @@ import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 import { createNodeResolver, NodeNotFoundError, NodeUnsupportedError, type NodeInfo } from '../node-resolver.ts'
 import { setupEnvironment } from '../setup-environment.ts'
-import { nodeExecutableFromHookWrapper } from '../hook-config.ts'
+import { nodeExecutableFromHookWrapper } from '../hook-command-line.ts'
 import { hookWrapperPath } from './paths.ts'
 
 const nodeResolver = createNodeResolver()

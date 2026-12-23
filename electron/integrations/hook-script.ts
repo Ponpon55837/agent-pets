@@ -3,7 +3,7 @@ import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 import { clampClaudePermissionWaitSeconds } from '#shared/types/permission.ts'
 import { writeTextAtomic, writeTextAtomicAsync, type ConfigWriteResult } from '../safe-config-write.ts'
-import { escapeCmdQuotedPath } from '../hook-config.ts'
+import { escapeCmdQuotedPath } from '../hook-command-line.ts'
 import { ensureDir, readFile, readFileAsync, writeManagedAsync } from './files.ts'
 import { requireNodeBin } from './node-runtime.ts'
 import {

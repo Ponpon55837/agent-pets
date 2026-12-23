@@ -6,17 +6,10 @@ import test from 'node:test'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import type { HostAppId } from '#shared/types/host-app.ts'
 import type { WindowsActivationResult } from '../electron/windows-window-activator.ts'
-import {
-  activateMacBundle,
-  isShellSafePath,
-  isUsableProjectPath,
-  SessionJumpService,
-  sessionJumpKey,
-  takeSessionJumpContext,
-  verifyProjectDirectory,
-  withSessionJumpContext,
-  type SessionJumpDependencies,
-} from '../electron/session-jump.ts'
+import { activateMacBundle } from '../electron/mac-app-activator.ts'
+import { isShellSafePath, isUsableProjectPath, verifyProjectDirectory } from '../electron/project-directory.ts'
+import { takeSessionJumpContext, withSessionJumpContext } from '../electron/session-jump-context.ts'
+import { SessionJumpService, sessionJumpKey, type SessionJumpDependencies } from '../electron/session-jump.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const realFs = {

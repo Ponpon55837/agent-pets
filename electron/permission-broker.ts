@@ -5,21 +5,11 @@ import type {
   PermissionDecisionValue,
   PermissionRequestStatus,
   PermissionRequestView,
-  PermissionRisk,
 } from '#shared/types/permission.ts'
-import { PERMISSION_DEFAULT_TTL_SECONDS } from '#shared/types/permission.ts'
 import { isOpaqueId128 as isIdentifier } from '#shared/types/id-patterns.ts'
 import type { PermissionAuditRecord } from './permission-audit.ts'
-import { redactSensitiveText } from './permission-redact.ts'
-import { isRecord } from '#shared/utils/value-guards.ts'
+import { isDecision, isHotkeyRisk, readRequestContent, readRequestIdentity, type PermissionRequestContent, type PermissionRequestIdentity } from './permission/request-content.ts'
 
-const DEFAULT_TTL_MS = PERMISSION_DEFAULT_TTL_SECONDS * 1000
-const MIN_TTL_MS = 15_000
-const MAX_TTL_MS = 300_000
-const MAX_ACTION_LENGTH = 80
-const MAX_DESCRIPTION_LENGTH = 280
-const MAX_DETAIL_ITEMS = 5
-const MAX_DETAIL_LENGTH = 120
 // Finished requests are kept only briefly (replay protection + late polls).
 const DEFAULT_MAX_REQUEST_RECORDS = 5_000
 const TERMINAL_RETENTION_MS = 10 * 60_000
@@ -45,22 +35,6 @@ export interface PermissionAdapterPort {
     decision: Readonly<AdapterPermissionDecision>,
     signal: AbortSignal,
   ): Promise<PermissionDeliveryResult>
-}
-
-export interface PermissionRequestInput {
-  requestId: string
-  agentId: string
-  sessionId: string
-  projectId?: string
-  generation: number
-  action: string
-  description: string
-  details?: ReadonlyArray<string>
-  risk?: PermissionRisk
-  network?: boolean
-  ttlMs?: number
-  allowedDecisions?: ReadonlyArray<PermissionDecisionValue>
-  responseHandle: unknown
 }
 
 export type CreatePermissionResult =
@@ -94,25 +68,11 @@ interface RegisteredAdapter {
   respond: PermissionAdapterPort['respond']
 }
 
-interface InternalPermissionRequest {
-  requestId: string
+interface InternalPermissionRequest extends PermissionRequestIdentity, Omit<PermissionRequestContent, 'ttlMs'> {
   adapterId: string
-  agentId: string
-  sessionId: string
-  projectId?: string
-  generation: number
-  action: string
-  description: string
-  details: ReadonlyArray<string>
-  truncatedChars: number
-  risk: PermissionRisk
-  network: boolean
   receivedAt: number
   expiresAt: number
   status: PermissionRequestStatus
-  allowedDecisions: ReadonlyArray<PermissionDecisionValue>
-  truncated: boolean
-  responseHandle: unknown
   adapter: RegisteredAdapter
   finishedAt?: number
   deliveryAbort?: AbortController
@@ -126,42 +86,8 @@ export interface PermissionBrokerOptions {
   maxRequestRecords?: number
 }
 
-function sanitizeText(
-  value: unknown,
-  maxLength: number,
-): { value: string; truncated: boolean; omitted: number } {
-  if (typeof value !== 'string') return { value: '', truncated: false, omitted: 0 }
-  const normalized = redactSensitiveText(value
-    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim())
-  return {
-    value: normalized.slice(0, maxLength),
-    truncated: normalized.length > maxLength,
-    omitted: Math.max(0, normalized.length - maxLength),
-  }
-}
-
-function isDecision(value: unknown): value is PermissionDecisionValue {
-  return value === 'allow_once' || value === 'deny'
-}
-
 function isDecisionSource(value: unknown): value is PermissionDecisionSource {
   return value === 'bubble' || value === 'hotkey' || value === 'panel'
-}
-
-function isRisk(value: unknown): value is PermissionRisk {
-  return value === 'low' || value === 'medium' || value === 'high' || value === 'unknown'
-}
-
-// Fail-closed: a level added later (or `unknown`) is excluded from hotkeys by default.
-function isHotkeyRisk(risk: PermissionRisk): boolean {
-  return risk === 'low' || risk === 'medium'
-}
-
-function clampTtl(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_TTL_MS
-  return Math.min(MAX_TTL_MS, Math.max(MIN_TTL_MS, Math.round(value)))
 }
 
 function isTerminal(status: PermissionRequestStatus): boolean {
@@ -221,92 +147,29 @@ export class PermissionBroker {
     const adapter = this.adapters.get(adapterId)
     if (!adapter) return { ok: false, error: 'adapter_unavailable' }
     if (adapter.permissions !== 'respond') return { ok: false, error: 'capability_denied' }
-    if (!isRecord(input)) {
-      return { ok: false, error: 'invalid_request' }
-    }
-    const candidate = input as Partial<PermissionRequestInput>
-    if (
-      !isIdentifier(candidate.requestId)
-      || !isIdentifier(candidate.agentId)
-      || !isIdentifier(candidate.sessionId)
-      || (candidate.projectId !== undefined && !isIdentifier(candidate.projectId))
-      || !Number.isSafeInteger(candidate.generation)
-      || candidate.generation! < 1
-      || candidate.responseHandle === undefined
-      || candidate.responseHandle === null
-      || (candidate.allowedDecisions !== undefined && !Array.isArray(candidate.allowedDecisions))
-    ) {
-      return { ok: false, error: 'invalid_request' }
-    }
-    if (this.requests.has(candidate.requestId)) return { ok: false, error: 'duplicate_request' }
-    if (this.countActiveForSession(adapterId, candidate.sessionId) >= MAX_ACTIVE_PER_SESSION) {
+    const identity = readRequestIdentity(input)
+    if (!identity) return { ok: false, error: 'invalid_request' }
+    if (this.requests.has(identity.requestId)) return { ok: false, error: 'duplicate_request' }
+    if (this.countActiveForSession(adapterId, identity.sessionId) >= MAX_ACTIVE_PER_SESSION) {
       return { ok: false, error: 'capacity_exceeded' }
     }
     this.pruneTerminal()
     if (this.activeRequests().length >= this.maxRequestRecords) {
       return { ok: false, error: 'capacity_exceeded' }
     }
-
-    const requestedDecisions = candidate.allowedDecisions ?? [...adapter.permissionModes]
-    if (
-      !requestedDecisions.every(isDecision)
-      || new Set(requestedDecisions).size !== requestedDecisions.length
-    ) {
-      return { ok: false, error: 'invalid_request' }
-    }
-    const supportedDecisions = requestedDecisions.filter((value) => adapter.permissionModes.has(value))
-    if (supportedDecisions.length === 0) return { ok: false, error: 'capability_denied' }
-
-    const action = sanitizeText(candidate.action, MAX_ACTION_LENGTH)
-    const description = sanitizeText(candidate.description, MAX_DESCRIPTION_LENGTH)
-    if (!action.value || !description.value) return { ok: false, error: 'invalid_request' }
-    const rawDetails = Array.isArray(candidate.details) ? candidate.details : []
-    const details: string[] = []
-    let truncatedChars = action.omitted + description.omitted
-    let detailsTruncated = false
-    rawDetails.forEach((item, index) => {
-      const cleaned = sanitizeText(item, MAX_DETAIL_LENGTH)
-      if (index >= MAX_DETAIL_ITEMS) {
-        detailsTruncated = true
-        truncatedChars += typeof item === 'string' ? item.length : 0
-        return
-      }
-      if (!cleaned.value) return
-      details.push(cleaned.value)
-      truncatedChars += cleaned.omitted
-      if (cleaned.truncated) detailsTruncated = true
-    })
-
-    const risk: PermissionRisk = isRisk(candidate.risk) ? candidate.risk : 'unknown'
-    const truncated = action.truncated || description.truncated || detailsTruncated
-    // A risky request whose arguments were cut off cannot be approved here: the user would be
-    // allowing text they never saw.
-    const allowedDecisions = Object.freeze(truncated && !isHotkeyRisk(risk)
-      ? supportedDecisions.filter((value) => value !== 'allow_once')
-      : supportedDecisions)
-    if (allowedDecisions.length === 0) return { ok: false, error: 'capability_denied' }
+    const content = readRequestContent(input, adapter.permissionModes)
+    if (!content.ok) return content
 
     const receivedAt = this.readNow()
     if (receivedAt === null) return { ok: false, error: 'invalid_request' }
+    const { ttlMs, ...shown } = content.value
     const request: InternalPermissionRequest = {
-      requestId: candidate.requestId,
+      ...identity,
+      ...shown,
       adapterId,
-      agentId: candidate.agentId,
-      sessionId: candidate.sessionId,
-      ...(candidate.projectId ? { projectId: candidate.projectId } : {}),
-      generation: candidate.generation!,
-      action: action.value,
-      description: description.value,
-      details: Object.freeze(details),
-      truncatedChars,
-      risk,
-      network: candidate.network === true,
       receivedAt,
-      expiresAt: receivedAt + clampTtl(candidate.ttlMs),
+      expiresAt: receivedAt + ttlMs,
       status: 'pending',
-      allowedDecisions,
-      truncated,
-      responseHandle: candidate.responseHandle,
       adapter,
     }
     this.requests.set(request.requestId, request)
