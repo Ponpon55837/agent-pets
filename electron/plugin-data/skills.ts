@@ -37,7 +37,10 @@ interface SkillReader {
   nameOf(file: SkillFile): string | null | undefined
 }
 
-/** 以真的工具逐項量過（Claude Code 2.1.357、Codex 0.180.0、Gemini CLI 0.74.1、OpenCode 1.19.6），和各家文件有出入。 */
+/**
+ * 以真的工具逐項量過（Claude Code 2.1.357、Codex 0.180.0、Gemini CLI 0.74.1、OpenCode 1.19.6），和各家文件有出入。
+ * `scripts/ci-skill-readers.mjs` 每週在三個平台和最新版對照。
+ */
 const SKILL_READERS: Readonly<Record<PluginSkillAgent, SkillReader>> = {
   claude: { depth: { min: 1, max: 1 }, nameOf: file => file.description && file.folder },
   codex: {
@@ -277,11 +280,11 @@ async function scanFolder(run: RootScan, folder: Folder): Promise<void> {
   let entries = 0
   for await (const entry of await fs.opendir(real)) {
     if (++entries > SKILL_SCAN_LIMITS.entriesPerDirectory || run.expired()) { run.scan.truncated = true; break }
-    const isExactName = entry.name === SKILL_FILE && !entry.isDirectory()
-    if (isExactName || (!skillFile && entry.name.toLowerCase() === SKILL_FILE.toLowerCase() && !entry.isDirectory())) skillFile = entry
-    if (!isExactName && goesDeeper && (seesHidden || !entry.name.startsWith('.'))) {
+    // 分大小寫的磁碟可以兩種檔名並存，標準的優先。
+    if (!entry.isDirectory() && entry.name.toLowerCase() === SKILL_FILE.toLowerCase() && skillFile?.name !== SKILL_FILE) skillFile = entry
+    if (goesDeeper && (seesHidden || !entry.name.startsWith('.'))) {
       if (entry.isDirectory()) run.queue.push({ segments: [...folder.segments, entry.name], trail: [...folder.trail, path.join(real, entry.name)] })
-      else if (entry.isSymbolicLink()) links.push(entry.name)
+      else if (entry.isSymbolicLink() && entry.name !== SKILL_FILE) links.push(entry.name)
     }
   }
   if (skillFile) await addSkill(run, folder, skillFile)

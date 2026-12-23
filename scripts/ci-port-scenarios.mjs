@@ -227,13 +227,19 @@ async function terminalScenario() {
     const script = join(directory, `${app}.command`)
     writeFileSync(join(directory, 'server.js'), "require('node:net').createServer().listen(Number(process.argv[2]),'127.0.0.1',()=>require('node:fs').writeFileSync(process.argv[3],String(process.pid)))")
     writeFileSync(script, `#!/bin/zsh -l\n'${process.execPath}' '${directory}/server.js' ${port} '${pidFile}'\n`, { mode: 0o755 })
-    const opened = app === 'Terminal'
-      ? spawnSync('open', ['-a', app, script], { encoding: 'utf8' })
-      : spawnSync('osascript', ['-e', `tell application "iTerm" to create window with default profile command "${script}"`], { encoding: 'utf8', timeout: 60_000 })
+    if (app === 'iTerm') {
+      const profiles = join(homedir(), 'Library/Application Support/iTerm2/DynamicProfiles')
+      mkdirSync(profiles, { recursive: true })
+      writeFileSync(join(profiles, 'ci.json'), JSON.stringify({ Profiles: [{ Name: 'ci', Guid: 'agent-pets-ci', 'Custom Command': 'Yes', Command: script }] }))
+      for (const setting of [['Default Bookmark Guid', '-string', 'agent-pets-ci'], ['SUEnableAutomaticChecks', '-bool', 'false'], ['NoSyncOnboardingWindowHasBeenShown', '-bool', 'true']]) {
+        await command('defaults', ['write', 'com.googlecode.iterm2', ...setting])
+      }
+    }
+    const opened = spawnSync('open', app === 'Terminal' ? ['-a', app, script] : ['-a', app], { encoding: 'utf8' })
     console.log(`${app}: ${opened.status} ${opened.stdout}${opened.stderr}`)
     const deadline = Date.now() + WAIT_MS
     while (!existsSync(pidFile) && Date.now() < deadline) await sleep(500)
-    if (!existsSync(pidFile)) { spawnSync('screencapture', ['-x', join(process.env.RUNNER_TEMP ?? directory, `${app}.png`)]); record(`${app} 裡啟動的 server`, '情境可以建立', '終端機沒有執行腳本', 'FAIL'); continue }
+    if (!existsSync(pidFile)) { console.log(spawnSync('sh', ['-c', 'ps -axo pid,ppid,user,command | grep -i iterm; defaults read com.googlecode.iterm2 | head -60'], { encoding: 'utf8' }).stdout); record(`${app} 裡啟動的 server`, '情境可以建立', '終端機沒有執行腳本', 'FAIL'); continue }
     const pid = Number(readFileSync(pidFile, 'utf8'))
     const chain = []
     for (let current = pid; current > 1;) {
