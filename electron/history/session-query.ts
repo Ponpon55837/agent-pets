@@ -64,7 +64,7 @@ function escapeLike(value: string): string {
 }
 
 // 結局只有四種值，留作剩餘條件、不另建索引，否則每次心跳（更新 last_seen_at）都要多改寫一個索引。
-export function sessionListIndex(query: HistorySessionQuery): string {
+function sessionListIndex(query: HistorySessionQuery): string {
   return query.projectId ? 'idx_history_sessions_pet_project_seen' : 'idx_history_sessions_pet_seen'
 }
 
@@ -149,7 +149,7 @@ function asText(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-export function outcomeFor(finalState: unknown, lastSeenAt: number, now: number): HistorySessionOutcome {
+function outcomeFor(finalState: unknown, lastSeenAt: number, now: number): HistorySessionOutcome {
   switch (finalState) {
     case 'success':
     case 'error':

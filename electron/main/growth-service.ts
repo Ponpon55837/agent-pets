@@ -10,7 +10,7 @@ import type { ProgressionAwardEvent, ProgressionEventResult, ProgressionInsights
 import type { GrowthResetResult } from '#shared/types/growth-maintenance.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { DAY_MS } from '#shared/utils/time.ts'
-import { tokenLedgerCompactBefore } from '../achievements/rules.ts'
+import { isRewardableEvent, tokenLedgerCompactBefore } from '../achievements/rules.ts'
 import type { HistoryStore } from '../history.ts'
 
 // Init can fail transiently (antivirus/cloud-sync briefly holding the file); retry with backoff instead of silently disabling achievements.
@@ -217,7 +217,7 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
       if (
         deps.achievementsEnabled()
         && achievementStore
-        && (event.state === 'success' || event.tokenUsage !== undefined)
+        && isRewardableEvent(event)
       ) {
         const routedPetId = event.routedPetId ?? progressionResult?.snapshot.petId ?? activePetId()
         const unlocks = achievementStore.recordEvent(event, routedPetId, progressionResult?.snapshot)

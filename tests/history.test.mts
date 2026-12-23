@@ -715,7 +715,7 @@ test('a failed batch commit re-queues events in order, sheds heartbeats first an
   const database = databasePath()
   const store = new HistoryStore(database.filePath, { now: () => 2_000_000 })
   t.after(() => { store.close(); removeTempTree(database.directory) })
-  const priv = store as unknown as { database: { transaction: (work: () => unknown) => unknown }, queue: { size: number } }
+  const priv = store as unknown as { database: { transaction: (work: () => unknown) => unknown } }
   const original = priv.database.transaction.bind(priv.database)
   let failures = 1
   priv.database.transaction = (work) => {
@@ -729,8 +729,7 @@ test('a failed batch commit re-queues events in order, sheds heartbeats first an
   store.queueEvent({ ...base, state: 'thinking', timestamp: 1_000_000 })
   store.queueEvent({ ...base, state: 'success', timestamp: 1_001_000 })
   assert.equal(store.flushQueued(), 0)
-  assert.equal(priv.queue.size, 2, 'events survive the failed commit')
-  assert.equal(store.flushQueued(), 2, 'retry persists them')
+  assert.equal(store.flushQueued(), 2, 'events survive the failed commit and the retry persists them')
   assert.equal(store.getSummary('aang-airbender', undefined, 7).totals.sessionsCompleted, 1)
 })
 

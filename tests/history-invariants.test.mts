@@ -211,7 +211,8 @@ test('a failed commit puts the batch back at the front and backs off up to five 
   retry!()
   assert.deepEqual(delays, [250, 500, 1000, 2000, 4000, 5000, 5000])
   assert.deepEqual(committed, [['a', 'b', 'c']])
-  assert.equal(queue.size, 0)
+  queue.flush()
+  assert.equal(committed.length, 1, 'nothing is left to commit')
 })
 
 const base = (overrides: Partial<AgentStatusEvent>): AgentStatusEvent =>

@@ -2,10 +2,11 @@ import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { join } from 'node:path'
 import type { HistoryStore } from './history.ts'
 import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
-import { digest, type LocalUsageConfigDirs, type ParsedUsage, type UsageLogFormat } from './local-usage/format.ts'
+import type { LocalUsageConfigDirs, ParsedUsage, UsageLogFormat } from './local-usage/format.ts'
 import { LOCAL_USAGE_FORMATS } from './local-usage/formats.ts'
 import { createUsageParserState, parseUsageChunk, type UsageParserState } from './local-usage/incremental.ts'
 import { createUsageScanCache, filesUnder, openVerifiedUsageFile, yieldToEventLoop, type UsageFile, type UsageScanCache } from './local-usage/walk.ts'
+import { hexDigest } from './safe-values.ts'
 
 interface UsageRoot {
   format: UsageLogFormat
@@ -182,7 +183,7 @@ export class LocalUsageReader {
       const readEnd = Math.min(stat.size, readStart + this.maxFileBytes, readStart + remainingBytes)
       const opened = await openVerifiedUsageFile(filePath, stat)
       if (!opened) { result.filesSkipped += 1; continue }
-      const fileKey = digest(`${root.format.provider}:${filePath}`)
+      const fileKey = hexDigest(`${root.format.provider}:${filePath}`, 48)
       const records = new Map<string, ParsedUsage>()
       let position = readStart
       // Deferred only when a budget stopped the read, never when the file simply ended early.

@@ -30,9 +30,11 @@ import {
   refreshInstalledIntegrationScriptsAsync,
   serializeInstaller,
   uninstallIntegration,
-  upgradeClaudeCodeHooks,
-  upgradeClaudeCodeHooksOnce,
 } from '../electron/integrations/registry.ts'
+import {
+  upgradeClaudeCodeHooksOnceUnlocked as upgradeClaudeCodeHooksOnce,
+  upgradeClaudeCodeHooksUnlocked as upgradeClaudeCodeHooks,
+} from '../electron/integrations/claude.ts'
 import { ensureEventToken } from '../electron/integrations/tokens.ts'
 import { fileHasAgentPetsHooksAsync } from '../electron/hook-config.ts'
 import { DEPLOY_FILES } from '#shared/types/local-wire.ts'

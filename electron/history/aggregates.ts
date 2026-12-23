@@ -53,7 +53,7 @@ function hasNoTokens(fact: TokenCounts): boolean {
 }
 
 // The insert branch clamps negative corrections to 0; the update branch applies the raw delta with a MAX(0, ...) floor.
-export function upsertDaily(database: SqliteStore, fact: DailyFact): void {
+function upsertDaily(database: SqliteStore, fact: DailyFact): void {
   database.prepare(`
     INSERT INTO daily_stats(
       local_date, pet_id, project_id, adapter_id, sessions_completed, sessions_failed,

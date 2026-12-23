@@ -23,7 +23,7 @@ import {
 export type StoredSessionFinalState = 'success' | 'error' | 'cancelled' | 'open'
 
 /** 電腦睡眠、App 關閉等會讓單次等待變得極長，所以要截斷。 */
-export const MAX_PERMISSION_WAIT_MS = 6 * 60 * 60 * 1000
+const MAX_PERMISSION_WAIT_MS = 6 * 60 * 60 * 1000
 
 // 結局描述最近一輪：Claude Code 與 Codex 每輪結束都送 success／error，新提示又讓同一個 session 再度進行，
 // 所以工作中或等待中的狀態會重新開啟 session，idle 則保留這一輪的結局。

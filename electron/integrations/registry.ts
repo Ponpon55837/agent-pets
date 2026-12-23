@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import type { AdapterConfigDirStatus } from '#shared/types/agent-adapter.ts'
 import { currentAgentConfigDirs, type AgentConfigDirKind } from '../agent-config-dirs.ts'
 import { writeTextAtomicAsync, type ConfigWriteResult } from '../safe-config-write.ts'
-import { claudeCodeInstaller, claudeDesktopInstaller, upgradeClaudeCodeHooksOnceUnlocked, upgradeClaudeCodeHooksUnlocked } from './claude.ts'
+import { claudeCodeInstaller, claudeDesktopInstaller, upgradeClaudeCodeHooksOnceUnlocked } from './claude.ts'
 import { codexInstaller } from './codex.ts'
 import { fileExistsAsync, removeFile } from './files.ts'
 import { ensurePresentationMcpScriptAsync, installHookScript } from './hook-script.ts'
@@ -169,14 +169,6 @@ export function installIntegration(target?: IntegrationTarget): Promise<ConfigWr
 
 export function uninstallIntegration(target?: IntegrationTarget | 'all'): Promise<void> {
   return serializeInstaller(() => uninstallIntegrationUnlocked(target))
-}
-
-export function upgradeClaudeCodeHooks(): Promise<ConfigWriteResult | null> {
-  return serializeInstaller(upgradeClaudeCodeHooksUnlocked)
-}
-
-export function upgradeClaudeCodeHooksOnce(appVersion: string): Promise<ConfigWriteResult | null> {
-  return serializeInstaller(() => upgradeClaudeCodeHooksOnceUnlocked(appVersion))
 }
 
 export function refreshAgentConfigIntegrations(appVersion?: string): Promise<void> {

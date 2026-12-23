@@ -49,7 +49,7 @@ interface CanonicalizedPath {
 }
 
 // Missing paths still get a stable normalized identity so a stopped workspace can be repaired later from the project picker.
-export function canonicalizeProjectPath(value: unknown, fileSystem: ProjectFileSystem): CanonicalizedPath | null {
+function canonicalizeProjectPath(value: unknown, fileSystem: ProjectFileSystem): CanonicalizedPath | null {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_PROJECT_PATH_LENGTH) return null
   if (!isAbsolute(value) || /[\u0000\r\n]/.test(value)) return null
 
@@ -79,7 +79,7 @@ export function canonicalizeProjectPath(value: unknown, fileSystem: ProjectFileS
   return { path: process.platform === 'win32' ? candidate.toLowerCase() : candidate, verified }
 }
 
-export function identityForPath(canonicalPath: string, salt: string): ProjectIdentity {
+function identityForPath(canonicalPath: string, salt: string): ProjectIdentity {
   return {
     projectId: hexDigest(`agent-pets-project-v1:${salt}:${canonicalPath}`, PROJECT_ID_LENGTH),
     displayName: safeDisplayName(basename(canonicalPath) || parse(canonicalPath).root),

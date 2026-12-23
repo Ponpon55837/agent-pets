@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
 import { MAX_TOKEN_COUNT } from '../event-normalizer.ts'
+import { hexDigest } from '../safe-values.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
 
@@ -30,10 +30,6 @@ export interface UsageLogFormat<State extends object = object> {
   /** 跨行狀態。只能整欄替換、不可就地修改巢狀值：快取用淺拷貝留快照。 */
   createState(): State
   parseLine(line: string, position: UsageLinePosition, state: State): ParsedUsage | null
-}
-
-export function digest(value: string, length = 48): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, length)
 }
 
 export function text(value: unknown): string | undefined {
@@ -81,5 +77,5 @@ export function parseObject(line: string): Record<string, unknown> | null {
 }
 
 export function usageId(provider: UsageProvider, stableKey: string): string {
-  return digest(`agent-pets:${provider}:${stableKey}`)
+  return hexDigest(`agent-pets:${provider}:${stableKey}`, 48)
 }

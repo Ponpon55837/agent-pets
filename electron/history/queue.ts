@@ -57,10 +57,6 @@ export class EventQueue {
     this.deps = deps
   }
 
-  get size(): number {
-    return this.items.length
-  }
-
   push(item: HistoryQueuedEvent): void {
     this.items.push(item)
     if (this.items.length >= MAX_QUEUED_EVENTS) { this.flush(); return }
