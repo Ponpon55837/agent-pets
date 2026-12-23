@@ -1,3 +1,4 @@
+import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { createHash } from 'node:crypto'
 import { resolvePanelThemes, type ResolvedPanelTheme } from '#shared/panel-theme/panel-themes.ts'
 
@@ -58,7 +59,7 @@ export class ContentHashCache<T> {
     this.missCount += 1
     const result = this.compute(value)
     this.entries.set(key, result)
-    while (this.entries.size > this.maxEntries) this.entries.delete(this.entries.keys().next().value!)
+    evictOldest(this.entries, this.maxEntries)
     return { key, result }
   }
 

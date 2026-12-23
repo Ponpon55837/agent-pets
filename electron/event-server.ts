@@ -1,3 +1,4 @@
+import { agentSessionKey } from '#shared/utils/session-key.ts'
 import { createServer, IncomingMessage, ServerResponse } from 'node:http'
 import type { BrowserWindow } from 'electron'
 import { isNotifiableState, type AgentStatusEvent } from '#shared/types/agent.ts'
@@ -154,7 +155,7 @@ export function createEventServer(
       return
     }
 
-    if (!limiter.allowEvent(`${event.source}:${event.sessionId}`, isNotifiableState(event.state))) {
+    if (!limiter.allowEvent(agentSessionKey(event), isNotifiableState(event.state))) {
       eventPipelineStats.rateLimited += 1
       sendJson(response, 429, { error: 'too many events' }, { 'retry-after': '10' })
       return

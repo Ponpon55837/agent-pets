@@ -1,3 +1,4 @@
+import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { Notification } from 'electron'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { AchievementUnlock } from '#shared/types/achievement.ts'
@@ -185,7 +186,7 @@ export class DesktopNotificationService {
       }
       const notification = new Notification({ title, body, silent: true })
       if (key) this.shown.set(key, notification)
-      if (this.shown.size > 200) this.shown.delete(this.shown.keys().next().value as string)
+      evictOldest(this.shown, 200)
       notification.on('click', () => {
         this.log(kind, 'clicked', count)
         this.options.onNotificationClick(target ? { ...target } : undefined)

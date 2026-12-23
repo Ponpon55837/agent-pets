@@ -1,3 +1,5 @@
+import { agentSessionKey } from '#shared/utils/session-key.ts'
+import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { isIntegrationTestEvent } from '#shared/types/agent.ts'
 // Entries are removed when the underlying state clears, so one permission wait visible as both a broker request and a status event is never double counted.
 
@@ -36,12 +38,12 @@ export class AttentionTracker {
 
   observeEvent(event: AttentionEventLike, now = Date.now()): boolean {
     if (isIntegrationTestEvent(event)) return false
-    const key = `${event.source}:${event.sessionId}`
+    const key = agentSessionKey(event)
     if (event.state === 'waiting-input' || event.state === 'waiting-permission') {
       const kind = event.state === 'waiting-input' ? 'input' : 'permission'
       const previous = this.waiting.get(key)
       this.waiting.set(key, { kind, at: now })
-      if (this.waiting.size > MAX_TRACKED) this.waiting.delete(this.waiting.keys().next().value as string)
+      evictOldest(this.waiting, MAX_TRACKED)
       return previous?.kind !== kind
     }
     return this.waiting.delete(key)

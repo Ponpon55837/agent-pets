@@ -1,3 +1,5 @@
+import { agentSessionKey } from '#shared/utils/session-key.ts'
+import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { isIntegrationTestEvent, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { windowsExecutablesFor, type HostAppId } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
@@ -37,10 +39,6 @@ export interface SessionJumpDependencies extends DirectoryProbe {
   writeClipboard(text: string): Promise<void>
 }
 
-export function sessionJumpKey(source: string, sessionId: string): string {
-  return `${source}:${sessionId}`
-}
-
 export class SessionJumpService {
   private readonly entries = new Map<string, JumpEntry>()
   private readonly limiters = new Map<SessionJumpAction, SlidingWindowLimiter>()
@@ -54,7 +52,7 @@ export class SessionJumpService {
 
   record(event: AgentStatusEvent, context?: SessionJumpContext): void {
     if (isIntegrationTestEvent(event)) return
-    const key = sessionJumpKey(event.source, event.sessionId)
+    const key = agentSessionKey(event)
     if (event.state === 'offline') {
       this.entries.delete(key)
       return
@@ -72,7 +70,7 @@ export class SessionJumpService {
       ...(projectPath ? { projectPath } : {}),
       lastSeenAt: this.now(),
     })
-    while (this.entries.size > MAX_ENTRIES) this.entries.delete(this.entries.keys().next().value as string)
+    evictOldest(this.entries, MAX_ENTRIES)
   }
 
   clear(): void {
@@ -90,7 +88,7 @@ export class SessionJumpService {
 
   // Returns false (the caller opens the Sessions tab instead) whenever it did not switch.
   async switchFromNotification(target: { source: string; sessionId: string }): Promise<boolean> {
-    const key = sessionJumpKey(target.source, target.sessionId)
+    const key = agentSessionKey(target)
     if (!this.switchTarget(key)) return false
     return (await this.run('switch-app', key)).ok
   }

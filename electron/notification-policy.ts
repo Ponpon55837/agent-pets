@@ -1,3 +1,4 @@
+import { agentSessionKey } from '#shared/utils/session-key.ts'
 import type { AgentStatusEvent } from './event-server.ts'
 import { t } from './i18n.ts'
 import type { TranslationKey } from '#shared/i18n.ts'
@@ -53,7 +54,7 @@ export function classifyNotification(event: AgentStatusEvent): NotificationCandi
   const source = sourceName(event.source)
   const project = displayText(event.project)
   const body = project || t('agentTask')
-  const keyBase = `${event.source}:${event.sessionId}`
+  const keyBase = agentSessionKey(event)
 
   const kind = event.state
   const terminal = AGENT_STATE_POLICY[kind].notification.terminal

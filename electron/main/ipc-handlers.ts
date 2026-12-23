@@ -12,7 +12,7 @@ import { installIntegration, uninstallIntegration } from '../integrations/regist
 import { ensurePresentationMcpScript } from '../integrations/hook-script.ts'
 import { requireNodeBin, resolveNodeBin } from '../integrations/node-runtime.ts'
 import { parsePetBehaviorManifest } from '../pet-behavior-manifest.ts'
-import { ensureDirectoryWithin, writeFileWithin } from '../ipc/pet-assets-fs.ts'
+import { ensureDirectoryWithin, writeFileWithin } from '../storage/contained-files.ts'
 import { pruneCorruptCopies } from './db-recovery.ts'
 import { agentConfigEnvReady } from '../agent-config-dirs.ts'
 import { isSupportedRasterImage, rasterContentType } from '#shared/utils/pet-sprite-validation.ts'

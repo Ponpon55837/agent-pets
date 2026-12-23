@@ -24,7 +24,7 @@ import { syncClaudePermissionRespondOptIn } from '../integrations/hook-script.ts
 import { hookScriptDeployPath } from '../integrations/paths.ts'
 import { LocalUsageReader } from '../local-usage.ts'
 import { PanelSizeStore } from '../panel-size-store.ts'
-import { PetImportStaging } from '../pet-import.ts'
+import { PetImportStaging } from '../pet-import/staging.ts'
 import { sanitizePetId } from '../pet-id.ts'
 import { pluginHostAssets } from '../plugin-host-assets.ts'
 import { PluginHostWindowController } from '../plugin-host-window.ts'

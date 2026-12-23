@@ -1,3 +1,4 @@
+import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { createFixedWindow } from '../fixed-window.ts'
 import { EventEmitter } from 'node:events'
 
@@ -108,10 +109,8 @@ export function installCrashGuard(options: CrashGuardOptions): CrashGuard {
     const { message, stack } = describeError(value)
     const signature = `${kind}:${message}`
     const count = (signatures.get(signature) ?? 0) + 1
-    if (signatures.size >= MAX_TRACKED_SIGNATURES && !signatures.has(signature)) {
-      signatures.delete(signatures.keys().next().value as string)
-    }
     signatures.set(signature, count)
+    evictOldest(signatures, MAX_TRACKED_SIGNATURES)
 
     const current = now()
     // Only true uncaught exceptions count; stray promise rejections are logged but never prompt.

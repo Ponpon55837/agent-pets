@@ -1,3 +1,5 @@
+import { evictOldest } from '#shared/utils/bounded-map.ts'
+
 const MAX_PENDING_INSTALLS = 20
 
 export interface PendingPluginInstall {
@@ -19,7 +21,7 @@ export function createPendingPluginInstalls(): PendingPluginInstalls {
     remember(token, install) {
       installs.delete(token)
       installs.set(token, install)
-      if (installs.size > MAX_PENDING_INSTALLS) installs.delete(installs.keys().next().value!)
+      evictOldest(installs, MAX_PENDING_INSTALLS)
     },
     get: token => installs.get(token),
     forget: token => { installs.delete(token) },

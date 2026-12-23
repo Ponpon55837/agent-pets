@@ -1,3 +1,4 @@
+import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { join } from 'node:path'
 import type { HistoryStore } from './history.ts'
 import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
@@ -266,10 +267,6 @@ export class LocalUsageReader {
   private rememberFile(key: string, entry: LocalUsageFileCacheEntry): void {
     this.fileCache.delete(key)
     this.fileCache.set(key, entry)
-    while (this.fileCache.size > this.maxFiles) {
-      const oldest = this.fileCache.keys().next().value
-      if (oldest === undefined) return
-      this.fileCache.delete(oldest)
-    }
+    evictOldest(this.fileCache, this.maxFiles)
   }
 }

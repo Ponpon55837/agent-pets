@@ -1,3 +1,4 @@
+import { evictOldest } from '#shared/utils/bounded-map.ts'
 import { DAY_MS } from '#shared/utils/time.ts'
 import { constants as fsConstants, type Dirent } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
@@ -99,11 +100,7 @@ export async function filesUnder(
       if (nowMs - directoryStat.mtimeMs > LISTING_SETTLE_MS) {
         cache.directories.delete(directory)
         cache.directories.set(directory, listing)
-        while (cache.directories.size > MAX_CACHED_DIRECTORIES) {
-          const oldest = cache.directories.keys().next().value
-          if (oldest === undefined) break
-          cache.directories.delete(oldest)
-        }
+        evictOldest(cache.directories, MAX_CACHED_DIRECTORIES)
       } else {
         cache.directories.delete(directory)
       }
@@ -135,11 +132,7 @@ export async function filesUnder(
           if (!isPathInside(realRoot, realCandidate)) continue
           cache.verifiedFiles.delete(candidate)
           cache.verifiedFiles.set(candidate, { dev: stat.dev, ino: stat.ino, realPath: realCandidate })
-          while (cache.verifiedFiles.size > MAX_VERIFIED_FILES) {
-            const oldest = cache.verifiedFiles.keys().next().value
-            if (oldest === undefined) break
-            cache.verifiedFiles.delete(oldest)
-          }
+          evictOldest(cache.verifiedFiles, MAX_VERIFIED_FILES)
         }
         files.push({ path: realCandidate, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs })
       }

@@ -1,10 +1,9 @@
 import { isAgentSource } from '#shared/types/agent.ts'
 import { isSessionJumpAction, type SessionJumpAction, type SessionJumpResult } from '#shared/types/session-jump.ts'
-import { sessionJumpKey } from '../session-jump.ts'
+import { agentSessionKey } from '#shared/utils/session-key.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import { MAX_SESSION_ID_LENGTH } from '../event-normalizer.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
-
 
 export interface SessionJumpIpcDependencies {
   runSessionJump(action: SessionJumpAction, key: string): Promise<SessionJumpResult>
@@ -23,7 +22,7 @@ export function createSessionJumpIpc(deps: SessionJumpIpcDependencies): IpcGroup
   return {
     runSessionJump: async (_context, payload) => {
       if (!isValidSessionJumpRequest(payload)) return { ok: false, error: 'invalid_request' }
-      return deps.runSessionJump(payload.action, sessionJumpKey(payload.source, payload.sessionId))
+      return deps.runSessionJump(payload.action, agentSessionKey(payload))
     },
   }
 }

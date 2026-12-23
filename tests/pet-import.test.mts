@@ -6,14 +6,8 @@ import test from 'node:test'
 import { zipSync, type Zippable } from 'fflate'
 import { parsePetBehaviorManifest } from '../electron/pet-behavior-manifest.ts'
 import { sanitizePetId } from '../electron/pet-id.ts'
-import {
-  PET_IMPORT_STAGING_DIRNAME,
-  PetImportStaging,
-  parsePetZip,
-  parseUntrustedJson,
-  type ParsedPetKit,
-  type ParsePetZipOptions,
-} from '../electron/pet-import.ts'
+import { parsePetZip, parseUntrustedJson, type ParsedPetKit, type ParsePetZipOptions } from '../electron/pet-import/kit.ts'
+import { PET_IMPORT_STAGING_DIRNAME, PetImportStaging } from '../electron/pet-import/staging.ts'
 import { linkDirectory } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 
