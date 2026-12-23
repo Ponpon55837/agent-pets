@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { t } from '#src/i18n.ts'
-import type { TranslationKey } from '#shared/i18n.ts'
 import { isAgentState } from '#shared/types/agent.ts'
 import {
   HISTORY_SESSION_TIMELINE_MAX,
@@ -13,6 +12,7 @@ import { useHistoryFormat } from '#src/composables/useHistoryFormat.ts'
 import Dialog from '#src/components/ui/Dialog.vue'
 import SegmentedControl, { type SegmentedOption } from '#src/components/ui/SegmentedControl.vue'
 import Skeleton from '#src/components/ui/Skeleton.vue'
+import { HISTORY_OUTCOME_LABEL_KEYS } from '#src/utils/history-outcome.ts'
 import { agentDisplayName } from '#src/utils/agent-label.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
 import { formatDateTime, formatTimeFull } from '#src/utils/intl-format.ts'
@@ -22,14 +22,6 @@ import { stateAriaLabel } from '#src/utils/state-aria.ts'
 const props = defineProps<{ session: HistorySessionListItem | null; projectName: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { tokens, duration } = useHistoryFormat()
-
-const OUTCOME_LABEL_KEYS: Record<HistorySessionOutcome, TranslationKey> = {
-  success: 'growth.outcomeSuccess',
-  error: 'growth.outcomeError',
-  cancelled: 'growth.outcomeCancelled',
-  active: 'growth.outcomeActive',
-  incomplete: 'growth.outcomeIncomplete',
-}
 
 const { detail, loading, failed } = useHistorySessionDetail(() => props.session?.id)
 
@@ -74,7 +66,7 @@ function unknownOr(tracked: boolean, value: string): string {
   >
     <template v-if="current">
       <dl class="detail-facts">
-        <div><dt>{{ t('growth.sessionOutcome') }}</dt><dd>{{ t(OUTCOME_LABEL_KEYS[current.outcome]) }}</dd></div>
+        <div><dt>{{ t('growth.sessionOutcome') }}</dt><dd>{{ t(HISTORY_OUTCOME_LABEL_KEYS[current.outcome]) }}</dd></div>
         <div><dt>{{ t('growth.sessionDuration') }}</dt><dd>{{ duration(current.durationMs) }}</dd></div>
         <div><dt>{{ t('growth.sessionActiveTime') }}</dt><dd>{{ duration(current.activeMs) }}</dd></div>
         <div>

@@ -3,7 +3,24 @@ import type {
   PermissionOutcomeKind,
   PermissionRequestStatus,
   PermissionRequestView,
+  PermissionRisk,
 } from '#shared/types/permission.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+
+export const PERMISSION_OUTCOME_LABEL_KEYS = {
+  expired: 'permission.outcomeExpired',
+  cancelled: 'permission.outcomeCancelled',
+  delivery_failed: 'permission.outcomeDeliveryFailed',
+  conflict: 'permission.outcomeConflict',
+  error: 'permission.outcomeError',
+} as const satisfies Record<PermissionOutcomeKind, TranslationKey>
+
+export const PERMISSION_RISK_LABEL_KEYS = {
+  high: 'permissionRiskHigh',
+  medium: 'permissionRiskMedium',
+  low: 'permissionRiskLow',
+  unknown: 'permissionRiskUnknown',
+} as const satisfies Record<PermissionRisk, TranslationKey>
 
 export const PERMISSION_URGENT_MS = 15_000
 

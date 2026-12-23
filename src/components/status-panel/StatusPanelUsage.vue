@@ -6,7 +6,7 @@ import { useQuotaFormat } from '#src/composables/useQuotaFormat.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { AGENT_FAMILY_REGISTRY, isQuotaFamilyKey } from '#shared/types/agent.ts'
 import { quotaWindowLabel } from '#src/utils/format.ts'
-import { quotaFreshness } from '#src/utils/quota-math.ts'
+import { QUOTA_PROGRESS_TONE, quotaFreshness } from '#src/utils/quota-math.ts'
 import { usageBlockView } from '#shared/utils/usage-blocks.ts'
 import Button from '#src/components/ui/Button.vue'
 import Card from '#src/components/ui/Card.vue'
@@ -20,7 +20,6 @@ const props = withDefaults(defineProps<{ nowTick: number; active?: boolean }>(),
 const store = useAgentStore()
 const { forecastText, formatReset, formatResetAt, formatClock, formatAge, usedRemaining, quotaTone, toneLabel } = useQuotaFormat(() => props.nowTick)
 
-const TONE_FOR_QUOTA = { healthy: 'success', warn: 'warn', critical: 'error' } as const
 const copiedProvider = ref('')
 const liveStatus = ref('')
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
@@ -176,7 +175,7 @@ onBeforeUnmount(() => {
               class="quota-progress"
               :value="quota.remainingPercent"
               :value-text="[usedRemaining(quota.usedPercent, quota.remainingPercent), formatReset(quota.resetsAt)].filter(Boolean).join(', ')"
-              :tone="TONE_FOR_QUOTA[quotaTone(quota.remainingPercent)]"
+              :tone="QUOTA_PROGRESS_TONE[quotaTone(quota.remainingPercent)]"
               :aria-label="t('quotaRemainingAria', { provider: provider.name, quota: quotaWindowLabel(quota.id, quota.label) })"
             />
             <div

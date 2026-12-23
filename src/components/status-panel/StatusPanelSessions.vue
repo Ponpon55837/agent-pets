@@ -16,6 +16,7 @@ import Select from '#src/components/ui/Select.vue'
 import { agentSessionKey } from '#src/utils/agent-session-index.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
 import { formatTimeFull } from '#src/utils/intl-format.ts'
+import { QUOTA_PROGRESS_TONE } from '#src/utils/quota-math.ts'
 import {
   countByBucket,
   groupSessions,
@@ -28,7 +29,6 @@ const props = defineProps<{ nowTick: number; pluginEventSourceStatuses: PluginEv
 const emit = defineEmits<{ managePlugins: [] }>()
 const store = useAgentStore()
 const { quotaPercent, formatReset, quotaTone } = useQuotaFormat(() => props.nowTick)
-const QUOTA_STRIP_TONE = { healthy: 'success', warn: 'warn', critical: 'error' } as const
 
 const filter = ref<SessionFilter>('all')
 const sourceFamily = ref('all')
@@ -199,7 +199,7 @@ function formatTime(timestamp: number): string {
           <span>{{ family.label }}</span>
           <strong>{{ quotaPercent(family.remainingPercent) }}</strong>
         </div>
-        <ProgressTrack :value="family.remainingPercent" :tone="QUOTA_STRIP_TONE[quotaTone(family.remainingPercent)]" size="sm" decorative />
+        <ProgressTrack :value="family.remainingPercent" :tone="QUOTA_PROGRESS_TONE[quotaTone(family.remainingPercent)]" size="sm" decorative />
         <span class="quota-strip-reset">{{ formatReset(family.resetsAt) }}</span>
       </div>
     </div>
