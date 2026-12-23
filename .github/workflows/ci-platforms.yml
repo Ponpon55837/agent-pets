@@ -338,13 +338,20 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && contains(inputs.only, 'armwsl')
     runs-on: windows-11-arm
     timeout-minutes: 12
+    env: { GH_TOKEN: '${{ github.token }}' }
     steps:
       - shell: pwsh
         run: |
           $env:WSL_UTF8 = '1'
           [Environment]::OSVersion.Version; (Get-CimInstance Win32_OperatingSystem).Caption
           (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
-          wsl --version; wsl --status
+          Get-CimInstance Win32_Processor | Format-List Name,VirtualizationFirmwareEnabled,VMMonitorModeExtensions
+          foreach ($f in 'VirtualMachinePlatform','Microsoft-Windows-Subsystem-Linux') { Enable-WindowsOptionalFeature -Online -FeatureName $f -All -NoRestart | Format-List RestartNeeded; Get-WindowsOptionalFeature -Online -FeatureName $f | Format-List FeatureName,State }
+          $r = Invoke-RestMethod https://api.github.com/repos/microsoft/WSL/releases/latest -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $msi = $r.assets | Where-Object name -like '*arm64.msi'
+          Invoke-WebRequest $msi.browser_download_url -OutFile wsl.msi
+          Start-Process msiexec -ArgumentList '/i','wsl.msi','/qn' -Wait
+          & "$env:ProgramFiles\WSL\wsl.exe" --version
           Invoke-WebRequest https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.0-aarch64.tar.gz -OutFile a.tgz
           Set-Content "$HOME\.wslconfig" "[wsl2]`nnetworkingMode=mirrored"
           cmd /c "wsl --import probe %RUNNER_TEMP%\probe a.tgz --version 2 2>&1"
