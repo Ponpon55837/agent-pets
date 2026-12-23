@@ -287,7 +287,7 @@ jobs:
           mkdir mnt && hdiutil attach -nobrowse -readonly -mountpoint mnt "released/AgentPets-1.15.3-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64).dmg"
           codesign --verify --deep --strict --verbose=2 "mnt/Agent Pets.app"; echo "codesign exit $?"
           codesign -dv "mnt/Agent Pets.app" 2>&1 | head; lipo -archs "mnt/Agent Pets.app/Contents/MacOS/Agent Pets"
-          spctl --status; spctl --assess --type execute -vv "mnt/Agent Pets.app"; echo "spctl exit $?"
+          spctl --status; spctl --assess --type execute -vv "mnt/Agent Pets.app" || echo "spctl exit $?"
 
   ports-extra:
     name: ports extra (${{ matrix.os }} ${{ matrix.only }})
@@ -323,12 +323,20 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          [Environment]::OSVersion.Version; (Get-CimInstance Win32_OperatingSystem).Caption
-          Get-WindowsOptionalFeature -Online | Where-Object FeatureName -match 'Hyper|VirtualMachine|Subsystem' | Format-Table FeatureName,State
-          Get-Service hns,vmcompute,mpssvc,WslService,SharedAccess -ErrorAction Continue | Format-Table Name,Status,StartType
-          Get-NetAdapter | Format-Table Name,InterfaceDescription,Status
-          Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction Continue | Out-String
-          Get-HnsNetwork -ErrorAction Continue | Out-String
+          $env:WSL_UTF8 = '1'
+          Invoke-WebRequest https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.0-x86_64.tar.gz -OutFile a.tgz
+          wsl --import probe "$env:RUNNER_TEMP\probe" a.tgz --version 2
+          Set-Content "$HOME\.wslconfig" "[wsl2]`nnetworkingMode=mirrored"
+          wsl --shutdown
+          $since = Get-Date
+          cmd /c "wsl -d probe -e true 2>&1"
+          echo "exit $LASTEXITCODE"
+          wsl -d probe -e wslinfo --networking-mode
+          wsl -d probe -e ip addr
+          wsl -d probe -e sh -c 'dmesg | tail -40'
+          Get-WinEvent -ListLog *Host-Network*,*Hyper-V*,*Lxss*,*WSL* -ErrorAction SilentlyContinue | Where-Object RecordCount -gt 0 | ForEach-Object { Get-WinEvent -FilterHashtable @{ LogName = $_.LogName; StartTime = $since } -ErrorAction SilentlyContinue } | Format-List LogName,Id,LevelDisplayName,Message
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application','System'; StartTime = $since } -ErrorAction SilentlyContinue | Format-List ProviderName,Id,Message
+          Remove-Item "$HOME\.wslconfig"; wsl --shutdown; wsl --unregister probe
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci-port-scenarios.mjs --only ${{ matrix.only }}
       - if: ${{ !cancelled() && matrix.only == 'terminals' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
