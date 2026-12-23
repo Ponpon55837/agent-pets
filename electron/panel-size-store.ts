@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { writeJsonAtomic } from './desktop-preferences.ts'
+import { writeJsonAtomic } from './storage/json-file.ts'
 import { parsePanelUserSize, serializePanelUserSize, type PanelSize } from '#shared/utils/panel-layout.ts'
 
 export class PanelSizeStore {

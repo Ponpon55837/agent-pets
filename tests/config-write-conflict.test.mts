@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test, { afterEach } from 'node:test'
-import { writeFileAtomic } from '../electron/atomic-file-write.ts'
+import { writeFileAtomic } from '../electron/storage/atomic-file-write.ts'
 import { mergeAgentPetsHooksFile, setJsonKeyFile, type HookMatcherEntry } from '../electron/hook-config.ts'
 import { classifyInstallError } from '../electron/install-outcome.ts'
 import {

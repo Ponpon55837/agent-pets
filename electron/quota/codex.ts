@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { currentAgentConfigDirs } from '../agent-config-dirs.ts'
-import { writeFileAtomicSync } from '../atomic-file-write.ts'
+import { writeFileAtomicSync } from '../storage/atomic-file-write.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import { failedProvider, QuotaDisplayError } from './errors.ts'
 import { clampedUsage, cleanPlan, coercedFiniteNumber, displayString, MAX_WINDOWS_PER_PROVIDER, nonEmptyString } from './fields.ts'

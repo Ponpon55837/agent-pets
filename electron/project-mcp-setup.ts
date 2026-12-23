@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
-import { pidTimestampTemporaryPath, writeFileAtomicSync } from './atomic-file-write.ts'
+import { pidTimestampTemporaryPath, writeFileAtomicSync } from './storage/atomic-file-write.ts'
 import {
   addLocalExcludes,
   findGitLocation,

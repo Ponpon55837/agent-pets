@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { pidTimestampTemporaryPath, writeFileAtomicSync } from './atomic-file-write.ts'
+import { readJsonOrNull, writeJsonAtomic } from './storage/json-file.ts'
 import { dndHasExpired, normalizeDndUntil } from './dnd-schedule.ts'
 import type { DesktopPreferences, DesktopPreferencesPatch, LaunchAtStartupStatus } from '#shared/types/desktop.ts'
 import { DEFAULT_LOCALE, isAppLocale } from '#shared/types/locale.ts'
@@ -15,25 +15,6 @@ import {
   type DesktopVisibilityCapabilities,
 } from '#shared/types/desktop-visibility.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
-
-export function readBoundedJson(filePath: string, maxBytes = 64 * 1024): unknown | null {
-  try {
-    const stat = fs.lstatSync(filePath)
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > maxBytes) return null
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
-  } catch {
-    return null
-  }
-}
-
-export function writeJsonAtomic(filePath: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  writeFileAtomicSync(filePath, JSON.stringify(value, null, 2), {
-    temporaryPath: pidTimestampTemporaryPath(filePath),
-    mode: 0o600,
-    enforceMode: true,
-  })
-}
 
 type StoredDesktopPreferences = Omit<DesktopPreferences, 'launchAtStartupSupported' | 'launchAtStartupStatus' | 'visibilityCapabilities'>
 
@@ -226,7 +207,7 @@ export class DesktopPreferencesStore {
 
   private load(): Partial<StoredDesktopPreferences> {
     if (this.stored === null) {
-      this.stored = sanitizeStored(readBoundedJson(this.filePath))
+      this.stored = sanitizeStored(readJsonOrNull(this.filePath))
     }
     return this.stored
   }

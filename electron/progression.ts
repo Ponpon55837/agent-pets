@@ -1,7 +1,4 @@
-import { createRequire } from 'node:module'
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
-import type { AgentStatusEvent, AgentState } from '#shared/types/agent.ts'
+import { isAgentState, type AgentStatusEvent, type AgentState } from '#shared/types/agent.ts'
 import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
 import {
   ACTIVE_CODING_INTERVAL_MS,
@@ -16,26 +13,7 @@ import {
   type ProgressionSnapshot,
 } from '#shared/types/progression.ts'
 import { localDateKey, previousLocalDate } from '#shared/utils/local-date.ts'
-import { applyWalPragmas, type SqlitePragmaState } from './sqlite-pragmas.ts'
-import { optimizeAndVacuum } from './sqlite-maintenance.ts'
-import { StatementCache } from './sqlite-statements.ts'
-
-type SqliteRow = Record<string, unknown>
-
-interface SqliteStatement {
-  run(...params: unknown[]): { changes: number | bigint }
-  get(...params: unknown[]): SqliteRow | undefined
-  all(...params: unknown[]): SqliteRow[]
-}
-
-interface SqliteDatabase {
-  exec(sql: string): void
-  prepare(sql: string): SqliteStatement
-  close(): void
-  isTransaction?: boolean
-}
-
-type DatabaseSyncConstructor = new (filePath: string) => SqliteDatabase
+import { asInteger, changedCount, type SchemaStep, type SqlitePragmaState, SqliteStore } from './storage/sqlite.ts'
 
 export interface ProgressionStoreOptions {
   defaultPetId?: string
@@ -66,29 +44,6 @@ export const MAX_ACTIVE_GAP_MS = 5 * 60 * 1000
 const ACTIVITY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
 const ACTIVE_STATES = new Set<AgentState>(['thinking', 'tool-running'])
 
-function databaseConstructor(): DatabaseSyncConstructor {
-  const moduleRequire = createRequire(import.meta.url)
-  const loaded = moduleRequire('node:sqlite') as { DatabaseSync?: DatabaseSyncConstructor }
-  if (!loaded.DatabaseSync) throw new Error('SQLite is unavailable in this runtime')
-  return loaded.DatabaseSync
-}
-
-function asInteger(value: unknown, fallback = 0): number {
-  const number = typeof value === 'bigint' ? Number(value) : Number(value)
-  return Number.isSafeInteger(number) ? number : fallback
-}
-
-function isAgentState(value: unknown): value is AgentState {
-  return value === 'offline'
-    || value === 'idle'
-    || value === 'thinking'
-    || value === 'tool-running'
-    || value === 'waiting-permission'
-    || value === 'waiting-input'
-    || value === 'success'
-    || value === 'error'
-}
-
 function normalizePetId(value: string | undefined, fallback: string): string {
   if (isValidPetId(value, MAX_PET_ID_LENGTH)) return value
   return fallback
@@ -98,38 +53,25 @@ function isActiveState(state: AgentState | undefined): boolean {
   return state !== undefined && ACTIVE_STATES.has(state)
 }
 
-function changedCount(result: { changes: number | bigint }): number {
-  return asInteger(result.changes)
-}
-
 export class ProgressionStore {
-  private readonly database: SqliteDatabase
-  private readonly statements: StatementCache<SqliteStatement>
-  private pragmas: SqlitePragmaState = { journalMode: '', synchronous: -1 }
+  private readonly database: SqliteStore
   private readonly now: () => number
   private readonly localDate: (timestamp: number) => string
   private readonly defaultPetId: string
   private activePetId: string
-  private closed = false
   private readonly ensuredPets = new Set<string>()
 
   constructor(filePath: string, options: ProgressionStoreOptions = {}) {
-    mkdirSync(dirname(filePath), { recursive: true })
-    const DatabaseSync = databaseConstructor()
-    this.database = new DatabaseSync(filePath)
-    this.statements = new StatementCache(sql => this.database.prepare(sql))
+    this.database = new SqliteStore(filePath, { relaxedSync: true })
     this.now = options.now ?? Date.now
     this.localDate = options.localDate ?? localDateKey
     this.defaultPetId = normalizePetId(options.defaultPetId, DEFAULT_PET_ID)
     this.activePetId = this.defaultPetId
-    try {
-      this.migrate()
+    this.database.initialize(() => {
+      this.database.migrate(this.schemaSteps(), this.now)
       this.pruneStaleActivity()
       this.ensurePet(this.defaultPetId)
-    } catch (error) {
-      this.database.close()
-      throw error
-    }
+    })
   }
 
   setActivePet(petId: string): ProgressionSnapshot {
@@ -141,7 +83,7 @@ export class ProgressionStore {
   // Awarded XP lives in the ledger (unique idempotency keys), so a resumed session restarts its counter but is never paid twice.
   pruneStaleActivity(maxAgeMs = ACTIVITY_RETENTION_MS, limit = 5000): number {
     const cutoff = this.now() - maxAgeMs
-    return changedCount(this.statement(`
+    return changedCount(this.database.prepare(`
       DELETE FROM xp_session_activity WHERE session_key IN (
         SELECT session_key FROM xp_session_activity WHERE last_seen_at < ? LIMIT ?
       )
@@ -149,7 +91,7 @@ export class ProgressionStore {
   }
 
   getPragmaState(): SqlitePragmaState {
-    return this.pragmas
+    return this.database.pragmas
   }
 
   getActivePetId(): string {
@@ -171,7 +113,7 @@ export class ProgressionStore {
     }
 
     const before = this.getSnapshot(petId)
-    const awards = this.transaction(() => {
+    const awards = this.database.transaction(() => {
       this.ensurePet(petId)
       const routeKey = event.projectId || petId
       const sessionKey = `${event.source}:${event.sessionId}:${routeKey}:${petId}`.slice(0, MAX_SESSION_KEY_LENGTH)
@@ -217,7 +159,7 @@ export class ProgressionStore {
   getRecentLedger(petId = this.activePetId, limit = 20): ProgressionLedgerEntry[] {
     const safePetId = normalizePetId(petId, this.defaultPetId)
     const bounded = Math.max(1, Math.min(50, Math.floor(limit)))
-    return this.statement(`
+    return this.database.prepare(`
       SELECT rule_id, amount, occurred_at FROM xp_ledger
       WHERE pet_id = ? ORDER BY occurred_at DESC, ledger_id DESC LIMIT ?
     `).all(safePetId, bounded).map(row => ({
@@ -232,10 +174,10 @@ export class ProgressionStore {
     this.ensurePet(safePetId)
     const generatedAt = this.now()
     const today = this.localDate(generatedAt)
-    const todayRow = this.statement(
+    const todayRow = this.database.prepare(
       'SELECT COALESCE(SUM(amount), 0) AS total FROM xp_ledger WHERE pet_id = ? AND local_date = ?',
     ).get(safePetId, today)
-    const claimed = this.statement(
+    const claimed = this.database.prepare(
       'SELECT 1 AS present FROM xp_ledger WHERE pet_id = ? AND idempotency_key = ? LIMIT 1',
     ).get(safePetId, `${safePetId}:first-completion:${today}`)
     const dates = Array.from({ length: 7 }, (_, index) => {
@@ -243,7 +185,7 @@ export class ProgressionStore {
       date.setDate(date.getDate() - index)
       return this.localDate(date.getTime())
     })
-    const week = this.statement(`
+    const week = this.database.prepare(`
       SELECT COUNT(DISTINCT local_date) AS days, COALESCE(SUM(amount), 0) AS total
       FROM xp_ledger WHERE pet_id = ? AND local_date IN (${dates.map(() => '?').join(', ')})
     `).get(safePetId, ...dates)
@@ -261,10 +203,10 @@ export class ProgressionStore {
 
   // 進度與成就分屬兩個資料庫檔，跨檔原子性由 growth-service 協調。
   resetGrowth(): number {
-    return this.transaction(() => {
-      const removed = changedCount(this.statement('DELETE FROM xp_ledger').run())
-      this.statement('DELETE FROM xp_session_activity').run()
-      this.statement(`
+    return this.database.transaction(() => {
+      const removed = changedCount(this.database.prepare('DELETE FROM xp_ledger').run())
+      this.database.prepare('DELETE FROM xp_session_activity').run()
+      this.database.prepare(`
         UPDATE pet_progress
         SET total_xp = 0, current_streak = 0, longest_streak = 0, last_active_local_date = NULL, updated_at = ?
       `).run(this.now())
@@ -273,124 +215,92 @@ export class ProgressionStore {
   }
 
   compact(): void {
-    optimizeAndVacuum(this.database)
+    this.database.compact()
   }
 
   close(): void {
-    if (this.closed) return
-    this.closed = true
-    this.statements.clear()
     this.database.close()
   }
 
-  private migrate(): void {
-    this.pragmas = applyWalPragmas(this.database)
-    this.database.exec(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        version INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        applied_at INTEGER NOT NULL,
-        checksum TEXT NOT NULL
-      );
-    `)
-
-    const migration = this.statement('SELECT version FROM schema_migrations WHERE version = 1').get()
-    if (!migration) this.transaction(() => {
-      this.database.exec(`
-        CREATE TABLE IF NOT EXISTS pets (
-          pet_id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          sprite_id TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          is_default INTEGER NOT NULL CHECK(is_default IN (0, 1)),
-          archived_at INTEGER
-        );
-        CREATE TABLE IF NOT EXISTS pet_progress (
-          pet_id TEXT PRIMARY KEY REFERENCES pets(pet_id),
-          total_xp INTEGER NOT NULL DEFAULT 0 CHECK(total_xp >= 0),
-          current_streak INTEGER NOT NULL DEFAULT 0 CHECK(current_streak >= 0),
-          longest_streak INTEGER NOT NULL DEFAULT 0 CHECK(longest_streak >= 0),
-          last_active_local_date TEXT,
-          updated_at INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS xp_ledger (
-          ledger_id TEXT PRIMARY KEY,
-          pet_id TEXT NOT NULL REFERENCES pets(pet_id),
-          event_id TEXT,
-          rule_id TEXT NOT NULL,
-          idempotency_key TEXT NOT NULL UNIQUE,
-          amount INTEGER NOT NULL CHECK(amount > 0),
-          occurred_at INTEGER NOT NULL,
-          local_date TEXT NOT NULL,
-          metadata_json TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_xp_ledger_pet_date
-          ON xp_ledger(pet_id, local_date);
-        CREATE TABLE IF NOT EXISTS xp_session_activity (
-          session_key TEXT PRIMARY KEY,
-          active_ms INTEGER NOT NULL DEFAULT 0 CHECK(active_ms >= 0),
-          awarded_points INTEGER NOT NULL DEFAULT 0 CHECK(awarded_points >= 0),
-          last_state TEXT NOT NULL,
-          last_seen_at INTEGER NOT NULL
-        );
-      `)
-      this.statement(
-        `INSERT OR IGNORE INTO schema_migrations(version, name, applied_at, checksum)
-         VALUES (1, 'progression-v1', ?, ?)`,
-      ).run(this.now(), XP_POLICY_VERSION)
-      this.statement(
-        `UPDATE schema_migrations SET applied_at = ?, checksum = ? WHERE version = 1`,
-      ).run(this.now(), XP_POLICY_VERSION)
-    })
-
-    // v2 scopes idempotency to each pet; otherwise one pet's first completion consumes the daily reward of every other pet.
-    const hasV2 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 2').get())
-    if (!hasV2) this.transaction(() => {
-      this.statement(`
-        UPDATE xp_ledger
-        SET idempotency_key = pet_id || ':' || idempotency_key
-        WHERE idempotency_key NOT LIKE pet_id || ':%'
-      `).run()
-      this.statement(
-        `INSERT INTO schema_migrations(version, name, applied_at, checksum)
-         VALUES (2, 'progression-pet-idempotency', ?, ?)`,
-      ).run(this.now(), `${XP_POLICY_VERSION}-pet-idempotency`)
-    })
-
-    const hasV3 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 3').get())
-    if (!hasV3) this.transaction(() => {
-      this.database.exec('CREATE INDEX IF NOT EXISTS idx_xp_session_activity_seen ON xp_session_activity(last_seen_at)')
-      this.statement(
-        `INSERT INTO schema_migrations(version, name, applied_at, checksum)
-         VALUES (3, 'progression-activity-last-seen-index', ?, ?)`,
-      ).run(this.now(), `${XP_POLICY_VERSION}-activity-index`)
-    })
-  }
-
-  private statement(sql: string): SqliteStatement {
-    return this.statements.get(sql)
-  }
-
-  private transaction<T>(work: () => T): T {
-    this.database.exec('BEGIN IMMEDIATE')
-    try {
-      const result = work()
-      this.database.exec('COMMIT')
-      return result
-    } catch (error) {
-      try { this.database.exec('ROLLBACK') } catch {}
-      throw error
-    }
+  private schemaSteps(): SchemaStep[] {
+    return [
+      {
+        version: 1,
+        name: 'progression-v1',
+        checksum: XP_POLICY_VERSION,
+        up: () => {
+          this.database.exec(`
+            CREATE TABLE IF NOT EXISTS pets (
+              pet_id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              sprite_id TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              is_default INTEGER NOT NULL CHECK(is_default IN (0, 1)),
+              archived_at INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS pet_progress (
+              pet_id TEXT PRIMARY KEY REFERENCES pets(pet_id),
+              total_xp INTEGER NOT NULL DEFAULT 0 CHECK(total_xp >= 0),
+              current_streak INTEGER NOT NULL DEFAULT 0 CHECK(current_streak >= 0),
+              longest_streak INTEGER NOT NULL DEFAULT 0 CHECK(longest_streak >= 0),
+              last_active_local_date TEXT,
+              updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS xp_ledger (
+              ledger_id TEXT PRIMARY KEY,
+              pet_id TEXT NOT NULL REFERENCES pets(pet_id),
+              event_id TEXT,
+              rule_id TEXT NOT NULL,
+              idempotency_key TEXT NOT NULL UNIQUE,
+              amount INTEGER NOT NULL CHECK(amount > 0),
+              occurred_at INTEGER NOT NULL,
+              local_date TEXT NOT NULL,
+              metadata_json TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_xp_ledger_pet_date
+              ON xp_ledger(pet_id, local_date);
+            CREATE TABLE IF NOT EXISTS xp_session_activity (
+              session_key TEXT PRIMARY KEY,
+              active_ms INTEGER NOT NULL DEFAULT 0 CHECK(active_ms >= 0),
+              awarded_points INTEGER NOT NULL DEFAULT 0 CHECK(awarded_points >= 0),
+              last_state TEXT NOT NULL,
+              last_seen_at INTEGER NOT NULL
+            );
+          `)
+        },
+      },
+      {
+        // v2 scopes idempotency to each pet; otherwise one pet's first completion consumes the daily reward of every other pet.
+        version: 2,
+        name: 'progression-pet-idempotency',
+        checksum: `${XP_POLICY_VERSION}-pet-idempotency`,
+        up: () => {
+          this.database.prepare(`
+            UPDATE xp_ledger
+            SET idempotency_key = pet_id || ':' || idempotency_key
+            WHERE idempotency_key NOT LIKE pet_id || ':%'
+          `).run()
+        },
+      },
+      {
+        version: 3,
+        name: 'progression-activity-last-seen-index',
+        checksum: `${XP_POLICY_VERSION}-activity-index`,
+        up: () => {
+          this.database.exec('CREATE INDEX IF NOT EXISTS idx_xp_session_activity_seen ON xp_session_activity(last_seen_at)')
+        },
+      },
+    ]
   }
 
   private ensurePet(petId: string): void {
     if (this.ensuredPets.has(petId)) return
     const now = this.now()
-    this.statement(`
+    this.database.prepare(`
       INSERT OR IGNORE INTO pets(pet_id, name, sprite_id, created_at, is_default)
       VALUES (?, ?, ?, ?, ?)
     `).run(petId, petId, petId, now, petId === this.defaultPetId ? 1 : 0)
-    this.statement(`
+    this.database.prepare(`
       INSERT OR IGNORE INTO pet_progress(pet_id, updated_at)
       VALUES (?, ?)
     `).run(petId, now)
@@ -398,7 +308,7 @@ export class ProgressionStore {
   }
 
   private readProgress(petId: string): ProgressRow {
-    const row = this.statement(`
+    const row = this.database.prepare(`
       SELECT pet_id, total_xp, current_streak, longest_streak, last_active_local_date, updated_at
       FROM pet_progress WHERE pet_id = ?
     `).get(petId)
@@ -424,7 +334,7 @@ export class ProgressionStore {
   }
 
   private readActivity(sessionKey: string): ActivityRow | null {
-    const row = this.statement(`
+    const row = this.database.prepare(`
       SELECT active_ms, awarded_points, last_state, last_seen_at
       FROM xp_session_activity WHERE session_key = ?
     `).get(sessionKey)
@@ -438,7 +348,7 @@ export class ProgressionStore {
   }
 
   private writeActivity(sessionKey: string, activity: ActivityRow): void {
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO xp_session_activity(session_key, active_ms, awarded_points, last_state, last_seen_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
@@ -477,7 +387,7 @@ export class ProgressionStore {
       }
     }
     if (awardedPoints !== alreadyAwarded) {
-      this.statement(
+      this.database.prepare(
         'UPDATE xp_session_activity SET awarded_points = ? WHERE session_key = ?',
       ).run(awardedPoints, sessionKey)
     }
@@ -513,7 +423,7 @@ export class ProgressionStore {
     if (continued && this.insertAward(petId, streakRule, `streak:${date}`, XP_RULES.dailyStreak, occurredAt, event.source, { date })) {
       awards.push({ ruleId: streakRule, amount: XP_RULES.dailyStreak })
     }
-    this.statement(`
+    this.database.prepare(`
       UPDATE pet_progress
       SET current_streak = ?,
           longest_streak = MAX(longest_streak, ?),
@@ -533,7 +443,7 @@ export class ProgressionStore {
     metadata?: Record<string, unknown>,
   ): boolean {
     const scopedIdempotencyKey = `${petId}:${idempotencyKey}`
-    const inserted = changedCount(this.statement(`
+    const inserted = changedCount(this.database.prepare(`
       INSERT OR IGNORE INTO xp_ledger(
         ledger_id, pet_id, event_id, rule_id, idempotency_key, amount, occurred_at, local_date, metadata_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -550,7 +460,7 @@ export class ProgressionStore {
     ))
     if (inserted === 0) return false
 
-    this.statement(`
+    this.database.prepare(`
       UPDATE pet_progress
       SET total_xp = total_xp + ?, updated_at = ?
       WHERE pet_id = ?

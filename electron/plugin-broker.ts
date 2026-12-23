@@ -4,7 +4,7 @@ import type { PluginManifest } from '#shared/types/plugin.ts'
 import { isPluginErrorCode, type PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { PRESENTATION_REACTIONS, type PresentationReaction } from '#shared/types/presentation.ts'
-import { writeJsonAtomic } from './desktop-preferences.ts'
+import { isErrorCode, readRegularJson, writeJsonAtomic } from './storage/json-file.ts'
 import type { PluginFeedController } from './plugin-feed.ts'
 import type { PluginNetLimits, PluginNetworkClient } from './plugin-net.ts'
 import { clonePluginThemeSnapshot, type PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
@@ -113,10 +113,6 @@ function safeStorageKey(value: unknown): value is string {
 
 function safeLimit(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 64 * 1024 && value <= 50 * 1024 * 1024
-}
-
-function isFsError(error: unknown, code: string): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === code)
 }
 
 function normalizeLogText(value: unknown): string | null {
@@ -444,21 +440,12 @@ export class PluginBroker {
     let available = true
     try {
       this.assertStorageDirectories(pluginId, false, directory)
-      const stat = fs.lstatSync(filePath)
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > maxBytes) throw new TypeError('unsafe plugin storage')
-      const noFollow = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0
-      const descriptor = fs.openSync(filePath, fs.constants.O_RDONLY | noFollow)
-      try {
-        const openedStat = fs.fstatSync(descriptor)
-        if (!openedStat.isFile() || openedStat.size > maxBytes) throw new TypeError('unsafe plugin storage')
-        const parsed = JSON.parse(fs.readFileSync(descriptor, 'utf8')) as unknown
-        if (!isRecord(parsed) || !isJsonValue(parsed)) throw new TypeError('invalid plugin storage')
-        values = Object.assign(Object.create(null) as Record<string, unknown>, parsed)
-      } finally {
-        fs.closeSync(descriptor)
-      }
+      const read = readRegularJson(filePath, maxBytes)
+      if (read.status === 'ok' && isRecord(read.value) && isJsonValue(read.value)) {
+        values = Object.assign(Object.create(null) as Record<string, unknown>, read.value)
+      } else if (read.status !== 'missing') available = false
     } catch (error) {
-      if (!isFsError(error, 'ENOENT')) available = false
+      if (!isErrorCode(error, 'ENOENT')) available = false
     }
     const state: PluginStorageState = { values, loaded: true, available, directory, maxBytes, size: null }
     this.storage.set(pluginId, state)
@@ -478,7 +465,7 @@ export class PluginBroker {
     }
     if (createDataDirectory) {
       try { fs.mkdirSync(dataDirectory, { mode: 0o700 }) } catch (error) {
-        if (!isFsError(error, 'EEXIST')) throw error
+        if (!isErrorCode(error, 'EEXIST')) throw error
       }
     }
     try {
@@ -488,7 +475,7 @@ export class PluginBroker {
         throw new TypeError('unsafe plugin storage directory')
       }
     } catch (error) {
-      if (!createDataDirectory && isFsError(error, 'ENOENT')) return
+      if (!createDataDirectory && isErrorCode(error, 'ENOENT')) return
       throw error
     }
   }

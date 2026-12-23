@@ -1,30 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { basename, dirname, isAbsolute, normalize, parse, resolve, sep } from 'node:path'
+import { lstatSync, realpathSync, statSync } from 'node:fs'
+import { basename, isAbsolute, normalize, parse, resolve, sep } from 'node:path'
 import type {
   ProjectPetBindingStatus,
   ProjectPetView,
 } from '#shared/types/project-pet.ts'
 import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
-import { StatementCache } from './sqlite-statements.ts'
 import { isProjectId } from '#shared/types/id-patterns.ts'
-
-type SqliteRow = Record<string, unknown>
-
-interface SqliteStatement {
-  run(...params: unknown[]): { changes: number | bigint }
-  get(...params: unknown[]): SqliteRow | undefined
-  all(...params: unknown[]): SqliteRow[]
-}
-
-interface SqliteDatabase {
-  exec(sql: string): void
-  prepare(sql: string): SqliteStatement
-  close(): void
-}
-
-type DatabaseSyncConstructor = new (filePath: string) => SqliteDatabase
+import { asInteger, changedCount, type SchemaStep, type SqliteRow, SqliteStore } from './storage/sqlite.ts'
 
 export interface ProjectIdentity {
   projectId: string
@@ -49,18 +32,6 @@ const MAX_DISPLAY_NAME_LENGTH = 96
 const MAX_PATH_CACHE = 512
 // last_seen_at only needs to move often enough for the project list to feel current.
 const TRACK_THROTTLE_MS = 30_000
-
-function databaseConstructor(): DatabaseSyncConstructor {
-  const moduleRequire = createRequire(import.meta.url)
-  const loaded = moduleRequire('node:sqlite') as { DatabaseSync?: DatabaseSyncConstructor }
-  if (!loaded.DatabaseSync) throw new Error('SQLite is unavailable in this runtime')
-  return loaded.DatabaseSync
-}
-
-function asInteger(value: unknown, fallback = 0): number {
-  const number = typeof value === 'bigint' ? Number(value) : Number(value)
-  return Number.isSafeInteger(number) ? number : fallback
-}
 
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 32)
@@ -132,38 +103,28 @@ function identityForPath(canonicalPath: string, salt: string): ProjectIdentity {
   }
 }
 
-function changedCount(result: { changes: number | bigint }): number {
-  return asInteger(result.changes)
-}
-
 export class ProjectRoutingStore {
-  private readonly database: SqliteDatabase
-  private readonly statements: StatementCache<SqliteStatement>
+  private readonly database: SqliteStore
   private readonly now: () => number
   private readonly defaultPetId: string
   private readonly salt: string
-  private closed = false
   private enabled: boolean
   private readonly pathCache = new Map<string, ProjectIdentity | null>()
   private readonly lastTrackedAt = new Map<string, number>()
 
   constructor(filePath: string, options: ProjectRoutingStoreOptions = {}) {
-    mkdirSync(dirname(filePath), { recursive: true })
-    const DatabaseSync = databaseConstructor()
-    this.database = new DatabaseSync(filePath)
-    this.statements = new StatementCache(sql => this.database.prepare(sql))
+    this.database = new SqliteStore(filePath)
     this.now = options.now ?? Date.now
     this.defaultPetId = safePetId(options.defaultPetId) ?? DEFAULT_PET_ID
-    try {
-      this.migrate()
-      const salt = this.statement('SELECT value FROM metadata WHERE key = ?').get('salt')?.value
+    const { salt, enabled } = this.database.initialize(() => {
+      this.database.migrate(this.schemaSteps(), this.now)
+      const metadata = this.database.prepare('SELECT value FROM metadata WHERE key = ?')
+      const salt = metadata.get('salt')?.value
       if (typeof salt !== 'string' || salt.length < 16) throw new Error('Project routing salt is invalid')
-      this.salt = salt
-      this.enabled = this.statement('SELECT value FROM metadata WHERE key = ?').get('enabled')?.value !== '0'
-    } catch (error) {
-      this.database.close()
-      throw error
-    }
+      return { salt, enabled: metadata.get('enabled')?.value !== '0' }
+    })
+    this.salt = salt
+    this.enabled = enabled
   }
 
   isEnabled(): boolean {
@@ -172,7 +133,7 @@ export class ProjectRoutingStore {
 
   setEnabled(value: boolean): void {
     this.enabled = value
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO metadata(key, value) VALUES ('enabled', ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `).run(value ? '1' : '0')
@@ -232,8 +193,8 @@ export class ProjectRoutingStore {
   }
 
   private upsertProject(identity: ProjectIdentity, seenAt: number): void {
-    this.transaction(() => {
-      this.statement(`
+    this.database.transaction(() => {
+      this.database.prepare(`
         INSERT INTO projects(project_id, display_name, created_at, last_seen_at, archived_at)
         VALUES (?, ?, ?, ?, NULL)
         ON CONFLICT(project_id) DO UPDATE SET
@@ -252,7 +213,7 @@ export class ProjectRoutingStore {
   }
 
   listProjects(availablePetIds: ReadonlySet<string>): ProjectPetView[] {
-    return this.statement(`
+    return this.database.prepare(`
       SELECT projects.project_id, projects.display_name, projects.last_seen_at,
              project_pet_bindings.pet_id
       FROM projects
@@ -266,7 +227,7 @@ export class ProjectRoutingStore {
   getProject(projectId: string, availablePetIds: ReadonlySet<string> = new Set<string>()): ProjectPetView | null {
     const safeId = safeProjectId(projectId)
     if (!safeId) return null
-    const row = this.statement(`
+    const row = this.database.prepare(`
       SELECT projects.project_id, projects.display_name, projects.last_seen_at,
              project_pet_bindings.pet_id
       FROM projects
@@ -282,12 +243,12 @@ export class ProjectRoutingStore {
     if (petId !== null && (!safePetId(petId) || !availablePetIds.has(petId))) return null
     const project = this.getProject(safeProject, availablePetIds)
     if (!project) return null
-    this.transaction(() => {
+    this.database.transaction(() => {
       if (petId === null) {
-        this.statement('DELETE FROM project_pet_bindings WHERE project_id = ?').run(safeProject)
+        this.database.prepare('DELETE FROM project_pet_bindings WHERE project_id = ?').run(safeProject)
       } else {
         const timestamp = this.now()
-        this.statement(`
+        this.database.prepare(`
           INSERT INTO project_pet_bindings(project_id, pet_id, created_at, updated_at)
           VALUES (?, ?, ?, ?)
           ON CONFLICT(project_id) DO UPDATE SET pet_id = excluded.pet_id, updated_at = excluded.updated_at
@@ -300,7 +261,7 @@ export class ProjectRoutingStore {
   route(projectId: string | undefined, availablePetIds: ReadonlySet<string>): ProjectRoute {
     const safeProject = safeProjectId(projectId)
     if (!safeProject) return { fallback: false }
-    const petId = safePetId(this.statement(
+    const petId = safePetId(this.database.prepare(
       'SELECT pet_id FROM project_pet_bindings WHERE project_id = ?',
     ).get(safeProject)?.pet_id)
     if (!petId) return { fallback: false }
@@ -311,15 +272,12 @@ export class ProjectRoutingStore {
   archiveProject(projectId: string): boolean {
     const safeProject = safeProjectId(projectId)
     if (!safeProject) return false
-    return changedCount(this.statement(
+    return changedCount(this.database.prepare(
       'UPDATE projects SET archived_at = ? WHERE project_id = ? AND archived_at IS NULL',
     ).run(this.now(), safeProject)) > 0
   }
 
   close(): void {
-    if (this.closed) return
-    this.closed = true
-    this.statements.clear()
     this.database.close()
   }
 
@@ -338,66 +296,45 @@ export class ProjectRoutingStore {
     }
   }
 
-  private migrate(): void {
-    this.database.exec(`
-      PRAGMA foreign_keys = ON;
-      PRAGMA busy_timeout = 5000;
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS schema_migrations(
-        version INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        applied_at INTEGER NOT NULL,
-        checksum TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS metadata(
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS projects(
-        project_id TEXT PRIMARY KEY,
-        display_name TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        last_seen_at INTEGER NOT NULL,
-        archived_at INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS project_pet_bindings(
-        project_id TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
-        pet_id TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-    `)
-    const existingSalt = this.statement('SELECT value FROM metadata WHERE key = ?').get('salt')?.value
-    if (typeof existingSalt !== 'string' || existingSalt.length < 16) {
-      this.transaction(() => {
-        this.statement(`
-          INSERT INTO metadata(key, value) VALUES ('salt', ?)
-          ON CONFLICT(key) DO NOTHING
-        `).run(randomBytes(16).toString('hex'))
-      })
-    }
-    const hasV1 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 1').get())
-    if (!hasV1) this.transaction(() => {
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (1, 'project-routing-v1', ?, 'project-routing-v1')
-      `).run(this.now())
-    })
-  }
-
-  private statement(sql: string): SqliteStatement {
-    return this.statements.get(sql)
-  }
-
-  private transaction<T>(work: () => T): T {
-    this.database.exec('BEGIN IMMEDIATE')
-    try {
-      const result = work()
-      this.database.exec('COMMIT')
-      return result
-    } catch (error) {
-      try { this.database.exec('ROLLBACK') } catch {}
-      throw error
-    }
+  private schemaSteps(): SchemaStep[] {
+    return [
+      {
+        always: () => {
+          this.database.exec(`
+            CREATE TABLE IF NOT EXISTS metadata(
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS projects(
+              project_id TEXT PRIMARY KEY,
+              display_name TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              last_seen_at INTEGER NOT NULL,
+              archived_at INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS project_pet_bindings(
+              project_id TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
+              pet_id TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            );
+          `)
+          const existingSalt = this.database.prepare('SELECT value FROM metadata WHERE key = ?').get('salt')?.value
+          if (typeof existingSalt !== 'string' || existingSalt.length < 16) {
+            this.database.transaction(() => {
+              this.database.prepare(`
+                INSERT INTO metadata(key, value) VALUES ('salt', ?)
+                ON CONFLICT(key) DO NOTHING
+              `).run(randomBytes(16).toString('hex'))
+            })
+          }
+        },
+      },
+      {
+        version: 1,
+        name: 'project-routing-v1',
+        up: () => {},
+      },
+    ]
   }
 }

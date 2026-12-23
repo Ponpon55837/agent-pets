@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { writeFileAtomicSync } from './atomic-file-write.ts'
+import { writeFileAtomicSync } from './storage/atomic-file-write.ts'
 import { checkPanelThemeUserImage, PANEL_THEME_USER_IMAGE_MAX_BYTES, type PanelThemeImageKind } from '#shared/panel-theme/panel-themes.ts'
 import { PANEL_THEME_USER_IMAGE_FILE } from './panel-theme-store.ts'
 import { isPanelThemeOwnerId } from '#shared/types/panel-theme-user.ts'
+import { isErrorCode } from './storage/json-file.ts'
 
 export const PANEL_THEME_IMAGES_DIRECTORY = 'panel-theme-images'
 export const PANEL_THEME_SWEEP_LIMIT = 256
@@ -20,10 +21,6 @@ export type UserImageReadError = 'image_invalid' | 'image_too_large'
 export type UserImagePrepared =
   | { ok: true; bytes: Uint8Array; type: PanelThemeImageKind; width: number; height: number; sha256: string; file: string }
   | { ok: false; error: 'image_invalid' | 'image_too_large'; reason?: 'animated' }
-
-function isErrorCode(error: unknown, code: string): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === code)
-}
 
 // lstat、O_NOFOLLOW 開啟、fstat 比對 dev/ino/size，防止檢查與讀取之間被換成 symlink。
 export async function readUserImageSource(filePath: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: UserImageReadError }> {

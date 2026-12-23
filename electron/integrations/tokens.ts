@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { writeFileAtomic, writeFileAtomicSync } from '../atomic-file-write.ts'
+import { writeFileAtomic, writeFileAtomicSync } from '../storage/atomic-file-write.ts'
 import { ensureDir } from './files.ts'
 import { IS_WIN, eventTokenPath, hookScriptDeployPath, permissionTokenPath, presentationTokenPath } from './paths.ts'
 

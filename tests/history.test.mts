@@ -698,10 +698,10 @@ test('a failed batch commit re-queues events in order, sheds heartbeats first an
   const database = databasePath()
   const store = new HistoryStore(database.filePath, { now: () => 2_000_000 })
   t.after(() => { store.close(); removeTempTree(database.directory) })
-  const priv = store as unknown as { transaction: (work: () => unknown) => unknown, queuedEvents: unknown[] }
-  const original = priv.transaction.bind(store)
+  const priv = store as unknown as { database: { transaction: (work: () => unknown) => unknown }, queuedEvents: unknown[] }
+  const original = priv.database.transaction.bind(priv.database)
   let failures = 1
-  priv.transaction = (work) => {
+  priv.database.transaction = (work) => {
     if (failures > 0) { failures -= 1; throw new Error('SQLITE_BUSY') }
     return original(work)
   }

@@ -15,7 +15,7 @@ import {
 import { createDbMaintenanceService } from '../electron/main/db-maintenance-service.ts'
 import { createGrowthService, type GrowthState } from '../electron/main/growth-service.ts'
 import { ProgressionStore } from '../electron/progression.ts'
-import { SqliteBusyError, optimizeAndVacuum, sqliteFootprintBytes } from '../electron/sqlite-maintenance.ts'
+import { SqliteBusyError, sqliteFootprintBytes } from '../electron/storage/sqlite.ts'
 import { GROWTH_RESET_TOKEN_TTL_MS, type GrowthResetResult } from '#shared/types/growth-maintenance.ts'
 import { formatBytes } from '../src/utils/bytes-format.ts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
@@ -212,14 +212,12 @@ test('the reset cutoff survives a restart of the achievement store', t => {
   }
 })
 
-test('optimizeAndVacuum refuses while a transaction is open', t => {
+test('compact refuses while a transaction is open', t => {
   const h = harness(t)
   raw(h.achievements).exec('BEGIN IMMEDIATE')
   assert.throws(() => h.achievements.compact(), SqliteBusyError)
   raw(h.achievements).exec('ROLLBACK')
   assert.doesNotThrow(() => h.achievements.compact())
-  assert.throws(() => optimizeAndVacuum({ exec: () => assert.fail('must not run') }, true), SqliteBusyError)
-  assert.throws(() => optimizeAndVacuum({ exec: () => assert.fail('must not run'), isTransaction: true }), SqliteBusyError)
   assert.equal(h.achievements.getSnapshot('pet-a').totalUnlocked, 0)
 })
 

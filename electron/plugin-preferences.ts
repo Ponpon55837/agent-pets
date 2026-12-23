@@ -1,12 +1,10 @@
-import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { renameSyncWithRetry } from './fs-rename.ts'
 import type { PluginInstancePreferences, PluginPreferences, PluginResourceLimits } from '#shared/types/plugin.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
 import { isPluginCatalogUrl } from './plugin-catalog.ts'
 import { DEFAULT_PLUGIN_CATALOG_URL } from '#shared/types/plugin-catalog.ts'
-import { writeJsonAtomic } from './desktop-preferences.ts'
+import { RecoverableJsonFile } from './storage/json-file.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
@@ -165,61 +163,10 @@ function parseStoredPreferences(value: unknown): PluginPreferences | null {
   return { pluginsEnabled, developerMode, onlineCatalogEnabled, dailyUpdateCheck, catalogUrl, resources, plugins }
 }
 
-interface StoredPreferencesRead {
-  value: unknown | undefined
-  backupRequired: boolean
-  unsafe: boolean
-}
-
-function isErrorCode(error: unknown, code: string): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === code)
-}
-
 function isIsoCalendarDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const timestamp = Date.parse(`${value}T00:00:00.000Z`)
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value
-}
-
-function readStoredPreferences(filePath: string): StoredPreferencesRead {
-  let linkStat: fs.Stats
-  try {
-    linkStat = fs.lstatSync(filePath)
-  } catch (error) {
-    return isErrorCode(error, 'ENOENT')
-      ? { value: undefined, backupRequired: false, unsafe: false }
-      : { value: undefined, backupRequired: false, unsafe: true }
-  }
-  if (linkStat.isSymbolicLink() || !linkStat.isFile()) {
-    return { value: undefined, backupRequired: false, unsafe: true }
-  }
-  if (linkStat.size > PLUGIN_PREFERENCES_MAX_BYTES) {
-    return { value: undefined, backupRequired: true, unsafe: false }
-  }
-
-  let descriptor: number | null = null
-  try {
-    const noFollow = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0
-    descriptor = fs.openSync(filePath, fs.constants.O_RDONLY | noFollow)
-    const fileStat = fs.fstatSync(descriptor)
-    if (!fileStat.isFile()) return { value: undefined, backupRequired: false, unsafe: true }
-    if (fileStat.size > PLUGIN_PREFERENCES_MAX_BYTES) {
-      return { value: undefined, backupRequired: true, unsafe: false }
-    }
-    const contents = fs.readFileSync(descriptor, 'utf8')
-    try {
-      return { value: JSON.parse(contents) as unknown, backupRequired: false, unsafe: false }
-    } catch {
-      return { value: undefined, backupRequired: true, unsafe: false }
-    }
-  } catch (error) {
-    if (isErrorCode(error, 'ENOENT')) return { value: undefined, backupRequired: false, unsafe: false }
-    if (isErrorCode(error, 'ELOOP')) return { value: undefined, backupRequired: false, unsafe: true }
-    return { value: undefined, backupRequired: false, unsafe: true }
-  } finally {
-    if (descriptor !== null) {
-      try { fs.closeSync(descriptor) } catch {}
-    }
-  }
 }
 
 function parseGlobalPatch(value: unknown): {
@@ -311,16 +258,29 @@ function parsePluginPatch(value: unknown): Partial<PluginInstancePreferences> {
   return patch
 }
 
+interface StoredPreferences {
+  preferences: PluginPreferences
+  lastCatalogAutoCheckDay: string | null
+}
+
+function parseStored(value: unknown): StoredPreferences | null {
+  const preferences = parseStoredPreferences(value)
+  if (!preferences) return null
+  const day = (value as { lastCatalogAutoCheckDay?: unknown }).lastCatalogAutoCheckDay
+  return { preferences, lastCatalogAutoCheckDay: typeof day === 'string' && isIsoCalendarDay(day) ? day : null }
+}
+
 export class PluginPreferencesStore {
-  private readonly filePath: string
-  private stored: PluginPreferences | null = null
-  private corruptBackupRequired = false
-  private unsafeFile = false
-  private lastCatalogAutoCheckDay: string | null = null
+  private readonly file: RecoverableJsonFile<StoredPreferences>
+  private stored: StoredPreferences | null = null
 
   constructor(userDataDirectory: string) {
     if (!path.isAbsolute(userDataDirectory)) throw new TypeError('Plugin preferences require an absolute userData directory')
-    this.filePath = path.join(userDataDirectory, PLUGIN_PREFERENCES_FILENAME)
+    this.file = new RecoverableJsonFile(path.join(userDataDirectory, PLUGIN_PREFERENCES_FILENAME), {
+      maxBytes: PLUGIN_PREFERENCES_MAX_BYTES,
+      parse: parseStored,
+      unsafeError: () => new PluginPreferencesFileError(),
+    })
   }
 
   get(): PluginPreferences {
@@ -328,23 +288,12 @@ export class PluginPreferencesStore {
   }
 
   getLastCatalogAutoCheckDay(): string | null {
-    this.load()
-    return this.lastCatalogAutoCheckDay
+    return this.loadStored().lastCatalogAutoCheckDay
   }
 
   setLastCatalogAutoCheckDay(day: string): void {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !isIsoCalendarDay(day)) {
-      throw new TypeError('Catalog auto-check day is invalid')
-    }
-    const current = this.load()
-    const previous = this.lastCatalogAutoCheckDay
-    this.lastCatalogAutoCheckDay = day
-    try {
-      this.persist(current)
-    } catch (error) {
-      this.lastCatalogAutoCheckDay = previous
-      throw error
-    }
+    if (!isIsoCalendarDay(day)) throw new TypeError('Catalog auto-check day is invalid')
+    this.persist(this.load(), day)
   }
 
   getPlugin(pluginId: string): PluginInstancePreferences {
@@ -403,59 +352,17 @@ export class PluginPreferencesStore {
   }
 
   private load(): PluginPreferences {
-    if (this.stored === null) {
-      const read = readStoredPreferences(this.filePath)
-      this.corruptBackupRequired = read.backupRequired
-      this.unsafeFile = read.unsafe
-      const storedDay = isRecord(read.value) ? read.value.lastCatalogAutoCheckDay : undefined
-      this.lastCatalogAutoCheckDay = typeof storedDay === 'string'
-        && /^\d{4}-\d{2}-\d{2}$/.test(storedDay)
-        && isIsoCalendarDay(storedDay)
-        ? storedDay : null
-      const parsed = parseStoredPreferences(read.value)
-      this.corruptBackupRequired ||= read.value !== undefined && parsed === null
-      this.stored = parsed ?? clonePluginPreferences(DEFAULT_PLUGIN_PREFERENCES)
-    }
+    return this.loadStored().preferences
+  }
+
+  private loadStored(): StoredPreferences {
+    this.stored ??= this.file.read()
+      ?? { preferences: clonePluginPreferences(DEFAULT_PLUGIN_PREFERENCES), lastCatalogAutoCheckDay: null }
     return this.stored
   }
 
-  private backupCorruptFile(): void {
-    if (!this.corruptBackupRequired) return
-    let stat: fs.Stats
-    try {
-      stat = fs.lstatSync(this.filePath)
-    } catch (error) {
-      if (isErrorCode(error, 'ENOENT')) {
-        this.corruptBackupRequired = false
-        return
-      }
-      throw error
-    }
-    if (stat.isSymbolicLink() || !stat.isFile()) throw new TypeError('Plugin preferences file is unsafe')
-
-    let timestamp = Date.now()
-    let backupPath = `${this.filePath}.corrupt-${timestamp}`
-    while (fs.existsSync(backupPath)) {
-      timestamp += 1
-      backupPath = `${this.filePath}.corrupt-${timestamp}`
-    }
-    renameSyncWithRetry(this.filePath, backupPath)
-    this.corruptBackupRequired = false
-  }
-
-  private persist(value: PluginPreferences): void {
-    if (this.unsafeFile) throw new PluginPreferencesFileError()
-    try {
-      const stat = fs.lstatSync(this.filePath)
-      if (stat.isSymbolicLink() || !stat.isFile()) throw new PluginPreferencesFileError()
-    } catch (error) {
-      if (!isErrorCode(error, 'ENOENT')) throw error
-    }
-    this.backupCorruptFile()
-    writeJsonAtomic(this.filePath, {
-      ...value,
-      ...(this.lastCatalogAutoCheckDay ? { lastCatalogAutoCheckDay: this.lastCatalogAutoCheckDay } : {}),
-    })
-    this.stored = clonePluginPreferences(value)
+  private persist(preferences: PluginPreferences, lastCatalogAutoCheckDay = this.loadStored().lastCatalogAutoCheckDay): void {
+    this.file.write({ ...preferences, ...(lastCatalogAutoCheckDay ? { lastCatalogAutoCheckDay } : {}) })
+    this.stored = { preferences: clonePluginPreferences(preferences), lastCatalogAutoCheckDay }
   }
 }

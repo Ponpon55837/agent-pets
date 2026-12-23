@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { PermissionDecisionSource, PermissionDecisionValue, PermissionRequestStatus, PermissionRisk } from '#shared/types/permission.ts'
-import { renameSyncWithRetry } from './fs-rename.ts'
+import { renameSyncWithRetry } from './storage/fs-rename.ts'
 
 export interface PermissionAuditRecord {
   requestId: string

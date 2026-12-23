@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { pidTimestampTemporaryPath, writeFileAtomicSync } from '../electron/atomic-file-write.ts'
+import { pidTimestampTemporaryPath, writeFileAtomicSync } from '../electron/storage/atomic-file-write.ts'
 import { POSIX_FILE_MODES, SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { removeTempTree } from './support/temp-dir.mts'
 

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { writeFileAtomicSync } from './atomic-file-write.ts'
-import { renameSyncWithRetry } from './fs-rename.ts'
+import { writeFileAtomicSync } from './storage/atomic-file-write.ts'
+import { renameSyncWithRetry } from './storage/fs-rename.ts'
 import { zipSync } from 'fflate'
 import { guardArchive } from './archive-guard.ts'
 import { parsePluginManifest } from './plugin-manifest.ts'
@@ -15,6 +15,7 @@ import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-pat
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { PLUGIN_STORAGE_DIRECTORY_NAMES } from './plugin-storage-directory.ts'
 import { grantedPermissionUnits } from '#shared/utils/plugin-permission-units.ts'
+import { isErrorCode, readRegularJson } from './storage/json-file.ts'
 
 export const PLUGIN_ARCHIVE_MAX_BYTES = 5 * 1024 * 1024
 export const PLUGIN_ARCHIVE_SKIN_MAX_BYTES = 25 * 1024 * 1024
@@ -92,20 +93,16 @@ function regularDirectory(directory: string): boolean {
     const stat = fs.lstatSync(directory)
     return stat.isDirectory() && !stat.isSymbolicLink()
   } catch (error) {
-    if (isFsError(error, 'ENOENT')) return false
+    if (isErrorCode(error, 'ENOENT')) return false
     throw error
   }
-}
-
-function isFsError(error: unknown, code: string): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === code)
 }
 
 function ensureDirectory(directory: string): void {
   try {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   } catch (error) {
-    if (!isFsError(error, 'EEXIST')) throw error
+    if (!isErrorCode(error, 'EEXIST')) throw error
   }
   const stat = fs.lstatSync(directory)
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TypeError('unsafe plugin directory')
@@ -125,20 +122,10 @@ function atomicWriteJson(filePath: string, value: unknown): void {
 }
 
 function readRegistry(filePath: string): Record<string, PluginRegistryEntry> {
-  let stat: fs.Stats
-  try {
-    stat = fs.lstatSync(filePath)
-  } catch (error) {
-    if (isFsError(error, 'ENOENT')) return {}
-    throw error
-  }
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > REGISTRY_MAX_BYTES) throw new TypeError('unsafe plugin registry')
-  let value: unknown
-  try {
-    value = JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown
-  } catch {
-    throw new TypeError('invalid plugin registry')
-  }
+  const read = readRegularJson(filePath, REGISTRY_MAX_BYTES)
+  if (read.status === 'missing') return {}
+  if (read.status === 'unsafe') throw read.error ?? new TypeError('unsafe plugin registry')
+  const value = read.status === 'ok' ? read.value : null
   if (!isRecord(value) || !isRecord(value.plugins)) throw new TypeError('invalid plugin registry')
   const entries: Record<string, PluginRegistryEntry> = {}
   for (const [id, raw] of Object.entries(value.plugins)) {
@@ -537,7 +524,7 @@ export class PluginRegistry {
       if (backedUpExisting) {
         try { renameSyncWithRetry(backupDirectory, versionDirectory) } catch {}
       }
-      if (isFsError(error, 'ELOOP') || (error instanceof TypeError && error.message.includes('unsafe'))) {
+      if (isErrorCode(error, 'ELOOP') || (error instanceof TypeError && error.message.includes('unsafe'))) {
         return { ok: false, error: 'filesystem_unsafe' }
       }
       return { ok: false, error: 'install_failed' }

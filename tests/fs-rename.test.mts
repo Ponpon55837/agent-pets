@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import test from 'node:test'
-import { RENAME_RETRY_DELAYS_MS, renameSyncWithRetry } from '../electron/fs-rename.ts'
+import { RENAME_RETRY_DELAYS_MS, renameSyncWithRetry } from '../electron/storage/fs-rename.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const fsError = (code: string) => Object.assign(new Error(code), { code })

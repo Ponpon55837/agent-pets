@@ -1,7 +1,5 @@
-import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { renameSyncWithRetry } from './fs-rename.ts'
-import { writeJsonAtomic } from './desktop-preferences.ts'
+import { RecoverableJsonFile } from './storage/json-file.ts'
 import {
   PANEL_THEME_FITS,
   PANEL_THEME_MODES,
@@ -36,10 +34,6 @@ export class PanelThemeStoreFileError extends Error {
 
 export function emptyPanelThemeStoreData(): PanelThemeStoreData {
   return { version: 1, slots: { light: null, dark: null }, userImages: {} }
-}
-
-function isErrorCode(error: unknown, code: string): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === code)
 }
 
 export function isPanelThemeRef(value: unknown): value is PanelThemeRef {
@@ -114,41 +108,6 @@ function cloneData(data: PanelThemeStoreData): PanelThemeStoreData {
   return structuredClone(data)
 }
 
-interface StoredRead { value: unknown; backupRequired: boolean; unsafe: boolean }
-
-function readStored(filePath: string): StoredRead {
-  let linkStat: fs.Stats
-  try {
-    linkStat = fs.lstatSync(filePath)
-  } catch (error) {
-    return { value: undefined, backupRequired: false, unsafe: !isErrorCode(error, 'ENOENT') }
-  }
-  if (linkStat.isSymbolicLink() || !linkStat.isFile()) return { value: undefined, backupRequired: false, unsafe: true }
-  if (linkStat.size > PANEL_THEME_STORE_MAX_BYTES) return { value: undefined, backupRequired: true, unsafe: false }
-  let descriptor: number | null = null
-  try {
-    const noFollow = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0
-    descriptor = fs.openSync(filePath, fs.constants.O_RDONLY | noFollow)
-    const stat = fs.fstatSync(descriptor)
-    if (!stat.isFile() || stat.dev !== linkStat.dev || stat.ino !== linkStat.ino) {
-      return { value: undefined, backupRequired: false, unsafe: true }
-    }
-    if (stat.size > PANEL_THEME_STORE_MAX_BYTES) return { value: undefined, backupRequired: true, unsafe: false }
-    const contents = fs.readFileSync(descriptor, 'utf8')
-    try {
-      return { value: JSON.parse(contents) as unknown, backupRequired: false, unsafe: false }
-    } catch {
-      return { value: undefined, backupRequired: true, unsafe: false }
-    }
-  } catch (error) {
-    return { value: undefined, backupRequired: false, unsafe: !isErrorCode(error, 'ENOENT') }
-  } finally {
-    if (descriptor !== null) {
-      try { fs.closeSync(descriptor) } catch {}
-    }
-  }
-}
-
 function countImages(data: PanelThemeStoreData): number {
   let count = 0
   for (const themes of Object.values(data.userImages)) {
@@ -165,14 +124,16 @@ export interface PanelThemeStoreValidity {
 }
 
 export class PanelThemeStore {
-  private readonly filePath: string
+  private readonly file: RecoverableJsonFile<PanelThemeStoreData>
   private stored: PanelThemeStoreData | null = null
-  private corruptBackupRequired = false
-  private unsafeFile = false
 
   constructor(userDataDirectory: string) {
     if (!path.isAbsolute(userDataDirectory)) throw new TypeError('Panel theme store requires an absolute userData directory')
-    this.filePath = path.join(userDataDirectory, PANEL_THEME_STORE_FILENAME)
+    this.file = new RecoverableJsonFile(path.join(userDataDirectory, PANEL_THEME_STORE_FILENAME), {
+      maxBytes: PANEL_THEME_STORE_MAX_BYTES,
+      parse: parsePanelThemeStoreData,
+      unsafeError: () => new PanelThemeStoreFileError(),
+    })
   }
 
   /** 損毀或不安全的檔案一律視為全部內建。 */
@@ -182,7 +143,7 @@ export class PanelThemeStore {
 
   isUnsafe(): boolean {
     this.load()
-    return this.unsafeFile
+    return this.file.unsafe
   }
 
   setSlot(mode: PanelThemeMode, ref: PanelThemeRef | null): PanelThemeStoreData {
@@ -292,51 +253,13 @@ export class PanelThemeStore {
   }
 
   private load(): PanelThemeStoreData {
-    if (this.stored === null) {
-      const read = readStored(this.filePath)
-      this.unsafeFile = read.unsafe
-      const parsed = read.value === undefined ? null : parsePanelThemeStoreData(read.value)
-      this.corruptBackupRequired = read.backupRequired || (read.value !== undefined && parsed === null)
-      this.stored = parsed ?? emptyPanelThemeStoreData()
-    }
+    this.stored ??= this.file.read() ?? emptyPanelThemeStoreData()
     return this.stored
   }
 
-  private backupCorruptFile(): void {
-    if (!this.corruptBackupRequired) return
-    let stat: fs.Stats
-    try {
-      stat = fs.lstatSync(this.filePath)
-    } catch (error) {
-      if (isErrorCode(error, 'ENOENT')) {
-        this.corruptBackupRequired = false
-        return
-      }
-      throw error
-    }
-    if (stat.isSymbolicLink() || !stat.isFile()) throw new PanelThemeStoreFileError()
-    let timestamp = Date.now()
-    let backupPath = `${this.filePath}.corrupt-${timestamp}`
-    while (fs.existsSync(backupPath)) {
-      timestamp += 1
-      backupPath = `${this.filePath}.corrupt-${timestamp}`
-    }
-    renameSyncWithRetry(this.filePath, backupPath)
-    this.corruptBackupRequired = false
-  }
-
   private persist(value: PanelThemeStoreData): void {
-    if (this.unsafeFile) throw new PanelThemeStoreFileError()
-    try {
-      const stat = fs.lstatSync(this.filePath)
-      if (stat.isSymbolicLink() || !stat.isFile()) throw new PanelThemeStoreFileError()
-    } catch (error) {
-      if (!isErrorCode(error, 'ENOENT')) throw error
-    }
-    const encoded = JSON.stringify(value)
-    if (Buffer.byteLength(encoded, 'utf8') > PANEL_THEME_STORE_MAX_BYTES) throw new RangeError('panel theme store is too large')
-    this.backupCorruptFile()
-    writeJsonAtomic(this.filePath, value)
+    if (Buffer.byteLength(JSON.stringify(value), 'utf8') > PANEL_THEME_STORE_MAX_BYTES) throw new RangeError('panel theme store is too large')
+    this.file.write(value)
     this.stored = cloneData(value)
   }
 }

@@ -1,7 +1,7 @@
 import { statfs as fsStatfs } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { DbMaintenanceResult } from '#shared/types/growth-maintenance.ts'
-import { SqliteBusyError, sqliteFootprintBytes } from '../sqlite-maintenance.ts'
+import { SqliteBusyError, sqliteFootprintBytes } from '../storage/sqlite.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 // 明確傳入批次大小，迴圈結束條件才不依賴 pruneStaleActivity 的預設值。

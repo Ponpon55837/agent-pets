@@ -1,7 +1,4 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
 import { isAgentState, type AgentStatusEvent, type AgentState } from '#shared/types/agent.ts'
 import type { AchievementCompletedSessionFact } from './achievements.ts'
 import {
@@ -26,9 +23,6 @@ import {
 } from '#shared/types/history.ts'
 import { latestUsageBlocks, USAGE_BLOCK_MS, type UsageBlockEntry } from '#shared/utils/usage-blocks.ts'
 import { dateOffset, localDateKey } from '#shared/utils/local-date.ts'
-import { applyWalPragmas, type SqlitePragmaState } from './sqlite-pragmas.ts'
-import { optimizeAndVacuum } from './sqlite-maintenance.ts'
-import { StatementCache } from './sqlite-statements.ts'
 import { eventPipelineStats } from './event-stats.ts'
 import { DEFAULT_PET_ID, isValidPetId } from '#shared/utils/pet-id.ts'
 import {
@@ -50,23 +44,7 @@ import { isOpaqueId256, isProjectId } from '#shared/types/id-patterns.ts'
 import { MAX_SESSION_ID_LENGTH, MAX_TOKEN_COUNT } from './event-normalizer.ts'
 import { MAX_ACTIVE_GAP_MS } from './progression.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
-
-type SqliteRow = Record<string, unknown>
-
-interface SqliteStatement {
-  run(...params: unknown[]): { changes: number | bigint, lastInsertRowid?: number | bigint }
-  get(...params: unknown[]): SqliteRow | undefined
-  all(...params: unknown[]): SqliteRow[]
-}
-
-interface SqliteDatabase {
-  exec(sql: string): void
-  prepare(sql: string): SqliteStatement
-  close(): void
-  isTransaction?: boolean
-}
-
-type DatabaseSyncConstructor = new (filePath: string) => SqliteDatabase
+import { asInteger, changedCount, type SchemaStep, type SqlitePragmaState, type SqliteRow, SqliteStore } from './storage/sqlite.ts'
 
 export interface HistoryStoreOptions {
   now?: () => number
@@ -122,18 +100,6 @@ export function safeModelId(value: unknown): string {
   return value
 }
 
-function databaseConstructor(): DatabaseSyncConstructor {
-  const moduleRequire = createRequire(import.meta.url)
-  const loaded = moduleRequire('node:sqlite') as { DatabaseSync?: DatabaseSyncConstructor }
-  if (!loaded.DatabaseSync) throw new Error('SQLite is unavailable in this runtime')
-  return loaded.DatabaseSync
-}
-
-function asInteger(value: unknown, fallback = 0): number {
-  const number = typeof value === 'bigint' ? Number(value) : Number(value)
-  return Number.isSafeInteger(number) ? number : fallback
-}
-
 function safeCount(value: unknown): number | null {
   const number = asInteger(value, -1)
   return number >= 0 && number <= MAX_TOKEN_COUNT ? number : null
@@ -157,10 +123,6 @@ function historySessionHash(adapterId: string, agentId: string, sessionId: strin
 
 function historySessionPk(adapterId: string, agentId: string, sessionId: string, projectId: string): string {
   return `${adapterId}:${agentId}:${historySessionHash(adapterId, agentId, sessionId, projectId)}`
-}
-
-function changedCount(result: { changes: number | bigint }): number {
-  return asInteger(result.changes)
 }
 
 function isActiveState(value: unknown): value is AgentState {
@@ -342,14 +304,11 @@ export function trimQueuedEvents(items: HistoryQueuedEvent[], limit: number): Hi
 }
 
 export class HistoryStore {
-  private readonly database: SqliteDatabase
+  private readonly database: SqliteStore
   private readonly now: () => number
   private readonly localDate: (timestamp: number) => string
   private readonly timezoneOffsetMinutes: (timestamp: number) => number
   private readonly retentionDays: number
-  private readonly statements: StatementCache<SqliteStatement>
-  private pragmas: SqlitePragmaState = { journalMode: '', synchronous: -1 }
-  private transactionDepth = 0
   private dailyBatch: Map<string, DailyBatchEntry> | null = null
   private modelBatch: Map<string, ModelBatchEntry> | null = null
   private sessionUsageBatch: Map<string, SessionUsageBatchEntry> | null = null
@@ -357,31 +316,24 @@ export class HistoryStore {
   private flushHandle: ReturnType<typeof setImmediate> | null = null
   private retryHandle: ReturnType<typeof setTimeout> | null = null
   private flushFailures = 0
-  private closed = false
   private sessionSearchIndexed = false
 
   constructor(filePath: string, options: HistoryStoreOptions = {}) {
-    mkdirSync(dirname(filePath), { recursive: true })
-    const DatabaseSync = databaseConstructor()
-    this.database = new DatabaseSync(filePath)
-    this.statements = new StatementCache(sql => this.database.prepare(sql))
+    this.database = new SqliteStore(filePath, { relaxedSync: true })
     this.now = options.now ?? Date.now
     this.localDate = options.localDate ?? localDateKey
     this.timezoneOffsetMinutes = options.timezoneOffsetMinutes ?? (timestamp => -new Date(timestamp).getTimezoneOffset())
     this.retentionDays = Math.min(MAX_RETENTION_DAYS, Math.max(1, Math.floor(options.retentionDays ?? DEFAULT_RETENTION_DAYS)))
-    try {
-      this.migrate()
+    this.database.initialize(() => {
+      this.database.migrate(this.schemaSteps(), this.now)
       this.pruneEvents()
-      const count = asInteger(this.statement('SELECT COUNT(*) AS count FROM daily_stats').get()?.count)
+      const count = asInteger(this.database.prepare('SELECT COUNT(*) AS count FROM daily_stats').get()?.count)
       if (count === 0) this.rebuildDailyStats()
-    } catch (error) {
-      this.database.close()
-      throw error
-    }
+    })
   }
 
   getPragmaState(): SqlitePragmaState {
-    return this.pragmas
+    return this.database.pragmas
   }
 
   getRetentionDays(): number {
@@ -389,7 +341,7 @@ export class HistoryStore {
   }
 
   getLocalUsageCutoff(): number {
-    const value = this.statement(
+    const value = this.database.prepare(
       'SELECT value FROM history_metadata WHERE key = ?',
     ).get(LOCAL_USAGE_CUTOFF_KEY)?.value
     const cutoff = Number(value)
@@ -420,11 +372,11 @@ export class HistoryStore {
     const localDate = this.localDate(occurredAt)
     const completionKind = state === 'success' || state === 'error' ? state : null
 
-    return this.transaction(() => {
-      const previous = readSession(this.statement(`
+    return this.database.transaction(() => {
+      const previous = readSession(this.database.prepare(`
         SELECT ${SESSION_COLUMNS} FROM sessions WHERE session_pk = ?
       `).get(sessionPk))
-      const successAlreadyRecorded = completionKind === 'success' && Boolean(this.statement(`
+      const successAlreadyRecorded = completionKind === 'success' && Boolean(this.database.prepare(`
         SELECT event_id FROM events
         WHERE agent_id = ? AND session_id = ? AND project_id = ? AND pet_id = ? AND state = 'success'
         LIMIT 1
@@ -449,7 +401,7 @@ export class HistoryStore {
       if (isHeartbeat) {
         if (previous && occurredAt <= previous.lastSeenAt) return false
         if (activeDeltaMs > 0) {
-          this.statement(`
+          this.database.prepare(`
             INSERT INTO events(
               event_id, source_event_id, schema_version, type, trust, adapter_id, agent_id,
               session_id, project_id, pet_id, local_date, occurred_at, received_at, state,
@@ -475,7 +427,7 @@ export class HistoryStore {
         }
         inserted = 1
       } else {
-        inserted = changedCount(this.statement(`
+        inserted = changedCount(this.database.prepare(`
         INSERT OR IGNORE INTO events(
           event_id, source_event_id, schema_version, type, trust, adapter_id, agent_id,
           session_id, project_id, pet_id, local_date, occurred_at, received_at, state,
@@ -531,7 +483,7 @@ export class HistoryStore {
       const projectLabel = sanitizeProjectLabel(event.project) || previous?.projectLabel || ''
       if (!previous) {
         const usageSource = localUsageKeySource(adapterId, externalId)
-        const insertedSession = this.statement(`
+        const insertedSession = this.database.prepare(`
           INSERT INTO sessions(
             session_pk, adapter_id, agent_id, external_session_id, project_id, pet_id,
             started_at, ended_at, terminal_state, active_ms, token_input, token_output,
@@ -567,7 +519,7 @@ export class HistoryStore {
         )
         this.indexSessionSearch(asInteger(insertedSession.lastInsertRowid), sessionPk, projectLabel, agentId, adapterId, false)
       } else {
-        this.statement(`
+        this.database.prepare(`
           UPDATE sessions
           SET ended_at = CASE WHEN ? IS NOT NULL THEN ? ELSE ended_at END,
               terminal_state = CASE WHEN ? IS NOT NULL THEN ? ELSE terminal_state END,
@@ -597,7 +549,7 @@ export class HistoryStore {
           sessionPk,
         )
         if (projectLabel !== previous.projectLabel) {
-          this.statement('UPDATE sessions SET project_label = ? WHERE session_pk = ?').run(projectLabel, sessionPk)
+          this.database.prepare('UPDATE sessions SET project_label = ? WHERE session_pk = ?').run(projectLabel, sessionPk)
           this.indexSessionSearch(previous.rowid, sessionPk, projectLabel, agentId, adapterId, true)
         }
       }
@@ -641,7 +593,7 @@ export class HistoryStore {
 
   recordTokenUsageBatch(records: readonly HistoryTokenUsageRecord[], receivedAt = this.now()): number {
     if (records.length === 0) return 0
-    return this.transaction(() => {
+    return this.database.transaction(() => {
       const nested = this.dailyBatch !== null
       if (!nested) {
         this.dailyBatch = new Map()
@@ -716,7 +668,7 @@ export class HistoryStore {
       this.modelBatch.set(key, entry)
       return
     }
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO daily_model_stats(
         local_date, project_id, adapter_id, model, token_input, token_output, token_cache_read, token_cache_write
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -758,8 +710,8 @@ export class HistoryStore {
     const eventId = digest(`local-usage:${adapterId}:${sourceEventId}`)
     const model = safeModelId(record.model)
 
-    return this.transaction(() => {
-      const existing = this.statement(`
+    return this.database.transaction(() => {
+      const existing = this.database.prepare(`
         SELECT event_id, local_date, project_id, token_input, token_output,
                token_cache_read, token_cache_write, token_quality, occurred_at, token_model, session_id
         FROM events WHERE adapter_id = ? AND source_event_id = ?
@@ -791,7 +743,7 @@ export class HistoryStore {
         // Never erase a known model with an unknown one from a partial re-read.
         const nextModel = model || previousModel
 
-        this.statement(`
+        this.database.prepare(`
           UPDATE events
           SET session_id = ?, local_date = ?, project_id = ?, occurred_at = ?, received_at = ?,
               token_input = ?, token_output = ?, token_cache_read = ?, token_cache_write = ?,
@@ -850,7 +802,7 @@ export class HistoryStore {
         return true
       }
 
-      const inserted = changedCount(this.statement(`
+      const inserted = changedCount(this.database.prepare(`
         INSERT OR IGNORE INTO events(
           event_id, source_event_id, schema_version, type, trust, adapter_id, agent_id,
           session_id, project_id, pet_id, local_date, occurred_at, received_at, state,
@@ -900,18 +852,18 @@ export class HistoryStore {
     if (!snapshot) return false
     // Identity is the readings alone: polling must not write or broadcast when the quota is unchanged.
     const providersJson = JSON.stringify(snapshot.providers)
-    const latest = parseQuotaSnapshot(this.statement(
+    const latest = parseQuotaSnapshot(this.database.prepare(
       'SELECT payload_json FROM quota_snapshots ORDER BY updated_at DESC LIMIT 1',
     ).get()?.payload_json)
     if (latest && JSON.stringify(latest.providers) === providersJson) return false
     const snapshotId = digest(`${snapshot.updatedAt}:${providersJson}`)
-    this.statement(`
+    this.database.prepare(`
       INSERT OR REPLACE INTO quota_snapshots(snapshot_id, updated_at, payload_json)
       VALUES (?, ?, ?)
     `).run(snapshotId, snapshot.updatedAt, JSON.stringify(snapshot))
     const oldest = new Date(this.now() - QUOTA_SNAPSHOT_RETENTION_MS).toISOString()
-    this.statement('DELETE FROM quota_snapshots WHERE updated_at < ?').run(oldest)
-    this.statement(`
+    this.database.prepare('DELETE FROM quota_snapshots WHERE updated_at < ?').run(oldest)
+    this.database.prepare(`
       DELETE FROM quota_snapshots
       WHERE snapshot_id NOT IN (
         SELECT snapshot_id FROM quota_snapshots ORDER BY updated_at DESC LIMIT ?
@@ -930,7 +882,7 @@ export class HistoryStore {
     const previousDates = Array.from({ length: span }, (_, index) => dateOffset(today, index - (2 * span - 1)))
     // Local token rows live in the shared LOCAL_USAGE_PET_ID bucket, so a project filter must still include it or totals read zero.
     const projectClause = safeProject ? 'AND project_id = ?' : ''
-    const rows = this.statement(`
+    const rows = this.database.prepare(`
       SELECT local_date, adapter_id, sessions_completed, sessions_failed, active_ms,
              token_input, token_output, token_cache_read, token_cache_write, token_quality
       FROM daily_stats
@@ -966,7 +918,7 @@ export class HistoryStore {
         (b.tokenInput + b.tokenOutput) - (a.tokenInput + a.tokenOutput)
         || b.activeMs - a.activeMs
         || a.adapterId.localeCompare(b.adapterId))
-    const quotaRow = this.statement(
+    const quotaRow = this.database.prepare(
       'SELECT payload_json FROM quota_snapshots ORDER BY updated_at DESC LIMIT 1',
     ).get()
     const quota = parseQuotaSnapshot(quotaRow?.payload_json)
@@ -996,7 +948,7 @@ export class HistoryStore {
   }
 
   private modelStats(fromDate: string, toDate: string, projectId: string | null): HistoryModelStat[] {
-    const rows = this.statement(`
+    const rows = this.database.prepare(`
       SELECT adapter_id, model,
              SUM(token_input) AS token_input, SUM(token_output) AS token_output,
              SUM(token_cache_read) AS token_cache_read, SUM(token_cache_write) AS token_cache_write
@@ -1023,7 +975,7 @@ export class HistoryStore {
   // Account-level: ignores pet and project filters.
   getUsageBlocks(): HistoryUsageBlock[] {
     const now = this.now()
-    const rows = this.statement(`
+    const rows = this.database.prepare(`
       SELECT adapter_id, occurred_at, token_input, token_output, token_cache_read, token_cache_write
       FROM events
       WHERE type = 'agent.token_usage' AND occurred_at >= ?
@@ -1051,7 +1003,7 @@ export class HistoryStore {
     if (matchedIds && matchedIds.length === 0) return { items: [], nextCursor: null }
     const { sql, params } = buildSessionListQuery(safePetId(petId), query, now, query.limit + 1, matchedIds ?? undefined)
     // The SQL text comes from a finite set of clause combinations, so the statement cache stays bounded.
-    const rows = this.statement(sql).all(...params)
+    const rows = this.database.prepare(sql).all(...params)
     const hasMore = rows.length > query.limit
     const pageRows = hasMore ? rows.slice(0, query.limit) : rows
     const items = this.mapSessionRows(pageRows, now)
@@ -1065,7 +1017,7 @@ export class HistoryStore {
   // null means filter with the ordered LIKE scan instead: no FTS5, a term shorter than one trigram, or too many matches.
   private searchSessionIds(search: string | undefined): string[] | null {
     if (!search || !this.sessionSearchIndexed || [...search].length < 3) return null
-    const rows = this.statement('SELECT session_pk FROM session_search WHERE session_search MATCH ? LIMIT ?')
+    const rows = this.database.prepare('SELECT session_pk FROM session_search WHERE session_search MATCH ? LIMIT ?')
       .all(`"${search.replace(/"/g, '""')}"`, MAX_SEARCH_MATCHES + 1)
     return rows.length > MAX_SEARCH_MATCHES ? null : rows.map(row => String(row.session_pk))
   }
@@ -1073,11 +1025,11 @@ export class HistoryStore {
   getSessionDetail(petId: string, sessionId: unknown): HistorySessionDetail | null {
     if (!isHistorySessionId(sessionId)) return null
     this.flushQueued()
-    const row = this.statement(`SELECT ${SESSION_LIST_COLUMNS} FROM sessions WHERE session_pk = ? AND pet_id = ?`)
+    const row = this.database.prepare(`SELECT ${SESSION_LIST_COLUMNS} FROM sessions WHERE session_pk = ? AND pet_id = ?`)
       .get(sessionId, safePetId(petId))
     if (!row) return null
     const [session] = this.mapSessionRows([row], this.now())
-    const rows = this.statement(`
+    const rows = this.database.prepare(`
       SELECT seq, occurred_at, state, tool_name FROM session_timeline
       WHERE session_pk = ? ORDER BY seq DESC LIMIT ?
     `).all(sessionId, HISTORY_SESSION_TIMELINE_MAX)
@@ -1100,7 +1052,7 @@ export class HistoryStore {
   private mapSessionRows(rows: readonly SqliteRow[], now: number): HistorySessionListItem[] {
     const keys = [...new Set(rows.map(row => safeText(row.usage_key)).filter(Boolean))]
     const usage = keys.length > 0
-      ? foldSessionUsage(this.statement(`
+      ? foldSessionUsage(this.database.prepare(`
           SELECT usage_key, model, token_input, token_output, token_cache_read, token_cache_write
           FROM session_model_usage WHERE usage_key IN (SELECT value FROM json_each(?))
         `).all(JSON.stringify(keys)))
@@ -1109,12 +1061,12 @@ export class HistoryStore {
   }
 
   private appendTimeline(sessionPk: string, seq: number, occurredAt: number, state: AgentState, toolName: string): void {
-    this.statement(`
+    this.database.prepare(`
       INSERT OR REPLACE INTO session_timeline(session_pk, seq, occurred_at, state, tool_name)
       VALUES (?, ?, ?, ?, ?)
     `).run(sessionPk, seq, occurredAt, state, toolName)
     if (seq >= SESSION_TIMELINE_STORED_MAX) {
-      this.statement('DELETE FROM session_timeline WHERE session_pk = ? AND seq <= ?')
+      this.database.prepare('DELETE FROM session_timeline WHERE session_pk = ? AND seq <= ?')
         .run(sessionPk, seq - SESSION_TIMELINE_STORED_MAX)
     }
   }
@@ -1143,7 +1095,7 @@ export class HistoryStore {
       this.sessionUsageBatch.set(key, entry)
       return
     }
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO session_model_usage(
         usage_key, model, last_at, token_input, token_output, token_cache_read, token_cache_write
       ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -1206,12 +1158,12 @@ export class HistoryStore {
   }
 
   getAchievementReconciledAt(): number {
-    const value = Number(this.statement('SELECT value FROM history_metadata WHERE key = ?').get(ACHIEVEMENT_RECONCILED_KEY)?.value)
+    const value = Number(this.database.prepare('SELECT value FROM history_metadata WHERE key = ?').get(ACHIEVEMENT_RECONCILED_KEY)?.value)
     return Number.isFinite(value) && value > 0 ? value : 0
   }
 
   setAchievementReconciledAt(timestamp: number): void {
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO history_metadata(key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `).run(ACHIEVEMENT_RECONCILED_KEY, String(Math.max(0, Math.floor(timestamp))))
@@ -1232,14 +1184,14 @@ export class HistoryStore {
     let afterId = ''
     for (;;) {
       const rows = afterAt < 0
-        ? this.statement(`
+        ? this.database.prepare(`
             SELECT event_id, adapter_id, agent_id, session_id, project_id, pet_id, occurred_at
             FROM events
             WHERE state = 'success' AND session_id IS NOT NULL AND occurred_at >= ?
             ORDER BY occurred_at ASC, event_id ASC
             LIMIT ?
           `).all(since, COMPLETED_SESSION_PAGE_ROWS)
-        : this.statement(`
+        : this.database.prepare(`
             SELECT event_id, adapter_id, agent_id, session_id, project_id, pet_id, occurred_at
             FROM events
             WHERE state = 'success' AND session_id IS NOT NULL AND (occurred_at, event_id) > (?, ?)
@@ -1276,10 +1228,10 @@ export class HistoryStore {
   clear(): void {
     this.queuedEvents = []
     if (this.retryHandle) { clearTimeout(this.retryHandle); this.retryHandle = null }
-    this.transaction(() => {
+    this.database.transaction(() => {
       this.database.exec('DELETE FROM events; DELETE FROM sessions; DELETE FROM daily_stats; DELETE FROM daily_model_stats; DELETE FROM quota_snapshots; DELETE FROM session_timeline; DELETE FROM session_model_usage;')
       if (this.sessionSearchIndexed) this.database.exec('DELETE FROM session_search')
-      this.statement(`
+      this.database.prepare(`
         INSERT INTO history_metadata(key, value) VALUES (?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value
       `).run(LOCAL_USAGE_CUTOFF_KEY, String(this.now()))
@@ -1291,12 +1243,12 @@ export class HistoryStore {
   }
 
   compact(): void {
-    if (this.transactionDepth === 0) this.flushQueued()
-    optimizeAndVacuum(this.database, this.transactionDepth > 0)
+    if (!this.database.inTransaction) this.flushQueued()
+    this.database.compact()
   }
 
   rebuildDailyStats(): void {
-    this.transaction(() => {
+    this.database.transaction(() => {
       this.database.exec('DELETE FROM daily_stats; DELETE FROM daily_model_stats;')
       this.rebuildEventDailyStats()
       this.rebuildModelStats()
@@ -1305,15 +1257,12 @@ export class HistoryStore {
   }
 
   quickCheck(): boolean {
-    const row = this.database.prepare('PRAGMA quick_check(1)').get() as Record<string, unknown> | undefined
-    return !row || Object.values(row)[0] === 'ok'
+    return this.database.quickCheck()
   }
 
   close(): void {
-    if (this.closed) return
+    if (!this.database.isOpen) return
     this.flushQueued()
-    this.closed = true
-    this.statements.clear()
     this.database.close()
   }
 
@@ -1321,8 +1270,8 @@ export class HistoryStore {
     this.flushQueued()
     const bounded = Math.max(1, Math.floor(limit))
     const cutoff = this.now() - this.retentionDays * 24 * 60 * 60 * 1000
-    return this.transaction(() => {
-      const events = changedCount(this.statement(`
+    return this.database.transaction(() => {
+      const events = changedCount(this.database.prepare(`
         DELETE FROM events WHERE rowid IN (
           SELECT rowid FROM events WHERE occurred_at < ? LIMIT ?
         )
@@ -1332,14 +1281,14 @@ export class HistoryStore {
       let sessions = 0
       if (expired.length > 0) {
         const pks = JSON.stringify(expired.map(row => row.pk))
-        this.statement('DELETE FROM session_timeline WHERE session_pk IN (SELECT value FROM json_each(?))').run(pks)
+        this.database.prepare('DELETE FROM session_timeline WHERE session_pk IN (SELECT value FROM json_each(?))').run(pks)
         if (this.sessionSearchIndexed) {
-          this.statement('DELETE FROM session_search WHERE rowid IN (SELECT value FROM json_each(?))')
+          this.database.prepare('DELETE FROM session_search WHERE rowid IN (SELECT value FROM json_each(?))')
             .run(JSON.stringify(expired.map(row => row.rowid)))
         }
-        sessions = changedCount(this.statement('DELETE FROM sessions WHERE session_pk IN (SELECT value FROM json_each(?))').run(pks))
+        sessions = changedCount(this.database.prepare('DELETE FROM sessions WHERE session_pk IN (SELECT value FROM json_each(?))').run(pks))
       }
-      const sessionUsage = changedCount(this.statement(`
+      const sessionUsage = changedCount(this.database.prepare(`
         DELETE FROM session_model_usage WHERE rowid IN (
           SELECT rowid FROM session_model_usage WHERE last_at < ? LIMIT ?
         )
@@ -1351,22 +1300,22 @@ export class HistoryStore {
   // Pets are walked with MIN(pet_id) > ? seeks on the (pet_id, last_seen_at) index, so no separate last_seen_at index is needed on the hot table.
   private expiredSessions(cutoff: number, limit: number): Array<{ pk: string, rowid: number }> {
     const expired: Array<{ pk: string, rowid: number }> = []
-    let pet = this.statement('SELECT MIN(pet_id) AS pet FROM sessions').get()?.pet
+    let pet = this.database.prepare('SELECT MIN(pet_id) AS pet FROM sessions').get()?.pet
     while (typeof pet === 'string' && expired.length < limit) {
-      const rows = this.statement(`
+      const rows = this.database.prepare(`
         SELECT rowid AS session_rowid, session_pk FROM sessions INDEXED BY idx_history_sessions_pet_seen
         WHERE pet_id = ? AND last_seen_at < ? ORDER BY last_seen_at, session_pk LIMIT ?
       `).all(pet, cutoff, limit - expired.length)
       for (const row of rows) expired.push({ pk: String(row.session_pk), rowid: asInteger(row.session_rowid) })
-      pet = this.statement('SELECT MIN(pet_id) AS pet FROM sessions WHERE pet_id > ?').get(pet)?.pet
+      pet = this.database.prepare('SELECT MIN(pet_id) AS pet FROM sessions WHERE pet_id > ?').get(pet)?.pet
     }
     return expired
   }
 
   private indexSessionSearch(rowid: number, sessionPk: string, label: string, agentId: string, adapterId: string, replace: boolean): void {
     if (!this.sessionSearchIndexed || rowid <= 0) return
-    if (replace) this.statement('DELETE FROM session_search WHERE rowid = ?').run(rowid)
-    this.statement('INSERT INTO session_search(rowid, session_pk, text) VALUES (?, ?, ?)')
+    if (replace) this.database.prepare('DELETE FROM session_search WHERE rowid = ?').run(rowid)
+    this.database.prepare('INSERT INTO session_search(rowid, session_pk, text) VALUES (?, ?, ?)')
       .run(rowid, sessionPk, sessionSearchText(label, agentId, adapterId))
   }
 
@@ -1377,7 +1326,7 @@ export class HistoryStore {
     let events = 0
     let sessions = 0
     for (;;) {
-      if (this.closed) break
+      if (!this.database.isOpen) break
       const step = this.pruneBatch(limit)
       events += step.events
       sessions += step.sessions
@@ -1389,7 +1338,7 @@ export class HistoryStore {
 
   private pruneEvents(): number {
     const cutoff = this.now() - this.retentionDays * 24 * 60 * 60 * 1000
-    return changedCount(this.statement('DELETE FROM events WHERE occurred_at < ?').run(cutoff))
+    return changedCount(this.database.prepare('DELETE FROM events WHERE occurred_at < ?').run(cutoff))
   }
 
   private updateDailyStat(
@@ -1427,7 +1376,7 @@ export class HistoryStore {
       return
     }
     // The insert branch clamps negative corrections to 0; the update branch applies the raw delta with a MAX(0, ...) floor.
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO daily_stats(
         local_date, pet_id, project_id, adapter_id, sessions_completed, sessions_failed,
         active_ms, token_input, token_output, token_cache_read, token_cache_write, token_quality
@@ -1467,261 +1416,248 @@ export class HistoryStore {
     )
   }
 
-  private migrate(): void {
-    this.pragmas = applyWalPragmas(this.database)
-    this.database.exec(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        version INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        applied_at INTEGER NOT NULL,
-        checksum TEXT NOT NULL
-      );
-    `)
-    const hasV1 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 1').get())
-    if (!hasV1) this.transaction(() => {
-      this.database.exec(`
-        CREATE TABLE IF NOT EXISTS events (
-          event_id TEXT PRIMARY KEY,
-          source_event_id TEXT,
-          schema_version INTEGER NOT NULL,
-          type TEXT NOT NULL,
-          trust TEXT NOT NULL,
-          adapter_id TEXT NOT NULL,
-          agent_id TEXT NOT NULL,
-          session_id TEXT,
-          project_id TEXT NOT NULL DEFAULT '',
-          pet_id TEXT NOT NULL,
-          local_date TEXT NOT NULL,
-          occurred_at INTEGER NOT NULL,
-          received_at INTEGER NOT NULL,
-          state TEXT NOT NULL,
-          active_delta_ms INTEGER NOT NULL DEFAULT 0,
-          completion_kind TEXT,
-          token_input INTEGER,
-          token_output INTEGER,
-          token_quality TEXT NOT NULL DEFAULT 'none',
-          payload_json TEXT NOT NULL,
-          UNIQUE(adapter_id, source_event_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_history_events_occurred ON events(occurred_at);
-        CREATE TABLE IF NOT EXISTS sessions (
-          session_pk TEXT PRIMARY KEY,
-          adapter_id TEXT NOT NULL,
-          agent_id TEXT NOT NULL,
-          external_session_id TEXT NOT NULL,
-          project_id TEXT NOT NULL DEFAULT '',
-          pet_id TEXT NOT NULL,
-          started_at INTEGER NOT NULL,
-          ended_at INTEGER,
-          terminal_state TEXT,
-          active_ms INTEGER NOT NULL DEFAULT 0,
-          token_input INTEGER NOT NULL DEFAULT 0,
-          token_output INTEGER NOT NULL DEFAULT 0,
-          token_quality TEXT NOT NULL DEFAULT 'none',
-          last_state TEXT NOT NULL,
-          last_seen_at INTEGER NOT NULL,
-          UNIQUE(adapter_id, external_session_id)
-        );
-        CREATE TABLE IF NOT EXISTS daily_stats (
-          local_date TEXT NOT NULL,
-          pet_id TEXT NOT NULL,
-          project_id TEXT NOT NULL DEFAULT '',
-          adapter_id TEXT NOT NULL,
-          sessions_completed INTEGER NOT NULL DEFAULT 0,
-          sessions_failed INTEGER NOT NULL DEFAULT 0,
-          active_ms INTEGER NOT NULL DEFAULT 0,
-          token_input INTEGER NOT NULL DEFAULT 0,
-          token_output INTEGER NOT NULL DEFAULT 0,
-          token_quality TEXT NOT NULL DEFAULT 'none',
-          PRIMARY KEY(local_date, pet_id, project_id, adapter_id)
-        );
-        CREATE TABLE IF NOT EXISTS quota_snapshots (
-          snapshot_id TEXT PRIMARY KEY,
-          updated_at TEXT NOT NULL,
-          payload_json TEXT NOT NULL
-        );
-      `)
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (1, 'history-v1', ?, 'history-v1')
-      `).run(this.now())
-    })
-    // v3/v4 rebuild through the current writer, which uses the v6 cache columns, so they must exist before any later step.
-    this.ensureCacheColumns()
-    const hasV2 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 2').get())
-    if (!hasV2) this.transaction(() => {
-      this.database.exec(`
-        CREATE TABLE IF NOT EXISTS history_metadata (
-          key TEXT PRIMARY KEY,
-          value TEXT NOT NULL
-        );
-      `)
-      this.statement(`
-        INSERT INTO history_metadata(key, value) VALUES (?, ?)
-        ON CONFLICT(key) DO NOTHING
-      `).run(LOCAL_USAGE_CUTOFF_KEY, '0')
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (2, 'history-local-usage-cutoff', ?, 'history-local-usage-cutoff')
-      `).run(this.now())
-    })
-    const hasV3 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 3').get())
-    if (!hasV3) this.transaction(() => {
-      this.database.exec(`
-        UPDATE events SET pet_id = '${LOCAL_USAGE_PET_ID}' WHERE type = 'agent.token_usage';
-        DELETE FROM daily_stats;
-      `)
-      this.rebuildEventDailyStats()
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (3, 'history-global-local-usage', ?, 'history-global-local-usage')
-      `).run(this.now())
-    })
-    const hasV4 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 4').get())
-    if (!hasV4) this.transaction(() => {
-      this.database.exec(`
-        CREATE INDEX IF NOT EXISTS idx_history_events_success_identity
-          ON events(agent_id, session_id, project_id, pet_id) WHERE state = 'success';
-        CREATE INDEX IF NOT EXISTS idx_history_events_success_time
-          ON events(occurred_at, event_id) WHERE state = 'success';
-      `)
-      this.repairSuccessfulSessionOutcomes()
-      this.database.exec(`
-        UPDATE daily_stats SET sessions_completed = 0, sessions_failed = 0;
-      `)
-      this.rebuildSessionCompletions()
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (4, 'history-unique-terminal-sessions', ?, 'history-unique-terminal-sessions')
-      `).run(this.now())
-    })
-    const hasV5 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 5').get())
-    if (!hasV5) this.transaction(() => {
-      this.database.exec(`
-        CREATE INDEX IF NOT EXISTS idx_daily_stats_summary_cover
-          ON daily_stats(
-            pet_id, local_date, project_id, adapter_id,
-            sessions_completed, sessions_failed, active_ms, token_input, token_output, token_quality
-          );
-      `)
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (5, 'history-daily-summary-covering-index', ?, 'history-daily-summary-covering-index')
-      `).run(this.now())
-    })
-    const hasV6 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 6').get())
-    if (!hasV6) this.transaction(() => {
-      this.ensureCacheColumns()
-      this.database.exec(`
-        UPDATE events SET token_quality = 'estimated'
-          WHERE type = 'agent.token_usage' AND token_quality = 'exact';
-        DROP INDEX IF EXISTS idx_daily_stats_summary_cover;
-        CREATE INDEX IF NOT EXISTS idx_history_events_success_time
-          ON events(occurred_at, event_id) WHERE state = 'success';
-        DELETE FROM daily_stats;
-      `)
-      this.rebuildEventDailyStats()
-      this.rebuildSessionCompletions()
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (6, 'history-token-cache-split', ?, 'history-token-cache-split')
-      `).run(this.now())
-    })
-    const hasV7 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 7').get())
-    if (!hasV7) this.transaction(() => {
-      this.database.exec(`
-        DROP INDEX IF EXISTS idx_history_events_completion_identity;
-        CREATE INDEX IF NOT EXISTS idx_history_events_success_identity
-          ON events(agent_id, session_id, project_id, pet_id) WHERE state = 'success';
-        CREATE INDEX IF NOT EXISTS idx_history_events_success_time
-          ON events(occurred_at, event_id) WHERE state = 'success';
-        DROP INDEX IF EXISTS idx_daily_stats_summary_cover;
-        CREATE INDEX IF NOT EXISTS idx_daily_stats_pet_date ON daily_stats(pet_id, local_date);
-        CREATE INDEX IF NOT EXISTS idx_history_sessions_last_seen ON sessions(last_seen_at);
-      `)
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (7, 'history-partial-success-indexes', ?, 'history-partial-success-indexes')
-      `).run(this.now())
-    })
-    // ensureModelSchema is idempotent, so a database whose v8 marker was lost or half-applied still heals.
-    const modelTableExisted = Boolean(this.database.prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'daily_model_stats'",
-    ).get())
-    this.ensureModelSchema()
-    const hasV8 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 8').get())
-    // The v8 marker alone does not prove the aggregate is populated: a missing or empty table is rebuilt here.
-    if (hasV8 && (
-      !modelTableExisted
-      || (
-        !this.statement('SELECT 1 FROM daily_model_stats LIMIT 1').get()
-        && this.statement("SELECT 1 FROM events WHERE type = 'agent.token_usage' AND occurred_at >= 0 LIMIT 1").get()
-      )
-    )) this.transaction(() => {
-      this.database.exec('DELETE FROM daily_model_stats')
-      this.rebuildModelStats()
-    })
-    if (!hasV8) this.transaction(() => {
-      this.database.exec('DELETE FROM daily_model_stats')
-      this.rebuildModelStats()
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (8, 'history-token-model-breakdown', ?, 'history-token-model-breakdown')
-      `).run(this.now())
-    })
-    this.ensureSessionTimelineSchema()
-    const hasV9 = Boolean(this.statement('SELECT version FROM schema_migrations WHERE version = 9').get())
-    if (!hasV9) this.transaction(() => {
-      // Pre-v9 sessions cannot get tool / permission counters or timelines back, so they keep timeline_tracked = 0.
-      this.database.exec(`
-        UPDATE sessions SET final_state = CASE
-          WHEN last_state IN ('thinking', 'tool-running', 'waiting-permission', 'waiting-input') THEN 'open'
-          WHEN last_state IN ('success', 'error') THEN last_state
-          WHEN last_state = 'offline' THEN 'cancelled'
-          WHEN terminal_state IN ('success', 'error') THEN terminal_state
-          ELSE 'open' END;
-        DELETE FROM session_model_usage;
-      `)
-      this.backfillSessionUsageKeys()
-      this.statement(`
-        INSERT INTO session_model_usage(
-          usage_key, model, last_at, token_input, token_output, token_cache_read, token_cache_write
-        )
-        SELECT session_id, token_model, MAX(occurred_at),
-               SUM(MAX(0, COALESCE(token_input, 0))),
-               SUM(MAX(0, COALESCE(token_output, 0))),
-               SUM(MAX(0, COALESCE(token_cache_read, 0))),
-               SUM(MAX(0, COALESCE(token_cache_write, 0)))
-        FROM events
-        WHERE type = 'agent.token_usage' AND session_id IS NOT NULL AND session_id != ''
-        GROUP BY session_id, token_model
-      `).run()
-      this.statement(`
-        INSERT INTO schema_migrations(version, name, applied_at, checksum)
-        VALUES (9, 'history-session-timeline', ?, 'history-session-timeline')
-      `).run(this.now())
-    })
+  private schemaSteps(): SchemaStep[] {
+    return [
+      {
+        version: 1,
+        name: 'history-v1',
+        up: () => {
+          this.database.exec(`
+            CREATE TABLE IF NOT EXISTS events (
+              event_id TEXT PRIMARY KEY,
+              source_event_id TEXT,
+              schema_version INTEGER NOT NULL,
+              type TEXT NOT NULL,
+              trust TEXT NOT NULL,
+              adapter_id TEXT NOT NULL,
+              agent_id TEXT NOT NULL,
+              session_id TEXT,
+              project_id TEXT NOT NULL DEFAULT '',
+              pet_id TEXT NOT NULL,
+              local_date TEXT NOT NULL,
+              occurred_at INTEGER NOT NULL,
+              received_at INTEGER NOT NULL,
+              state TEXT NOT NULL,
+              active_delta_ms INTEGER NOT NULL DEFAULT 0,
+              completion_kind TEXT,
+              token_input INTEGER,
+              token_output INTEGER,
+              token_quality TEXT NOT NULL DEFAULT 'none',
+              payload_json TEXT NOT NULL,
+              UNIQUE(adapter_id, source_event_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_history_events_occurred ON events(occurred_at);
+            CREATE TABLE IF NOT EXISTS sessions (
+              session_pk TEXT PRIMARY KEY,
+              adapter_id TEXT NOT NULL,
+              agent_id TEXT NOT NULL,
+              external_session_id TEXT NOT NULL,
+              project_id TEXT NOT NULL DEFAULT '',
+              pet_id TEXT NOT NULL,
+              started_at INTEGER NOT NULL,
+              ended_at INTEGER,
+              terminal_state TEXT,
+              active_ms INTEGER NOT NULL DEFAULT 0,
+              token_input INTEGER NOT NULL DEFAULT 0,
+              token_output INTEGER NOT NULL DEFAULT 0,
+              token_quality TEXT NOT NULL DEFAULT 'none',
+              last_state TEXT NOT NULL,
+              last_seen_at INTEGER NOT NULL,
+              UNIQUE(adapter_id, external_session_id)
+            );
+            CREATE TABLE IF NOT EXISTS daily_stats (
+              local_date TEXT NOT NULL,
+              pet_id TEXT NOT NULL,
+              project_id TEXT NOT NULL DEFAULT '',
+              adapter_id TEXT NOT NULL,
+              sessions_completed INTEGER NOT NULL DEFAULT 0,
+              sessions_failed INTEGER NOT NULL DEFAULT 0,
+              active_ms INTEGER NOT NULL DEFAULT 0,
+              token_input INTEGER NOT NULL DEFAULT 0,
+              token_output INTEGER NOT NULL DEFAULT 0,
+              token_quality TEXT NOT NULL DEFAULT 'none',
+              PRIMARY KEY(local_date, pet_id, project_id, adapter_id)
+            );
+            CREATE TABLE IF NOT EXISTS quota_snapshots (
+              snapshot_id TEXT PRIMARY KEY,
+              updated_at TEXT NOT NULL,
+              payload_json TEXT NOT NULL
+            );
+          `)
+        },
+      },
+      {
+        always: () => {
+          // v3/v4 rebuild through the current writer, which uses the v6 cache columns, so they must exist before any later step.
+          this.ensureCacheColumns()
+        },
+      },
+      {
+        version: 2,
+        name: 'history-local-usage-cutoff',
+        up: () => {
+          this.database.exec(`
+            CREATE TABLE IF NOT EXISTS history_metadata (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL
+            );
+          `)
+          this.database.prepare(`
+            INSERT INTO history_metadata(key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO NOTHING
+          `).run(LOCAL_USAGE_CUTOFF_KEY, '0')
+        },
+      },
+      {
+        version: 3,
+        name: 'history-global-local-usage',
+        up: () => {
+          this.database.exec(`
+            UPDATE events SET pet_id = '${LOCAL_USAGE_PET_ID}' WHERE type = 'agent.token_usage';
+            DELETE FROM daily_stats;
+          `)
+          this.rebuildEventDailyStats()
+        },
+      },
+      {
+        version: 4,
+        name: 'history-unique-terminal-sessions',
+        up: () => {
+          this.database.exec(`
+            CREATE INDEX IF NOT EXISTS idx_history_events_success_identity
+              ON events(agent_id, session_id, project_id, pet_id) WHERE state = 'success';
+            CREATE INDEX IF NOT EXISTS idx_history_events_success_time
+              ON events(occurred_at, event_id) WHERE state = 'success';
+          `)
+          this.repairSuccessfulSessionOutcomes()
+          this.database.exec(`
+            UPDATE daily_stats SET sessions_completed = 0, sessions_failed = 0;
+          `)
+          this.rebuildSessionCompletions()
+        },
+      },
+      {
+        version: 5,
+        name: 'history-daily-summary-covering-index',
+        up: () => {
+          this.database.exec(`
+            CREATE INDEX IF NOT EXISTS idx_daily_stats_summary_cover
+              ON daily_stats(
+                pet_id, local_date, project_id, adapter_id,
+                sessions_completed, sessions_failed, active_ms, token_input, token_output, token_quality
+              );
+          `)
+        },
+      },
+      {
+        version: 6,
+        name: 'history-token-cache-split',
+        up: () => {
+          this.ensureCacheColumns()
+          this.database.exec(`
+            UPDATE events SET token_quality = 'estimated'
+              WHERE type = 'agent.token_usage' AND token_quality = 'exact';
+            DROP INDEX IF EXISTS idx_daily_stats_summary_cover;
+            CREATE INDEX IF NOT EXISTS idx_history_events_success_time
+              ON events(occurred_at, event_id) WHERE state = 'success';
+            DELETE FROM daily_stats;
+          `)
+          this.rebuildEventDailyStats()
+          this.rebuildSessionCompletions()
+        },
+      },
+      {
+        version: 7,
+        name: 'history-partial-success-indexes',
+        up: () => {
+          this.database.exec(`
+            DROP INDEX IF EXISTS idx_history_events_completion_identity;
+            CREATE INDEX IF NOT EXISTS idx_history_events_success_identity
+              ON events(agent_id, session_id, project_id, pet_id) WHERE state = 'success';
+            CREATE INDEX IF NOT EXISTS idx_history_events_success_time
+              ON events(occurred_at, event_id) WHERE state = 'success';
+            DROP INDEX IF EXISTS idx_daily_stats_summary_cover;
+            CREATE INDEX IF NOT EXISTS idx_daily_stats_pet_date ON daily_stats(pet_id, local_date);
+            CREATE INDEX IF NOT EXISTS idx_history_sessions_last_seen ON sessions(last_seen_at);
+          `)
+        },
+      },
+      {
+        always: () => {
+          // ensureModelSchema is idempotent, so a database whose v8 marker was lost or half-applied still heals.
+          const modelTableExisted = this.database.hasTable('daily_model_stats')
+          this.ensureModelSchema()
+          if (!this.database.hasMigration(8)) return
+          // The v8 marker alone does not prove the aggregate is populated: a missing or empty table is rebuilt here.
+          const lost = !modelTableExisted || (
+            !this.database.prepare('SELECT 1 FROM daily_model_stats LIMIT 1').get()
+            && this.database.prepare("SELECT 1 FROM events WHERE type = 'agent.token_usage' AND occurred_at >= 0 LIMIT 1").get()
+          )
+          if (lost) this.database.transaction(() => {
+            this.database.exec('DELETE FROM daily_model_stats')
+            this.rebuildModelStats()
+          })
+        },
+      },
+      {
+        version: 8,
+        name: 'history-token-model-breakdown',
+        up: () => {
+          this.database.exec('DELETE FROM daily_model_stats')
+          this.rebuildModelStats()
+        },
+      },
+      {
+        always: () => {
+          this.ensureSessionTimelineSchema()
+        },
+      },
+      {
+        version: 9,
+        name: 'history-session-timeline',
+        up: () => {
+          // Pre-v9 sessions cannot get tool / permission counters or timelines back, so they keep timeline_tracked = 0.
+          this.database.exec(`
+            UPDATE sessions SET final_state = CASE
+              WHEN last_state IN ('thinking', 'tool-running', 'waiting-permission', 'waiting-input') THEN 'open'
+              WHEN last_state IN ('success', 'error') THEN last_state
+              WHEN last_state = 'offline' THEN 'cancelled'
+              WHEN terminal_state IN ('success', 'error') THEN terminal_state
+              ELSE 'open' END;
+            DELETE FROM session_model_usage;
+          `)
+          this.backfillSessionUsageKeys()
+          this.database.prepare(`
+            INSERT INTO session_model_usage(
+              usage_key, model, last_at, token_input, token_output, token_cache_read, token_cache_write
+            )
+            SELECT session_id, token_model, MAX(occurred_at),
+                   SUM(MAX(0, COALESCE(token_input, 0))),
+                   SUM(MAX(0, COALESCE(token_output, 0))),
+                   SUM(MAX(0, COALESCE(token_cache_read, 0))),
+                   SUM(MAX(0, COALESCE(token_cache_write, 0)))
+            FROM events
+            WHERE type = 'agent.token_usage' AND session_id IS NOT NULL AND session_id != ''
+            GROUP BY session_id, token_model
+          `).run()
+        },
+      },
+    ]
   }
 
   private ensureSessionTimelineSchema(): void {
-    const columns = new Set(
-      this.database.prepare('PRAGMA table_info(sessions)').all().map(row => String(row.name)),
-    )
-    const additions: Array<[string, string]> = [
-      ['project_label', "TEXT NOT NULL DEFAULT ''"],
-      ['usage_key', "TEXT NOT NULL DEFAULT ''"],
-      ['final_state', "TEXT NOT NULL DEFAULT 'open'"],
-      ['last_tool', "TEXT NOT NULL DEFAULT ''"],
-      ['tool_runs', 'INTEGER NOT NULL DEFAULT 0'],
-      ['permission_waits', 'INTEGER NOT NULL DEFAULT 0'],
-      ['permission_wait_ms', 'INTEGER NOT NULL DEFAULT 0'],
-      ['state_since', 'INTEGER NOT NULL DEFAULT 0'],
-      ['timeline_tracked', 'INTEGER NOT NULL DEFAULT 0'],
-      ['timeline_count', 'INTEGER NOT NULL DEFAULT 0'],
-    ]
-    for (const [column, definition] of additions) {
-      if (!columns.has(column)) this.database.exec(`ALTER TABLE sessions ADD COLUMN ${column} ${definition}`)
-    }
+    this.database.addMissingColumns('sessions', {
+      project_label: "TEXT NOT NULL DEFAULT ''",
+      usage_key: "TEXT NOT NULL DEFAULT ''",
+      final_state: "TEXT NOT NULL DEFAULT 'open'",
+      last_tool: "TEXT NOT NULL DEFAULT ''",
+      tool_runs: 'INTEGER NOT NULL DEFAULT 0',
+      permission_waits: 'INTEGER NOT NULL DEFAULT 0',
+      permission_wait_ms: 'INTEGER NOT NULL DEFAULT 0',
+      state_since: 'INTEGER NOT NULL DEFAULT 0',
+      timeline_tracked: 'INTEGER NOT NULL DEFAULT 0',
+      timeline_count: 'INTEGER NOT NULL DEFAULT 0',
+    })
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS session_timeline (
         session_pk TEXT NOT NULL,
@@ -1754,9 +1690,7 @@ export class HistoryStore {
 
   // Rowids mirror sessions.rowid; optional when FTS5 is missing.
   private ensureSessionSearchIndex(): void {
-    const existed = Boolean(this.database.prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_search'",
-    ).get())
+    const existed = this.database.hasTable('session_search')
     try {
       this.database.exec(`
         CREATE VIRTUAL TABLE IF NOT EXISTS session_search USING fts5(
@@ -1777,8 +1711,8 @@ export class HistoryStore {
   }
 
   private backfillSessionUsageKeys(): void {
-    const update = this.statement("UPDATE sessions SET usage_key = ? WHERE session_pk = ? AND usage_key = ''")
-    const rows = this.statement(`
+    const update = this.database.prepare("UPDATE sessions SET usage_key = ? WHERE session_pk = ? AND usage_key = ''")
+    const rows = this.database.prepare(`
       SELECT DISTINCT adapter_id, agent_id, session_id, project_id FROM events
       WHERE type != 'agent.token_usage' AND session_id IS NOT NULL AND session_id != ''
     `).all()
@@ -1792,12 +1726,7 @@ export class HistoryStore {
   }
 
   private ensureModelSchema(): void {
-    const columns = new Set(
-      this.database.prepare('PRAGMA table_info(events)').all().map(row => String(row.name)),
-    )
-    if (!columns.has('token_model')) {
-      this.database.exec("ALTER TABLE events ADD COLUMN token_model TEXT NOT NULL DEFAULT ''")
-    }
+    this.database.addMissingColumns('events', { token_model: "TEXT NOT NULL DEFAULT ''" })
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS daily_model_stats (
         local_date TEXT NOT NULL,
@@ -1816,7 +1745,7 @@ export class HistoryStore {
   }
 
   private rebuildModelStats(): void {
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO daily_model_stats(
         local_date, project_id, adapter_id, model, token_input, token_output, token_cache_read, token_cache_write
       )
@@ -1838,20 +1767,16 @@ export class HistoryStore {
 
   private ensureCacheColumns(): void {
     for (const table of ['events', 'daily_stats']) {
-      const columns = new Set(
-        this.database.prepare(`PRAGMA table_info(${table})`).all().map(row => String(row.name)),
-      )
-      for (const column of ['token_cache_read', 'token_cache_write']) {
-        if (!columns.has(column)) {
-          this.database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`)
-        }
-      }
+      this.database.addMissingColumns(table, {
+        token_cache_read: 'INTEGER NOT NULL DEFAULT 0',
+        token_cache_write: 'INTEGER NOT NULL DEFAULT 0',
+      })
     }
   }
 
   // ON CONFLICT keeps it additive if two raw keys normalise to the same dimension tuple.
   private rebuildEventDailyStats(): void {
-    this.statement(`
+    this.database.prepare(`
       INSERT INTO daily_stats(
         local_date, pet_id, project_id, adapter_id, sessions_completed, sessions_failed,
         active_ms, token_input, token_output, token_cache_read, token_cache_write, token_quality
@@ -1884,7 +1809,7 @@ export class HistoryStore {
   private repairSuccessfulSessionOutcomes(): void {
     for (const fact of this.getAchievementCompletedSessions()) {
       const projectId = fact.projectId ?? ''
-      this.statement(`
+      this.database.prepare(`
         UPDATE sessions
         SET ended_at = ?, terminal_state = 'success', pet_id = ?
         WHERE session_pk = ?
@@ -1904,7 +1829,7 @@ export class HistoryStore {
     completedDelta: number,
     failedDelta: number,
   ): void {
-    this.statement(`
+    this.database.prepare(`
       UPDATE daily_stats
       SET sessions_completed = MAX(0, sessions_completed + ?),
           sessions_failed = MAX(0, sessions_failed + ?)
@@ -1927,7 +1852,7 @@ export class HistoryStore {
     this.forEachCompletedSession(0, fact => {
       add(this.localDate(fact.completedAt), fact.petId, fact.projectId ?? '', fact.adapterId, 'success')
     })
-    const rows = this.statement(`
+    const rows = this.database.prepare(`
       SELECT pet_id, project_id, adapter_id, ended_at
       FROM sessions
       WHERE ended_at IS NOT NULL AND terminal_state = 'error'
@@ -1941,7 +1866,7 @@ export class HistoryStore {
         'error',
       )
     }
-    const upsert = this.statement(`
+    const upsert = this.database.prepare(`
       INSERT INTO daily_stats(
         local_date, pet_id, project_id, adapter_id, sessions_completed, sessions_failed,
         active_ms, token_input, token_output, token_cache_read, token_cache_write, token_quality
@@ -1956,29 +1881,11 @@ export class HistoryStore {
   }
 
   batch<T>(work: () => T): T {
-    return this.transaction(work)
-  }
-
-  // SAVEPOINT so one failing item cannot poison the rest of an enclosing batch transaction.
-  private isolated<T>(work: () => T): T {
-    if (this.transactionDepth === 0) return this.transaction(work)
-    const name = `sp_${this.transactionDepth}`
-    this.database.exec(`SAVEPOINT ${name}`)
-    this.transactionDepth += 1
-    try {
-      const result = work()
-      this.database.exec(`RELEASE ${name}`)
-      return result
-    } catch (error) {
-      try { this.database.exec(`ROLLBACK TO ${name}; RELEASE ${name}`) } catch {}
-      throw error
-    } finally {
-      this.transactionDepth -= 1
-    }
+    return this.database.transaction(work)
   }
 
   queueEvent(event: AgentStatusEvent, petId = DEFAULT_PET_ID, onRecorded?: () => void): void {
-    if (this.closed) return
+    if (!this.database.isOpen) return
     this.queuedEvents.push({ event, petId, receivedAt: this.now(), onRecorded })
     if (this.queuedEvents.length >= MAX_QUEUED_EVENTS) { this.flushQueued(); return }
     if (this.flushHandle) return
@@ -1988,16 +1895,17 @@ export class HistoryStore {
   flushQueued(): number {
     if (this.flushHandle) { clearImmediate(this.flushHandle); this.flushHandle = null }
     if (this.retryHandle) { clearTimeout(this.retryHandle); this.retryHandle = null }
-    if (this.queuedEvents.length === 0 || this.closed) return 0
+    if (this.queuedEvents.length === 0 || !this.database.isOpen) return 0
     const queued = this.queuedEvents
     this.queuedEvents = []
     const callbacks = new Set<() => void>()
     let recorded = 0
     try {
-      this.transaction(() => {
+      this.database.transaction(() => {
         for (const item of queued) {
           try {
-            if (this.isolated(() => this.recordEvent(item.event, item.petId, item.receivedAt))) {
+            // 一筆失敗只復原自己，同批其他事件照常寫入。
+            if (this.database.savepoint(() => this.recordEvent(item.event, item.petId, item.receivedAt))) {
               recorded += 1
               if (item.onRecorded) callbacks.add(item.onRecorded)
             }
@@ -2024,38 +1932,10 @@ export class HistoryStore {
     eventPipelineStats.historyRequeuedEvents += failed.length
     this.queuedEvents = trimQueuedEvents([...failed, ...this.queuedEvents], MAX_QUEUED_EVENTS)
     this.flushFailures += 1
-    if (this.closed || this.retryHandle) return
+    if (!this.database.isOpen || this.retryHandle) return
     const delay = Math.min(FLUSH_RETRY_MAX_MS, FLUSH_RETRY_BASE_MS * 2 ** Math.min(this.flushFailures - 1, 8))
     this.retryHandle = setTimeout(() => { this.retryHandle = null; this.flushQueued() }, delay)
     this.retryHandle.unref?.()
-  }
-
-  private statement(sql: string): SqliteStatement {
-    return this.statements.get(sql)
-  }
-
-  // 可重入：外層已開啟交易時，內層直接併入外層，失敗由最外層統一 ROLLBACK。
-  private transaction<T>(work: () => T): T {
-    if (this.transactionDepth > 0) {
-      this.transactionDepth += 1
-      try {
-        return work()
-      } finally {
-        this.transactionDepth -= 1
-      }
-    }
-    this.database.exec('BEGIN IMMEDIATE')
-    this.transactionDepth = 1
-    try {
-      const result = work()
-      this.database.exec('COMMIT')
-      return result
-    } catch (error) {
-      try { this.database.exec('ROLLBACK') } catch {}
-      throw error
-    } finally {
-      this.transactionDepth = 0
-    }
   }
 }
 

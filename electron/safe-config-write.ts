@@ -1,7 +1,8 @@
 import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
-import { pidTimestampTemporaryPath, writeFileAtomic, writeFileAtomicSync } from './atomic-file-write.ts'
+import { pidTimestampTemporaryPath, writeFileAtomic, writeFileAtomicSync } from './storage/atomic-file-write.ts'
+import { isErrorCode } from './storage/json-file.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
 // 使用者自己的設定檔：解析不了就不覆寫、改前先備份、經暫存檔 rename 寫入、內容相同時回報 unchanged。
@@ -194,7 +195,7 @@ export function readConfigText(filePath: string): string | null {
   try {
     stat = fs.statSync(filePath)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    if (isErrorCode(error, 'ENOENT')) return null
     throw error
   }
   assertReadableConfigStat(filePath, stat)
@@ -206,7 +207,7 @@ export async function readConfigTextAsync(filePath: string): Promise<string | nu
   try {
     stat = await fsp.stat(filePath)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    if (isErrorCode(error, 'ENOENT')) return null
     throw error
   }
   assertReadableConfigStat(filePath, stat)
@@ -267,7 +268,7 @@ async function readTextOrNull(target: string): Promise<string | null> {
   try {
     return await fsp.readFile(target, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    if (isErrorCode(error, 'ENOENT')) return null
     throw error
   }
 }

@@ -4,7 +4,7 @@ import type { AchievementUnlock } from '#shared/types/achievement.ts'
 import type { AgentStatusEvent } from './event-server.ts'
 import { t } from './i18n.ts'
 import { AttentionTracker, type AttentionRequestLike, type AttentionSummary } from './attention-tracker.ts'
-import { readBoundedJson, writeJsonAtomic } from './desktop-preferences.ts'
+import { readJsonOrNull, writeJsonAtomic } from './storage/json-file.ts'
 import {
   aggregateTerminalNotifications,
   classifyNotification,
@@ -199,7 +199,7 @@ export class DesktopNotificationService {
 
   private log(kind: NotificationKind, outcome: NotificationOutcome, count = 1): void {
     if (!this.logRecords) {
-      const existing = readBoundedJson(this.options.logFilePath)
+      const existing = readJsonOrNull(this.options.logFilePath)
       this.logRecords = Array.isArray(existing)
         ? existing.filter((record): record is NotificationLogRecord => (
             Boolean(record)
