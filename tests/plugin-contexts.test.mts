@@ -178,7 +178,7 @@ test('a worker is told exactly the data topics its manifest declares', async t =
   assert.deepEqual(h.contexts.hostDescriptors().map(({ id, dataTopics }) => [id, dataTopics]), [['demo-one', ['usage', 'turns']], ['demo-two', []]])
 })
 
-test('an unreadable registry, or one unreadable record, keeps the last known plugins and skins', async t => {
+test('an unreadable registry keeps the last known plugins; one unreadable record stops only that plugin, but no chosen skin is lost', async t => {
   const h = setup(t)
   h.install('demo-one', { contributes: { skins: [SKIN] } })
   h.install('demo-two', { contributes: { skins: [SKIN] } })
@@ -188,10 +188,12 @@ test('an unreadable registry, or one unreadable record, keeps the last known plu
   for (const unreadable of [null, [entries[0], { id: 'demo-two', status: 'unreadable' as const }]]) {
     h.state.inventory = unreadable
     assert.deepEqual(await h.contexts.refresh(), { removedPetIds: [], catalogChanged: false })
-    assert.deepEqual([...h.contexts.skinPetIds()], pets)
-    assert.ok(h.contexts.root('demo-two'))
+    assert.deepEqual([...h.contexts.skinPetIds()].sort(), pets.toSorted())
+    assert.ok(h.contexts.root('demo-one'))
+    assert.equal(h.contexts.root('demo-two') === null, unreadable !== null)
+    assert.equal(h.contexts.hostDescriptors().length, unreadable === null ? 2 : 1)
     const snapshot = await h.contexts.panelSnapshot()
-    assert.equal(snapshot.ok && snapshot.value.plugins.length, 2)
+    assert.deepEqual(snapshot.ok && snapshot.value.plugins.map(item => [item.id, item.status === 'unreadable']), [['demo-one', false], ['demo-two', unreadable !== null]])
   }
   h.state.inventory = [entries[0]]
   assert.deepEqual((await h.contexts.refresh()).removedPetIds, [pets[1]], 'a complete list without the plugin does remove it')

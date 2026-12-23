@@ -353,6 +353,7 @@
   "pluginVersion": "版本 {version}",
   "pluginStatusCrashed": "因崩潰停用",
   "pluginStatusIncompatible": "不相容",
+  "pluginStatusUnreadable": "紀錄無法讀取，請重新安裝或移除",
   "pluginStatusDisabled": "停用",
   "pluginStatusEnabled": "啟用",
   "pluginEnabled": "執行此插件",

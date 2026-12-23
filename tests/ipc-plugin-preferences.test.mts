@@ -23,7 +23,7 @@ function fixture() {
     dailyUpdateCheck: false,
   }
   const registry = {
-    list: () => [{ id: 'sample-plugin' }],
+    read: () => [{ id: 'sample-plugin' }],
     setStatus: (id: string, status: string) => {
       calls.push(`status:${id}:${status}`)
       return statusWritable

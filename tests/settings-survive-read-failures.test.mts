@@ -175,3 +175,13 @@ test('a theme store with an entry it does not understand may miss references', t
   assert.equal(open().mayMissReferences(), true)
   assert.equal(backups(target).length, 1)
 })
+
+test('the project MCP list reads back at its project limit, and never answers "not tracked" without having read', async t => {
+  const target = file(t, 'project-mcp.json')
+  const project = (index: number) => path.join(path.dirname(target), ...Array.from({ length: 10 }, () => '長'.repeat(80)), String(index))
+  const store = new ProjectMcpRegistryStore(target)
+  for (let index = 0; index < 128; index += 1) store.register(project(index))
+  const next = new ProjectMcpRegistryStore(target)
+  await withFsFailure('openSync', name => name === target, () => assert.throws(() => next.has(project(0)), /EBUSY/))
+  assert.equal(next.has(project(127)), true)
+})

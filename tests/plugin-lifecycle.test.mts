@@ -274,3 +274,54 @@ test('a dialog that outlived an update does not block later requests for the sam
   assert.equal((await app.requestHost()).ok, true)
   assert.equal(app.state.dialogs, 2)
 })
+
+const hosts = (app: ReturnType<typeof start>) => app.service.contexts.hostDescriptors().map(host => host.id)
+
+test('a running plugin whose record becomes unreadable stops, stays visible and can be removed', async t => {
+  const app = await running(t)
+  makeUnreadable(app.root)
+  await app.service.sync()
+  assert.deepEqual([hosts(app), app.service.contexts.root(ID)], [[], null])
+  const snapshot = await app.service.contexts.panelSnapshot()
+  assert.deepEqual(snapshot.ok && snapshot.value.plugins.map(item => [item.id, item.status, item.manifest]), [[ID, 'unreadable', null]])
+  assert.deepEqual(await app.service.updatePlugin(ID, { enabled: true }), { ok: false, error: 'registry_unavailable' })
+  assert.equal((await app.service.remove(ID, false)).ok, true)
+  assert.equal(fs.existsSync(join(app.root, 'plugins', ID)), false)
+})
+
+test('a running plugin can be disabled while the registry cannot be read', async t => {
+  const app = await running(t)
+  const repair = breakRegistry(app.root)
+  await app.service.sync()
+  assert.deepEqual(hosts(app), [ID])
+  assert.equal((await app.service.updatePlugin(ID, { enabled: false })).ok, true)
+  assert.deepEqual(hosts(app), [])
+  assert.deepEqual(await app.service.remove(ID, false), { ok: false, error: 'registry_unavailable' })
+  repair()
+  assert.equal((await app.service.remove(ID, false)).ok, true)
+})
+
+test('a package installed over an unreadable record needs confirmation and gets neither its switch nor its hosts', async t => {
+  const app = await running(t)
+  assert.equal((await app.requestHost()).ok, true)
+  makeUnreadable(app.root)
+  await app.service.sync()
+  const folder = join(app.root, 'source')
+  fs.mkdirSync(folder)
+  fs.writeFileSync(join(folder, 'plugin.json'), JSON.stringify(testManifest({ id: ID, entry: 'main.js' })))
+  fs.writeFileSync(join(folder, 'main.js'), 'x')
+  const plan = await app.suite().registry.planInstallDirectory(folder)
+  assert.ok(plan.ok)
+  assert.equal(plan.value.requiresSignatureConfirmation, true)
+  assert.deepEqual(await app.service.install(plan.value.token, { permissions: true, signature: false }), { ok: false, error: 'signature_confirmation_required' })
+  assert.equal((await app.service.install(plan.value.token, { permissions: true, signature: true })).ok, true)
+  const { enabled, grantedHosts } = app.suite().preferences.getPlugin(ID)
+  assert.deepEqual([enabled, grantedHosts, hosts(app)], [false, [], []])
+})
+
+function makeUnreadable(root: string): void {
+  const file = join(root, 'plugins', 'registry.json')
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as { plugins: Record<string, { status: string }> }
+  stored.plugins[ID]!.status = 'future'
+  fs.writeFileSync(file, JSON.stringify(stored))
+}

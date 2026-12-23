@@ -9,11 +9,11 @@ const WINDOW_IDS: ReadonlyMap<string, string> = new Map([['Session', 'session'],
 function publicWindows(windows: readonly QuotaWindow[]): PluginQuotaWindow[] {
   const used = new Set<string>()
   let others = 0
-  return windows.map(({ label, usedPercent, remainingPercent, resetsAt, overage }) => {
+  return windows.map(({ label, usedPercent, remainingPercent, resetsAt, windowMinutes, overage }) => {
     const known = WINDOW_IDS.get(label)
     const id = known && !used.has(known) ? known : `other-${others += 1}`
     used.add(id)
-    return { id, usedPercent, remainingPercent, ...(resetsAt ? { resetsAt } : {}), ...(overage ? { overage } : {}) }
+    return { id, usedPercent, remainingPercent, ...(resetsAt ? { resetsAt } : {}), ...(windowMinutes ? { windowMinutes } : {}), ...(overage ? { overage } : {}) }
   })
 }
 

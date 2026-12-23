@@ -87,3 +87,12 @@ test('a symlink is refused, or moved aside without touching its target', { skip:
     assert.equal(fs.readFileSync(target, 'utf8'), '[7]')
   }
 })
+
+test('a value too large to be read back is refused and the file stays', t => {
+  const h = setup(t, '[1]')
+  const store = h.open()
+  store.get()
+  assert.throws(() => store.write(Array.from({ length: 1024 }, () => 1)), RangeError)
+  assert.equal(h.text(), '[1]')
+  assert.deepEqual([store.get(), h.open().get(), h.backups()], [[1], [1], []])
+})

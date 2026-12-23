@@ -138,13 +138,16 @@ export class RecoverableJsonFile<T> {
   write(value: T): void {
     const replaceable = isReplaceableFile(this.filePath)
     if (this.unsafe || (!replaceable && this.options.irregular === 'refuse')) throw this.options.unsafeError()
+    const stored = this.options.serialize ? this.options.serialize(value) : value
+    // 寫得進去就一定要讀得回來。
+    if (Buffer.byteLength(JSON.stringify(stored, null, 2)) > this.options.maxBytes) throw new RangeError('file would be too large to read back')
     if (!replaceable) setAsideCorruptFile(this.filePath)
     else if (this.lossy && fs.existsSync(this.filePath)) {
       // 用複製而不是改名：之後的寫入若失敗，原檔還在原位。
       fs.copyFileSync(this.filePath, unusedCorruptBackup(this.filePath, Date.now()).path, fs.constants.COPYFILE_EXCL)
     }
     this.lossy = false
-    writeJsonAtomic(this.filePath, this.options.serialize ? this.options.serialize(value) : value)
+    writeJsonAtomic(this.filePath, stored)
     this.loaded = { value }
   }
 

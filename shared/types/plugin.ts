@@ -340,7 +340,8 @@ export type PluginInstallPlan = PluginInstallPlanBase & (
 export interface PluginPanelPlugin {
   id: string
   currentVersion: string
-  status: PluginRuntimeState
+  /** `unreadable`：清單裡有它，但這版看不懂紀錄；不會執行，只能移除或重新安裝。這時沒有版本與 manifest。 */
+  status: PluginRuntimeState | 'unreadable'
   installedAt: number
   grantedPermissions: unknown
   manifest: PluginManifest | null

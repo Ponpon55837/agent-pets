@@ -32,10 +32,10 @@ test('Codex usage: labels follow the window length, numeric strings are accepted
   })
   assert.equal(parsed.plan, 'Pro Plus')
   assert.deepEqual(parsed.windows, [
-    { id: 'main-1', label: 'Session', usedPercent: 5, remainingPercent: 95 },
-    { id: 'main-0', label: 'Weekly', usedPercent: 20, remainingPercent: 80, resetsAt: new Date(1_700_000_000_000).toISOString() },
+    { id: 'main-1', label: 'Session', usedPercent: 5, remainingPercent: 95, windowMinutes: 300 },
+    { id: 'main-0', label: 'Weekly', usedPercent: 20, remainingPercent: 80, resetsAt: new Date(1_700_000_000_000).toISOString(), windowMinutes: 10_080 },
     { id: 'additional-2-primary', label: 'Codex Spark', usedPercent: 1, remainingPercent: 99 },
-    { id: 'additional-3-secondary', label: 'review', usedPercent: 2, remainingPercent: 98 },
+    { id: 'additional-3-secondary', label: 'review', usedPercent: 2, remainingPercent: 98, windowMinutes: 300 },
     { id: 'additional-5-primary', label: 'Additional', usedPercent: 3, remainingPercent: 97 },
   ])
 })
@@ -44,7 +44,7 @@ test('Codex usage: a missing or malformed body yields no windows and no plan', (
   assert.deepEqual(parseCodexUsage({}), { plan: undefined, windows: [] })
   assert.deepEqual(parseCodexUsage({ rate_limit: [], additional_rate_limits: {}, plan_type: 7 }), { plan: undefined, windows: [] })
   assert.deepEqual(parseCodexUsage({ rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 60 } } }).windows, [
-    { id: 'main-0', label: 'Usage', usedPercent: 10, remainingPercent: 90 },
+    { id: 'main-0', label: 'Usage', usedPercent: 10, remainingPercent: 90, windowMinutes: 1 },
   ])
 })
 
@@ -71,9 +71,9 @@ test('Claude usage: the first present key wins, percent is a fallback and reset 
     routines: { utilization: 3, resets_at: 12 },
   })
   assert.deepEqual(windows, [
-    { id: 'session', label: 'Session', usedPercent: 12.5, remainingPercent: 87.5, resetsAt: '2030-01-01T19:04:05.000Z' },
-    { id: 'weekly', label: 'Weekly', usedPercent: 40, remainingPercent: 60 },
-    { id: 'design', label: 'Designs', usedPercent: 7, remainingPercent: 93 },
+    { id: 'session', label: 'Session', usedPercent: 12.5, remainingPercent: 87.5, resetsAt: '2030-01-01T19:04:05.000Z', windowMinutes: 300 },
+    { id: 'weekly', label: 'Weekly', usedPercent: 40, remainingPercent: 60, windowMinutes: 10_080 },
+    { id: 'design', label: 'Designs', usedPercent: 7, remainingPercent: 93, windowMinutes: 10_080 },
     { id: 'routines', label: 'Daily Routines', usedPercent: 3, remainingPercent: 97 },
   ])
 })
@@ -99,9 +99,9 @@ test('Claude usage: scoped weekly limits add model windows once and skip all-mod
     ],
   })
   assert.deepEqual(windows, [
-    { id: 'sonnet', label: 'Sonnet', usedPercent: 10, remainingPercent: 90 },
-    { id: 'limit-1', label: 'Haiku only', usedPercent: 20, remainingPercent: 80 },
-    { id: 'limit-10', label: 'Designs', usedPercent: 4, remainingPercent: 96 },
+    { id: 'sonnet', label: 'Sonnet', usedPercent: 10, remainingPercent: 90, windowMinutes: 10_080 },
+    { id: 'limit-1', label: 'Haiku only', usedPercent: 20, remainingPercent: 80, windowMinutes: 10_080 },
+    { id: 'limit-10', label: 'Designs', usedPercent: 4, remainingPercent: 96, windowMinutes: 10_080 },
   ])
   assert.deepEqual(parseClaudeUsage({ limits: 'nope', five_hour: [] }), [])
 })

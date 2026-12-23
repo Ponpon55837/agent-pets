@@ -46,6 +46,8 @@ export interface PluginQuotaWindow {
   usedPercent: number
   remainingPercent: number
   resetsAt?: string
+  /** 額度視窗的長度；來源沒有說明時省略。 */
+  windowMinutes?: number
   overage?: boolean
 }
 

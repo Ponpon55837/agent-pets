@@ -52,7 +52,7 @@ const byHour = await api.usage.list({ grain: 'hour', from: Date.now() - 24 * 3_6
 
 `providers` 每個 Agent 一項，含 `windows`；上次讀取失敗時另有 `errorKind`（`not-signed-in`、`expired`、`timeout`、`rate-limited`、`unavailable`）。`stale: true` 表示 `windows` 是最後一次成功的結果，讀取時間是 `fetchedAt`。
 
-每個視窗有 `id`、`usedPercent`、`remainingPercent`，已知時另有 `resetsAt` 與 `overage`。`id` 是 `session`、`weekly`，沒有公開名稱的視窗則是 `other-1`、`other-2`……。編號依這次結果的順序，請不要保存。
+每個視窗有 `id`、`usedPercent`、`remainingPercent`，已知時另有 `resetsAt`、`windowMinutes`（視窗長度，例如 300 或 10080）與 `overage`。`id` 是 `session`、`weekly`，沒有公開名稱的視窗則是 `other-1`、`other-2`……。編號依這次結果的順序，請不要保存。
 
 5 分鐘內的結果會直接回傳。不論有多少插件呼叫，插件造成的更新最多每 5 分鐘一次。
 

@@ -52,7 +52,7 @@ const byHour = await api.usage.list({ grain: 'hour', from: Date.now() - 24 * 3_6
 
 `providers` has one entry per agent with `windows` and, when the last read failed, `errorKind` (`not-signed-in`, `expired`, `timeout`, `rate-limited`, `unavailable`). With `stale: true` the windows are the last good reading, taken at `fetchedAt`.
 
-Each window has `id`, `usedPercent`, `remainingPercent` and, when known, `resetsAt` and `overage`. `id` is `session`, `weekly`, or `other-1`, `other-2` … for windows without a public name. Those numbers follow the order of the current reading; do not store them.
+Each window has `id`, `usedPercent`, `remainingPercent` and, when known, `resetsAt`, `windowMinutes` (the length of the window, such as 300 or 10080) and `overage`. `id` is `session`, `weekly`, or `other-1`, `other-2` … for windows without a public name. Those numbers follow the order of the current reading; do not store them.
 
 A reading younger than 5 minutes is returned as is. No matter how many plugins ask, plugins cause at most one refresh every 5 minutes.
 

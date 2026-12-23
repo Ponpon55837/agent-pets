@@ -44,10 +44,10 @@ test('Claude Code /usage windows map to the canonical session and weekly ids', (
     '  57%  See what fills your context · run /context',
   ].join('\n'), now)
   assert.deepEqual(windows, [
-    { id: 'session', label: 'Session', usedPercent: 16, remainingPercent: 84, resetsAt: '2026-10-23T05:39:00.000Z' },
-    { id: 'weekly', label: 'Weekly', usedPercent: 51, remainingPercent: 49, resetsAt: '2026-10-27T09:59:00.000Z' },
-    { id: 'sonnet', label: 'Sonnet', usedPercent: 3, remainingPercent: 97 },
-    { id: 'week-scope-fable', label: 'Fable only', usedPercent: 0, remainingPercent: 100 },
+    { id: 'session', label: 'Session', usedPercent: 16, remainingPercent: 84, resetsAt: '2026-10-23T05:39:00.000Z', windowMinutes: 300 },
+    { id: 'weekly', label: 'Weekly', usedPercent: 51, remainingPercent: 49, resetsAt: '2026-10-27T09:59:00.000Z', windowMinutes: 10_080 },
+    { id: 'sonnet', label: 'Sonnet', usedPercent: 3, remainingPercent: 97, windowMinutes: 10_080 },
+    { id: 'week-scope-fable', label: 'Fable only', usedPercent: 0, remainingPercent: 100, windowMinutes: 10_080 },
   ])
 })
 
@@ -88,7 +88,7 @@ test('a CLI without a subscription sign-in asks the user to run /login', () => {
 
 test('over-quota readings are clamped to [0, 100] with an overage flag instead of being dropped', () => {
   assert.deepEqual(clampedUsage(105), { usedPercent: 100, remainingPercent: 0, overage: true })
-  assert.deepEqual(clampedUsage(-3), { usedPercent: 0, remainingPercent: 100 })
+  assert.deepEqual(clampedUsage(-3), { usedPercent: 0, remainingPercent: 100, windowMinutes: 10_080 })
   assert.deepEqual(clampedUsage('42'), { usedPercent: 42, remainingPercent: 58 })
   assert.equal(clampedUsage('abc'), null)
   assert.equal(clampedUsage(undefined), null)

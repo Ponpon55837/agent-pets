@@ -8,7 +8,7 @@ import type { PluginHostDescriptor } from '../plugin-host-window.ts'
 import { parsePluginManifest } from '../plugin-manifest.ts'
 import { pluginPanelErrorCode } from '../plugin-panel-validation.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
-import { isReadableEntry, type PluginRegistry, type PluginRegistryEntry } from '../plugin-registry.ts'
+import { isReadableEntry, type PluginInventoryItem, type PluginRegistry, type PluginRegistryEntry } from '../plugin-registry.ts'
 import { effectivePluginScheduleMinimum } from '../plugin-schedule.ts'
 import type { PluginTrayCommandItem } from '../plugin-tray.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
@@ -109,7 +109,7 @@ function sameSkin(left: PluginSkinRecord, right: PluginSkinRecord | undefined): 
 export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   let contexts = new Map<string, PluginContext>()
   let preferences: PluginPreferences | null = null
-  let installed: ReadonlyMap<string, PluginRegistryEntry> = new Map()
+  let inventory: readonly PluginInventoryItem[] = []
   // 安裝後的 manifest 不會變，所以同一次安裝讀過一次就一直有效。
   let manifests: ReadonlyMap<string, { revision: string; manifest: PluginManifest }> = new Map()
   let refreshTail: Promise<unknown> = Promise.resolve()
@@ -121,16 +121,14 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   const reportTooManyEnabled = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.limit'))
   const reportTrayOverflow = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.tray'))
 
-  // 清單讀不到就沿用上一份；只有單筆看不懂時，那一筆沿用上一份。
+  // 清單讀不到就沿用上一份。
+  function items(): readonly PluginInventoryItem[] {
+    inventory = deps.stores()?.registry.read() ?? inventory
+    return inventory
+  }
+
   function entries(): PluginRegistryEntry[] {
-    const items = deps.stores()?.registry.read()
-    if (items) {
-      installed = new Map(items.flatMap(item => {
-        const entry = isReadableEntry(item) ? item : installed.get(item.id)
-        return entry ? [[item.id, entry]] : []
-      }))
-    }
-    return [...installed.values()]
+    return items().filter(isReadableEntry)
   }
 
   function markDisabled(pluginId: string): void {
@@ -153,7 +151,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     }
   }
 
-  /** `unresolved` 是已啟用、但這次讀不到 manifest 的插件：無從得知它還提供哪些外觀，所以維持上一份。 */
+  /** `unresolved` 是已啟用、但這次讀不到紀錄或 manifest 的插件：無從得知它還提供哪些外觀，所以維持上一份。 */
   function skinRecords(unresolved: ReadonlySet<string>): Map<string, PluginSkinRecord> {
     const records = new Map<string, PluginSkinRecord>()
     if (!preferences?.pluginsEnabled) return records
@@ -204,13 +202,14 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     const known = new Map([...manifests, ...read.flat()])
     let latest = deps.stores() ? preferences : null
     try { latest = deps.stores()?.preferences.get() ?? null } catch {}
-    const current = entries()
+    const listed = items()
+    const current = listed.filter(isReadableEntry)
     manifests = new Map(current.flatMap(entry => {
       const item = known.get(entry.id)
       return item?.revision === revisionOf(entry) ? [[entry.id, item]] : []
     }))
     const next = new Map<string, PluginContext>()
-    const unresolved = new Set<string>()
+    const unresolved = new Set(listed.flatMap(item => (!isReadableEntry(item) && latest?.plugins[item.id]?.enabled ? [item.id] : [])))
     for (const entry of current) {
       const preference = latest?.plugins[entry.id]
       if (!latest || !preference || (entry.status !== 'installed' && entry.status !== 'enabled')) continue
@@ -338,18 +337,26 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     if (!stores) return { ok: false, error: 'plugin_service_unavailable' }
     try {
       const current = stores.preferences.get()
-      const plugins: PluginPanelPlugin[] = await Promise.all(entries().map(async entry => ({
-        id: entry.id,
-        currentVersion: entry.currentVersion,
-        status: entry.status,
-        installedAt: entry.installedAt,
-        grantedPermissions: entry.grantedPermissions,
-        signatureStatus: entry.signatureStatus,
-        ...(entry.signatureFingerprint ? { signatureFingerprint: entry.signatureFingerprint } : {}),
-        manifest: await readManifest(entry.id, entry.currentVersion),
-        development: deps.isDevelopment(entry.id),
-        preference: current.plugins[entry.id] ?? stores.preferences.getPlugin(entry.id),
-      })))
+      const plugins: PluginPanelPlugin[] = await Promise.all(items().map(async item => {
+        const base = {
+          id: item.id,
+          development: deps.isDevelopment(item.id),
+          preference: current.plugins[item.id] ?? stores.preferences.getPlugin(item.id),
+        }
+        if (!isReadableEntry(item)) {
+          return { ...base, currentVersion: '', status: item.status, installedAt: 0, grantedPermissions: {}, manifest: null }
+        }
+        return {
+          ...base,
+          currentVersion: item.currentVersion,
+          status: item.status,
+          installedAt: item.installedAt,
+          grantedPermissions: item.grantedPermissions,
+          signatureStatus: item.signatureStatus,
+          ...(item.signatureFingerprint ? { signatureFingerprint: item.signatureFingerprint } : {}),
+          manifest: await readManifest(item.id, item.currentVersion),
+        }
+      }))
       return { ok: true, value: { preferences: current, plugins } }
     } catch (error) {
       return { ok: false, error: pluginPanelErrorCode(error) }
@@ -376,7 +383,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     clear: () => {
       contexts = new Map()
       preferences = null
-      installed = new Map()
+      inventory = []
       manifests = new Map()
       selectedHosts = []
       skins = new Map()

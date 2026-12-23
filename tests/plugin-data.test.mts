@@ -34,14 +34,14 @@ function quota(respond: () => QuotaProvider) {
 test('plugins get neither the plan, the error text, internal window names nor fields added later', async () => {
   const provider = {
     id: 'claude', plan: 'SECRET-PLAN', error: 'SECRET-ERROR', errorKind: 'unauthorized', future: 'SECRET-FUTURE',
-    windows: [window('Session', { resetsAt: '2026-01-01T00:00:00.000Z', note: 'SECRET-NOTE' }), window('SECRET-CODENAME'), window('Weekly', { overage: true }), window('Session')],
+    windows: [window('Session', { resetsAt: '2026-01-01T00:00:00.000Z', windowMinutes: 300, note: 'SECRET-NOTE' }), window('SECRET-CODENAME'), window('Weekly', { overage: true }), window('Session')],
   } as unknown as QuotaProvider
   const result = await quota(() => provider).read()
   assert.doesNotMatch(JSON.stringify(result), /SECRET/)
   assert.deepEqual(result.providers, [{
     agent: 'claude', errorKind: 'unauthorized',
     windows: [
-      { id: 'session', usedPercent: 40, remainingPercent: 60, resetsAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'session', usedPercent: 40, remainingPercent: 60, resetsAt: '2026-01-01T00:00:00.000Z', windowMinutes: 300 },
       { id: 'other-1', usedPercent: 40, remainingPercent: 60 },
       { id: 'weekly', usedPercent: 40, remainingPercent: 60, overage: true },
       { id: 'other-2', usedPercent: 40, remainingPercent: 60 },

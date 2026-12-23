@@ -431,3 +431,97 @@ test('every installation has its own identity, even within one millisecond', (t)
   registry.remove(ID, false)
   assert.deepEqual([first, second, install()], [1_000, 1_001, 1_002])
 })
+
+test('a reinstall of the same version killed before it was committed goes back to the old code', (t) => {
+  const { userData, plugins, stored } = installed(t)
+  const { installedAt } = stored().plugins[ID] as { installedAt: number }
+  const version = path.join(plugins, ID, '1.0.0')
+  const backup = (stamp: string) => path.join(plugins, ID, `.backup-${stamp}crashed`)
+  const swap = (stamp: string) => {
+    fs.renameSync(version, backup(stamp))
+    fs.mkdirSync(version)
+    fs.writeFileSync(path.join(version, 'new.js'), 'new')
+  }
+  swap(`${installedAt}.`)
+  new PluginRegistry(userData)
+  assert.equal(fs.existsSync(path.join(version, 'new.js')), false)
+  assert.ok(fs.existsSync(path.join(version, 'plugin.json')))
+  swap(`${installedAt - 1}.`)
+  new PluginRegistry(userData)
+  assert.ok(fs.existsSync(path.join(version, 'new.js')), 'the registry already names the new installation')
+  assert.deepEqual(fs.readdirSync(path.join(plugins, ID)).sort(), ['1.0.0', 'data'])
+})
+
+test('a stray folder of the target version never replaces the installed one', async (t) => {
+  const { userData, registry, plugins, file, stored } = installed(t)
+  const next = path.join(plugins, ID, '1.1.0')
+  fs.mkdirSync(next)
+  fs.writeFileSync(path.join(next, 'stray.js'), 'x')
+  const before = stored()
+  const update = plan(registry, makeArchive({ version: '1.1.0' }))
+  await withFsFailure('openSync', target => target.startsWith(plugins) && target.endsWith('.tmp'), () => assert.equal(registry.install(update.token).ok, false), 'EIO')
+  new PluginRegistry(userData)
+  assert.deepEqual(stored(), before)
+  assert.ok(fs.existsSync(path.join(plugins, ID, '1.0.0', 'plugin.json')))
+  assert.equal(registry.install(plan(registry, makeArchive({ version: '1.1.0' })).token).ok, true)
+  assert.equal(fs.existsSync(path.join(next, 'stray.js')), false)
+  assert.ok(fs.existsSync(file))
+})
+
+test('an unreadable plugin can be removed, with or without its data, even when its folder is gone', (t) => {
+  for (const mode of ['keep', 'all', 'gone'] as const) {
+    const { registry, plugins, file, stored, mine } = installed(t)
+    fs.writeFileSync(file, JSON.stringify({ plugins: { [ID]: { ...stored().plugins[ID] as object, status: 'future' } } }))
+    if (mode === 'gone') fs.rmSync(path.join(plugins, ID), { recursive: true })
+    assert.equal(registry.remove(ID, mode === 'keep').ok, true)
+    assert.deepEqual(registry.read(), [])
+    if (mode === 'keep') assert.equal(mine(), '{"mine":1}')
+    else assert.deepEqual(fs.readdirSync(plugins), ['registry.json'])
+  }
+})
+
+test('undoing a removal only uses the folder of the current installation', (t) => {
+  const { userData, plugins, stored, mine } = installed(t)
+  const { installedAt } = stored().plugins[ID] as { installedAt: number }
+  const home = path.join(plugins, ID)
+  // 排在前面的是舊版留下、已提交的移除。
+  const stale = path.join(plugins, `.${ID}.removing-0ld`)
+  fs.cpSync(home, stale, { recursive: true })
+  fs.writeFileSync(path.join(stale, 'data', 'storage.json'), '"REMOVED"')
+  fs.renameSync(home, path.join(plugins, `.${ID}.removing-${installedAt}.now`))
+  new PluginRegistry(userData)
+  assert.equal(mine(), '{"mine":1}')
+})
+
+test('removed data does not come back when the registry is rebuilt after it was damaged', (t) => {
+  const { userData, plugins, file, stored } = installed(t)
+  const { installedAt } = stored().plugins[ID] as { installedAt: number }
+  fs.renameSync(path.join(plugins, ID), path.join(plugins, `.${ID}.removing-${installedAt}.left`))
+  fs.writeFileSync(file, '')
+  const registry = new PluginRegistry(userData)
+  assert.equal(fs.existsSync(path.join(plugins, ID)), false)
+  assert.equal(registry.remove(ID, false).ok, true)
+  new PluginRegistry(userData)
+  assert.equal(fs.readdirSync(plugins).some(name => name.includes('removing')), false)
+})
+
+test('nothing is installed over a removal that could not be undone yet', async (t) => {
+  const { userData, plugins, stored, mine } = installed(t)
+  const { installedAt } = stored().plugins[ID] as { installedAt: number }
+  fs.renameSync(path.join(plugins, ID), path.join(plugins, `.${ID}.removing-${installedAt}.busy`))
+  await withFsFailure('renameSync', target => target.includes('.removing-'), () => {
+    const registry = new PluginRegistry(userData)
+    assert.deepEqual(registry.install(plan(registry, makeArchive()).token, true, true), { ok: false, error: 'install_failed' })
+  }, 'EACCES')
+  const registry = new PluginRegistry(userData)
+  assert.equal(registry.install(plan(registry, makeArchive()).token).ok, true)
+  assert.equal(mine(), '{"mine":1}')
+})
+
+test('a plan made before the record became unreadable cannot take over without confirmation', (t) => {
+  const { registry, file, stored } = installed(t)
+  const early = plan(registry, makeArchive())
+  fs.writeFileSync(file, JSON.stringify({ plugins: { [ID]: { ...stored().plugins[ID] as object, status: 'future' } } }))
+  assert.deepEqual(registry.install(early.token, true, true), { ok: false, error: 'plan_not_found' })
+  assert.equal(registry.install(plan(registry, makeArchive()).token, false, true).ok, true)
+})

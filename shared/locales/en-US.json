@@ -355,6 +355,7 @@
   "pluginVersion": "Version {version}",
   "pluginStatusCrashed": "Disabled after crashes",
   "pluginStatusIncompatible": "Incompatible",
+  "pluginStatusUnreadable": "Record unreadable — reinstall or remove",
   "pluginStatusDisabled": "Disabled",
   "pluginStatusEnabled": "Enabled",
   "pluginEnabled": "Run this plugin",

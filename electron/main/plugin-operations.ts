@@ -1,6 +1,7 @@
 import type { PluginPanelPlugin, PluginPanelResult, PluginPreferences } from '#shared/types/plugin.ts'
 import { canEnablePluginWithinLimit } from '../plugin-host-selection.ts'
 import { pluginPanelErrorCode } from '../plugin-panel-validation.ts'
+import { isReadableEntry } from '../plugin-registry.ts'
 import type { PluginContexts } from './plugin-contexts.ts'
 import type { PluginSuite } from './plugin-suite.ts'
 
@@ -34,9 +35,6 @@ function failure(error: unknown) {
   return { ok: false as const, error: pluginPanelErrorCode(error) }
 }
 
-function isInstalled(suite: PluginSuite, pluginId: string): boolean {
-  return suite.registry.list().some(entry => entry.id === pluginId)
-}
 
 /** 插件移除後，各控制器不留任何以它的 id 記住的限流、冷卻或佈景；重新安裝等於第一次安裝。 */
 function forgetPlugin(suite: PluginSuite, pluginId: string): void {
@@ -47,6 +45,11 @@ function forgetPlugin(suite: PluginSuite, pluginId: string): void {
 
 export function createPluginOperations(deps: PluginOperationsDeps): PluginOperations {
   const { contexts, sourceFolders } = deps
+
+  /** 看不懂紀錄的也算；清單讀不到時，還在執行的一定裝過，要能停用。 */
+  function isInstalled(suite: PluginSuite, pluginId: string): boolean {
+    return suite.registry.read()?.some(item => item.id === pluginId) ?? contexts.get(pluginId) !== null
+  }
 
   function withSuite<T>(run: (suite: PluginSuite) => Promise<PluginPanelResult<T>>): Promise<PluginPanelResult<T>> {
     const suite = deps.suite()
@@ -60,10 +63,12 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
     // 空的更新只確認偏好檔寫得進去，避免裝好了卻無法啟用。
     const registered = suite.registry.read()
     if (!registered) return { ok: false, error: 'registry_unavailable' }
+    const previous = registered.find(item => item.id === pluginId)
     try {
-      suite.preferences.updatePlugin(pluginId, {})
+      // 看不懂紀錄就無法確認是同一個插件，所以啟用與網域要使用者重新同意。
+      suite.preferences.updatePlugin(pluginId, previous && !isReadableEntry(previous) ? { enabled: false, grantedHosts: [] } : {})
       // 沒安裝的插件不該有秘密；上次移除時沒刪成的在這裡補刪，刪不掉就不裝。
-      if (!registered.some(entry => entry.id === pluginId)) suite.secrets.remove(pluginId)
+      if (!previous) suite.secrets.remove(pluginId)
     } catch (error) {
       return failure(error)
     }

@@ -347,6 +347,8 @@ export interface PluginQuotaWindow {
   usedPercent: number
   remainingPercent: number
   resetsAt?: string
+  /** Length of the window in minutes; absent when the service does not say. */
+  windowMinutes?: number
   overage?: boolean
 }
 

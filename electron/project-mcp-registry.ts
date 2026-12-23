@@ -11,8 +11,9 @@ import type {
 import { inspectProjectMcp, type ProjectMcpInstallOptions } from './project-mcp-setup.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
-const MAX_REGISTRY_BYTES = 64 * 1024
 const MAX_PROJECTS = 128
+// 一筆最長是 4096 字元的路徑，UTF-8 不超過 12 KiB，再加兩個時間；達到專案上限時仍讀得回來。
+const MAX_REGISTRY_BYTES = MAX_PROJECTS * 16 * 1024
 
 interface StoredProjectMcpEntry {
   projectPath: string
@@ -101,7 +102,9 @@ function writeStoredEntries(filePath: string, { entries, unreadable }: StoredEnt
       throw new Error('Refusing to replace an unsafe project MCP registry file')
     }
   }
-  writeFileAtomicSync(filePath, `${JSON.stringify([...entries, ...unreadable], null, 2)}\n`, {
+  const text = `${JSON.stringify([...entries, ...unreadable], null, 2)}\n`
+  if (Buffer.byteLength(text) > MAX_REGISTRY_BYTES) throw new Error('Project MCP registry would be too large to read back')
+  writeFileAtomicSync(filePath, text, {
     temporaryPath: pidTimestampTemporaryPath(filePath),
     mode: 0o600,
     enforceMode: true,
@@ -115,7 +118,7 @@ export interface ProjectMcpRegistryStoreOptions {
 export class ProjectMcpRegistryStore {
   private readonly filePath: string
   private readonly now: () => string
-  private lastRead: StoredProjectMcpEntry[] = []
+  private lastRead: StoredProjectMcpEntry[] | null = null
 
   constructor(filePath: string, options: ProjectMcpRegistryStoreOptions = {}) {
     this.filePath = filePath
@@ -149,9 +152,9 @@ export class ProjectMcpRegistryStore {
   has(projectPath: string): boolean {
     if (!isSafeAbsolutePath(projectPath)) return false
     let entries = this.lastRead
-    // 讀不到時沿用上一次讀到的：呼叫端會把「沒登記」的專案在失敗時移除。
-    try { entries = this.read().entries } catch {}
-    return entries.some(entry => samePath(entry.projectPath, path.resolve(projectPath)))
+    // 讀不到時沿用上一次讀到的，從沒讀到過就不能回答：呼叫端會把「沒登記」的專案在失敗時移除。
+    try { entries = this.read().entries } catch (error) { if (!entries) throw error }
+    return entries!.some(entry => samePath(entry.projectPath, path.resolve(projectPath)))
   }
 
   forget(projectPath: string): boolean {

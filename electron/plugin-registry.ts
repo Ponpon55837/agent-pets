@@ -154,8 +154,14 @@ function parseRegistryEntry(id: string, raw: unknown): PluginRegistryEntry | nul
   }
 }
 
-// 移除途中插件目錄會改成這個名字；`<安裝時間>.` 是要移除的那次安裝，舊版留下的沒有這段。
+// 移除途中的插件目錄、更新途中的舊版本；`<安裝時間>.` 是它原本屬於的那次安裝，舊版留下的沒有這段。
 const REMOVING_DIRECTORY = /^\.(.+)\.removing-(?:(\d+)\.)?[^.]+$/
+const BACKUP_DIRECTORY = /^\.backup-(?:(\d+)\.)?[^.]+$/
+
+/** 清單目前記的是哪一次安裝；看不懂的紀錄是 0。 */
+function installationOf(entry: PluginRegistryEntry | undefined): string {
+  return String(entry?.installedAt ?? 0)
+}
 
 /** 磁碟上可能裝著插件的 id；空目錄沒有東西可以失去，不算。 */
 function pluginIdsOnDisk(pluginsDirectory: string): string[] {
@@ -414,7 +420,7 @@ export class PluginRegistry {
           : !trustedFingerprint ? existing.signatureStatus === 'valid' ? 'key-changed' : 'unsigned-to-signed'
             : trustedFingerprint === signature.fingerprint ? 'unchanged' : 'key-changed'
         : existing?.signatureStatus === 'valid' || trustedFingerprint ? 'signed-to-unsigned' : 'unchanged'
-    const requiresSignatureConfirmation = signatureChange === 'key-changed' || signatureChange === 'signed-to-unsigned'
+    const requiresSignatureConfirmation = unknownOwner || signatureChange === 'key-changed' || signatureChange === 'signed-to-unsigned'
     return this.keepPlan({
       kind,
       pluginId: manifest.id,
@@ -511,7 +517,7 @@ export class PluginRegistry {
     const pluginDirectory = path.join(this.pluginsDirectory, pluginId)
     const versionDirectory = path.join(pluginDirectory, manifest.version)
     const stagingDirectory = path.join(pluginDirectory, `.staging-${this.createToken()}`)
-    const backupDirectory = path.join(pluginDirectory, `.backup-${this.createToken()}`)
+    let backupDirectory = ''
     let backedUpExisting = false
     let stagedInstalled = false
     let entry: PluginRegistryEntry
@@ -520,6 +526,15 @@ export class PluginRegistry {
       ensureDirectory(this.pluginsDirectory)
       assertSafeExistingDirectory(this.pluginsDirectory)
       const registry = readRegistry(this.registryPath)
+      const previousEntry = registry.entries[pluginId]
+      // 規劃之後紀錄才變得看不懂：使用者還沒確認過要交給這個套件。
+      if (!previousEntry && Object.hasOwn(registry.raw.plugins, pluginId) && !prepared.publicPlan.requiresSignatureConfirmation) {
+        return { ok: false, error: 'plan_not_found' }
+      }
+      // 上一次移除還沒復原（檔案被占用）時裝新的，會把保留的資料留在殘留目錄裡。
+      if (this.removals(pluginId).some(({ directory, installation }) => installation === installationOf(previousEntry) && this.hasCode(directory, previousEntry?.currentVersion))) {
+        return { ok: false, error: 'install_failed' }
+      }
       // 先有清單才有插件目錄：第一次安裝中斷後，才不會被看成清單遺失。
       if (!fs.existsSync(this.registryPath)) atomicWriteJson(this.registryPath, registry.raw)
       ensureDirectory(pluginDirectory)
@@ -536,13 +551,16 @@ export class PluginRegistry {
         ensureDirectory(path.dirname(output))
         fs.writeFileSync(output, bytes, { flag: 'wx', mode: 0o600 })
       }
-      if (existingTarget) {
+      // 不是目前版本的同名目錄是舊殘留，沒有東西需要還原。
+      if (existingTarget && previousEntry && previousEntry.currentVersion !== manifest.version) {
+        fs.rmSync(versionDirectory, { recursive: true, force: true })
+      } else if (existingTarget) {
+        backupDirectory = path.join(pluginDirectory, `.backup-${installationOf(previousEntry)}.${this.createToken()}`)
         renameSyncWithRetry(versionDirectory, backupDirectory)
         backedUpExisting = true
       }
       renameSyncWithRetry(stagingDirectory, versionDirectory)
       stagedInstalled = true
-      const previousEntry = registry.entries[pluginId]
       const signatureFingerprint = prepared.publicPlan.developerMode
         ? undefined
         : prepared.publicPlan.signatureStatus === 'valid' ? prepared.publicPlan.signatureFingerprint : undefined
@@ -592,13 +610,17 @@ export class PluginRegistry {
     } catch {
       return { ok: false, error: 'registry_unavailable' }
     }
-    const entry = registry.entries[pluginId]
-    if (!entry) return { ok: false, error: 'plugin_not_found' }
+    if (!Object.hasOwn(registry.raw.plugins, pluginId)) return { ok: false, error: 'plugin_not_found' }
     const pluginDirectory = path.join(this.pluginsDirectory, pluginId)
-    const removalDirectory = path.join(this.pluginsDirectory, `.${pluginId}.removing-${entry.installedAt}.${this.createToken()}`)
+    const removalDirectory = path.join(this.pluginsDirectory, `.${pluginId}.removing-${installationOf(registry.entries[pluginId])}.${this.createToken()}`)
     let movedPluginDirectory = false
     try {
       assertSafeExistingDirectory(this.pluginsDirectory)
+      // 目錄已經不在，就只剩清單要改。
+      if (fs.lstatSync(pluginDirectory, { throwIfNoEntry: false }) === undefined) {
+        writeRegistryEntry(this.registryPath, registry, pluginId, null)
+        return { ok: true, value: { removed: true, keptData: keepData } }
+      }
       assertSafeExistingDirectory(pluginDirectory)
       const existingDataNames = PLUGIN_STORAGE_DIRECTORY_NAMES.filter(name => fs.existsSync(path.join(pluginDirectory, name)))
       for (const name of existingDataNames) {
@@ -664,37 +686,48 @@ export class PluginRegistry {
       const { raw, entries } = readRegistry(this.registryPath)
       const names = fs.readdirSync(this.pluginsDirectory)
       for (const id of names) {
-        if (isPluginId(id)) this.attempt(() => this.sweepPluginDirectory(path.join(this.pluginsDirectory, id), entries[id]?.currentVersion))
+        if (isPluginId(id)) this.attempt(() => this.sweepPluginDirectory(path.join(this.pluginsDirectory, id), entries[id]))
       }
-      for (const name of names) {
-        const [, id, installedAt] = REMOVING_DIRECTORY.exec(name) ?? []
-        if (!isPluginId(id)) continue
-        const directory = path.join(this.pluginsDirectory, name)
-        if (!Object.hasOwn(raw.plugins, id)) discardDirectory(directory)
-        else this.attempt(() => {
-          const entry = entries[id]
-          // 屬於更早一次安裝的殘留不能搬進現在這次，否則已刪除的資料會復活。
-          if (entry && installedAt !== undefined && Number(installedAt) !== entry.installedAt) return
-          if (isRealDirectory(directory) && !this.hasCode(path.join(this.pluginsDirectory, id), entry?.currentVersion)
-            && this.hasCode(directory, entry?.currentVersion)) {
-            this.undoRemoval(path.join(this.pluginsDirectory, id), directory)
+      for (const id of new Set(names.map(name => REMOVING_DIRECTORY.exec(name)?.[1]).filter(isPluginId))) {
+        const removals = this.removals(id)
+        if (!Object.hasOwn(raw.plugins, id)) {
+          for (const { directory } of removals) discardDirectory(directory)
+          continue
+        }
+        const entry = entries[id]
+        // 只搬回屬於現在這次安裝的，否則已刪除的資料會復活；舊版沒寫是哪一次，只有唯一一個時才認得出來。
+        const own = removals.find(removal => removal.installation === installationOf(entry))
+          ?? (entry && removals.length === 1 && removals[0]!.installation === undefined ? removals[0] : undefined)
+        if (own) this.attempt(() => {
+          const pluginDirectory = path.join(this.pluginsDirectory, id)
+          if (!this.hasCode(pluginDirectory, entry?.currentVersion) && this.hasCode(own.directory, entry?.currentVersion)) {
+            this.undoRemoval(pluginDirectory, own.directory)
           }
         })
       }
     } catch {}
   }
 
-  /** 目前版本的目錄還在時 `.backup-` 才多餘；不在就是更新中斷，備份是唯一一份，放回原位。 */
-  private sweepPluginDirectory(pluginDirectory: string, currentVersion: string | undefined): void {
+  /** 這個插件沒做完的移除，與各自屬於哪一次安裝。 */
+  private removals(pluginId: string): { directory: string; installation: string | undefined }[] {
+    return fs.readdirSync(this.pluginsDirectory).flatMap(name => {
+      const [, id, installation] = REMOVING_DIRECTORY.exec(name) ?? []
+      return id === pluginId ? [{ directory: path.join(this.pluginsDirectory, name), installation }] : []
+    })
+  }
+
+  /** `.backup-` 屬於清單目前記的那次安裝，就是重裝還沒提交，要換回來；不屬於就是已提交，只有目前版本不在時才是唯一一份。 */
+  private sweepPluginDirectory(pluginDirectory: string, entry: PluginRegistryEntry | undefined): void {
     if (!isRealDirectory(pluginDirectory)) return
     for (const child of fs.readdirSync(pluginDirectory)) {
       const directory = path.join(pluginDirectory, child)
       if (child.startsWith('.staging-')) discardDirectory(directory)
-      else if (child.startsWith('.backup-') && currentVersion !== undefined && isRealDirectory(directory)) {
-        const current = path.join(pluginDirectory, currentVersion)
-        if (isRealDirectory(current)) discardDirectory(directory)
-        else renameSyncWithRetry(directory, current)
-      }
+      const backup = BACKUP_DIRECTORY.exec(child)
+      if (!backup || !entry || !isRealDirectory(directory)) continue
+      const current = path.join(pluginDirectory, entry.currentVersion)
+      if (backup[1] === installationOf(entry)) discardDirectory(current)
+      if (isRealDirectory(current)) discardDirectory(directory)
+      else renameSyncWithRetry(directory, current)
     }
   }
 
