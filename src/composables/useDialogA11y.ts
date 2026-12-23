@@ -79,13 +79,13 @@ export function useDialogA11y(options: DialogA11yOptions) {
       inerted = []
       return
     }
-    const scope = options.scope?.value
-    const parent = scope?.parentElement
-    if (!scope || !parent) return
-    for (const sibling of Array.from(parent.children) as HTMLElement[]) {
-      if (sibling === scope) continue
-      inerted.push({ el: sibling, had: sibling.hasAttribute('inert') })
-      sibling.setAttribute('inert', '')
+    // 遮罩可能掛在別處，所以從它往上每一層的旁支都要停用，不只同一層。
+    for (let node = options.scope?.value; node?.parentElement && node !== document.body; node = node.parentElement) {
+      for (const sibling of Array.from(node.parentElement.children) as HTMLElement[]) {
+        if (sibling === node) continue
+        inerted.push({ el: sibling, had: sibling.hasAttribute('inert') })
+        sibling.setAttribute('inert', '')
+      }
     }
   }
 

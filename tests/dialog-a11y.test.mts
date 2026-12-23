@@ -29,7 +29,7 @@ test('focusable selector covers inputs, selects, links and tabindex but not disa
   }
 })
 
-// 遮罩範圍：Dialog 掛到面板根元素，不受所在卡片（position: relative）或捲動區裁切。
+// 遮罩範圍：Dialog 掛到面板的專用掛載點，不受所在卡片（position: relative）或捲動區裁切。
 
 test('a dialog teleports to the panel host unless it is nested in another dialog', () => {
   const host = { id: 'panel' }
@@ -39,13 +39,17 @@ test('a dialog teleports to the panel host unless it is nested in another dialog
   assert.equal(dialogTeleportTarget(undefined, false), null)
 })
 
-test('the panel provides its root as the dialog host and Dialog teleports its scrim there', () => {
+test('the dialog host is an element of its own with no Vue children, and Dialog teleports its scrim there', () => {
   const read = (name: string) => readFileSync(new URL(`../src/components/${name}`, import.meta.url), 'utf8')
   const dialog = read('ui/Dialog.vue')
   assert.match(dialog, /<Teleport :to="teleportTarget \?\? 'body'" :disabled="!teleportTarget">\s*<Transition name="dialog">\s*<div v-if="open" ref="scopeRef" class="scrim"/)
   assert.match(dialog, /provide\(DIALOG_NESTED_KEY, true\)/)
-  assert.match(read('StatusPanel.vue'), /provide\(DIALOG_HOST_KEY, panelRoot\)/)
-  assert.match(read('StatusPanel.vue'), /<div ref="panelRoot" class="status-panel"/)
+  // 掛進 Vue 會增減子節點的元素，切換頁面時 insertBefore 會拿到已移除的節點，整個面板變空白。
+  const panel = read('StatusPanel.vue')
+  const host = /provide\(DIALOG_HOST_KEY, (\w+)\)/.exec(panel)?.[1]
+  assert.ok(host)
+  assert.match(panel, new RegExp(`<div ref="${host}" class="dialog-host" />\\s*</div>\\s*</template>`))
+  assert.match(read('StatusPanel.css'), /\.dialog-host \{\s*display: contents;/)
 })
 
 

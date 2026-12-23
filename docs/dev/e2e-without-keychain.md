@@ -60,6 +60,15 @@ node scripts/e2e-plugin-data.mjs       # 一律螢幕外；結束時刪除暫存
 
 安裝 `docs/plugins/examples/usage-card` 與兩個臨時探測插件，送入一個假回合與一筆假的 Claude 用量紀錄，確認面板頁與 Worker 都收到通知並讀得到、內容不含 session id 與專案名稱、切換語言會通知，以及沒宣告權限的插件讀不到也收不到。加上 `--screenshot <檔案>` 可存下範例面板的畫面。額度因隔離環境沒有登入，只驗證到「未登入」。
 
+## 畫面版面驗收
+
+```bash
+pnpm exec vite build
+node scripts/e2e-ui-layout.mjs         # 一律螢幕外；結束時刪除暫存 root
+```
+
+以 Esc 與關閉按鈕關掉主題編輯器後返回，確認面板仍有內容且沒有 Vue 錯誤；再對權限泡泡送入長短不同的假請求，量測有無鍵盤提示、單筆與多筆時指令是否可見、按鈕是否完整可按，以及展開清單時不能核准。
+
 ## CI 冒煙測試
 
 CI 與本機都用 `scripts/ci-smoke-electron.mjs` 確認建置出的 app 真的能跑起來（script 名稱 `pnpm run test:smoke`）：

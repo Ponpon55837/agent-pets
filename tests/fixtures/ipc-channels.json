@@ -16,6 +16,7 @@
   "completePluginFeed": ["invoke","plugin-feed-complete","pet"],
   "createUserPanelTheme": ["invoke","panel-theme-user-create","panel"],
   "decidePermission": ["invoke","permission-decide","app"],
+  "reportShownPermission": ["send","permission-shown","pet"],
   "deleteUserPanelTheme": ["invoke","panel-theme-user-delete","panel"],
   "diagnoseAdapter": ["invoke","adapter-diagnose","panel"],
   "duplicateUserPanelTheme": ["invoke","panel-theme-user-duplicate","panel"],

@@ -41,7 +41,7 @@ useDialogA11y({
 
 const describedBy = computed(() => (props.description ? descriptionId : undefined))
 
-// 遮罩掛到面板根元素，才不會被所在卡片或捲動區裁切。
+// 遮罩掛到面板的對話框掛載點，才不會被所在卡片或捲動區裁切。
 const host = inject(DIALOG_HOST_KEY, null)
 const nested = inject(DIALOG_NESTED_KEY, false)
 provide(DIALOG_NESTED_KEY, true)

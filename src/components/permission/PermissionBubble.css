@@ -27,11 +27,18 @@
   flex: none;
 }
 
-.permission-request > .permission-details {
+/* 內容排在按鈕前面並保底一行：空間再少，先被裁掉的也是「允許」，不會是要允許的內容。 */
+.permission-request > .permission-request-body {
   flex: 0 1 auto;
-  min-height: 0;
+  min-height: calc(var(--font-sm) * var(--leading-normal));
+  margin-bottom: var(--space-1);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.permission-request > .permission-queue {
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .permission-request.risk-high {
@@ -82,7 +89,7 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
-  margin: var(--space-2) 1px;
+  margin: var(--space-1) 1px;
 }
 
 .permission-request-heading strong {
@@ -146,9 +153,9 @@
   display: block;
 }
 
-.permission-keyboard-hint.holding {
-  color: var(--state-warn-bright);
-  font-weight: var(--weight-bold);
+.permission-request :deep(.permission-button.allow.holding) {
+  background: var(--surface-raised-hover);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .permission-sr-only {

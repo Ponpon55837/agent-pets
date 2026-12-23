@@ -13,6 +13,7 @@ on:
       - 'scripts/ci-*.mjs'
       - 'scripts/e2e-isolated-electron.mjs'
       - 'scripts/e2e-plugin-data.mjs'
+      - 'scripts/e2e-ui-layout.mjs'
       - 'electron/plugin-data/**'
       - 'scripts/lib/**'
       - 'electron/port-inventory*.ts'
@@ -77,6 +78,8 @@ jobs:
       - run: pnpm run test:smoke ${{ runner.os == 'macOS' && '--tolerate-quit-hang' || '' }}
       # 插件讀取用量、額度、回合與語言：真實的 Worker、面板與主程序
       - run: node scripts/e2e-plugin-data.mjs
+      # 對話框掛載與權限泡泡版面：字型與捲軸寬度因平台而異
+      - run: node scripts/e2e-ui-layout.mjs
 
   # 以下 job 只在排程與手動觸發時跑（要打包、sudo、docker、WSL），不拖慢 pull request。
   packaged:

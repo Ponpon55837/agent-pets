@@ -9,6 +9,8 @@ import { permissionSourceName } from '#src/utils/permission-source.ts'
 const props = defineProps<{
   request: PermissionRequestView
   idPrefix: string
+  /** 不截斷也不提供展開，由外層捲動。 */
+  full?: boolean
 }>()
 
 const expanded = ref(false)
@@ -29,16 +31,16 @@ function copy(): Promise<void> {
 </script>
 
 <template>
-  <div class="permission-details" :class="{ expanded }">
-    <p :id="`${idPrefix}-description`" class="permission-details-summary">{{ request.description }}</p>
+  <div class="permission-details" :class="{ expanded, full }">
     <pre v-if="hasDetails" class="permission-details-code" tabindex="0" :aria-label="t('permission.argumentsLabel')">{{ detailText }}</pre>
+    <p :id="`${idPrefix}-description`" class="permission-details-summary">{{ request.description }}</p>
     <p v-if="request.truncated" class="permission-details-truncated">
       {{ t('permissionWarning', { count: request.truncatedChars, source: permissionSourceName(request.agentId) }) }}
     </p>
     <div class="permission-details-tools">
       <!-- raw-control: 權限泡泡內的文字連結；有框的 Button 會和允許／拒絕按鈕搶視覺層級 -->
       <button
-        v-if="canExpand"
+        v-if="canExpand && !full"
         type="button"
         class="permission-details-link"
         :aria-expanded="expanded"
@@ -113,6 +115,15 @@ function copy(): Promise<void> {
 .permission-details.expanded .permission-details-code {
   max-height: 9.5em;
   overflow: auto;
+}
+
+.permission-details.full .permission-details-summary,
+.permission-details.full .permission-details-truncated {
+  -webkit-line-clamp: unset;
+}
+
+.permission-details.full .permission-details-code {
+  max-height: none;
 }
 
 .permission-details-tools {

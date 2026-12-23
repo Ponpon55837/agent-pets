@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { t, tPlural } from '#src/i18n.ts'
 import { alsoAnswerableKey, permissionSourceName } from '#src/utils/permission-source.ts'
@@ -40,6 +40,8 @@ function decide(decision: 'allow_once' | 'deny', viaKeyboard = false): void {
   const current = request.value
   if (!current || current.status !== 'pending') return
   if (!current.allowedDecisions.includes(decision)) return
+  // 清單會取代請求內容；看不到指令時不能允許。
+  if (decision === 'allow_once' && queueShown.value) return
   // Denying is always safe, so the keyboard may deny straight away.
   if (!armed.value && !(viaKeyboard && decision === 'deny')) return
   void store.decidePermission(current.requestId, decision)
@@ -47,6 +49,7 @@ function decide(decision: 'allow_once' | 'deny', viaKeyboard = false): void {
 
 const queueOpen = ref(false)
 const hasQueue = computed(() => store.permissionRequests.length > 1)
+const queueShown = computed(() => queueOpen.value && hasQueue.value)
 
 function toggleQueue(): void {
   queueOpen.value = !queueOpen.value
@@ -86,6 +89,11 @@ watch(() => request.value?.requestId, (id) => {
   queueOpen.value = false
   if (id) arm()
 }, { immediate: true })
+
+// 全域快捷鍵只能用在使用者看得到、也過了點擊保護的請求。
+const shownRequestId = computed(() => (armed.value && !queueShown.value ? request.value?.requestId ?? null : null))
+watch(shownRequestId, id => store.reportShownPermission(id), { immediate: true })
+onBeforeUnmount(() => store.reportShownPermission(null))
 </script>
 
 <template>
@@ -94,8 +102,9 @@ watch(() => request.value?.requestId, (id) => {
     class="permission-request"
     :class="[`risk-${request.risk}`, { deciding: request.status === 'deciding' }]"
     role="alertdialog"
-    aria-labelledby="permission-request-title"
-    aria-describedby="permission-request-description"
+    :aria-label="queueShown ? t('permission.queueLabel') : undefined"
+    :aria-labelledby="queueShown ? undefined : 'permission-request-title'"
+    :aria-describedby="queueShown ? undefined : 'permission-request-description'"
     data-pet-hit-target="solid"
     @mousedown.stop
     @click.stop
@@ -124,41 +133,46 @@ watch(() => request.value?.requestId, (id) => {
       </Button>
       <span v-else class="permission-request-queue">{{ request.queuePosition }}/{{ request.queueSize }}</span>
     </header>
-    <PermissionQueueOverview v-if="queueOpen && hasQueue" :now="now" />
-    <p class="permission-request-heading">
-      <strong id="permission-request-title">{{ request.action }}</strong>
-      <PermissionRiskBadge :risk="request.risk" :network="request.network" />
-    </p>
-    <PermissionDetails :request="request" id-prefix="permission-request" />
-    <PermissionCountdown :request="request" :now="now" />
-    <p v-if="inlineError" class="permission-request-error" role="alert">{{ inlineError }}</p>
-    <div class="permission-request-actions">
-      <Button
-        ref="denyButton"
-        class="permission-button deny"
-        :disabled="request.status !== 'pending' || !armed"
-        @mousedown.stop
-        @click.stop="decide('deny')"
-      >
-        {{ t('permissionDeny') }}
-        <span v-if="showHotkeys" class="permission-keycaps"><kbd v-for="key in denyKeyCaps" :key="key">{{ key }}</kbd></span>
-      </Button>
-      <Button
-        class="permission-button allow"
-        :disabled="request.status !== 'pending' || !armed || !canAllow"
-        @mousedown.stop
-        @click.stop="decide('allow_once')"
-      >
-        {{ request.status === 'deciding' ? t('sending') : t('permissionAllowOnce') }}
-        <span v-if="showHotkeys" class="permission-keycaps"><kbd v-for="key in allowKeyCaps" :key="key">{{ key }}</kbd></span>
-      </Button>
-    </div>
-    <p v-if="!canAllow" class="permission-request-hint">{{ t('permission.allowNeedsFullView', { source: sourceName }) }}</p>
-    <p v-if="alsoAnswerKey" class="permission-request-hint">{{ t(alsoAnswerKey, { source: sourceName }) }}</p>
-    <p v-if="hotkeyBlocked" class="permission-request-hint">{{ t('permission.hotkeyUnavailable') }}</p>
-    <p class="permission-request-hint permission-keyboard-hint" :class="{ holding: holdProgress }">
-      {{ needsHold ? t('permission.keyboardHint') : t('permission.keyboardHintLow') }}
-    </p>
+    <PermissionQueueOverview v-if="queueShown" :now="now" />
+    <template v-else>
+      <p class="permission-request-heading">
+        <strong id="permission-request-title">{{ request.action }}</strong>
+        <PermissionRiskBadge :risk="request.risk" :network="request.network" />
+      </p>
+      <div class="permission-request-body">
+        <PermissionDetails :request="request" id-prefix="permission-request" full />
+        <p v-if="!canAllow" class="permission-request-hint">{{ t('permission.allowNeedsFullView', { source: sourceName }) }}</p>
+        <p class="permission-request-hint permission-keyboard-hint">
+          {{ needsHold ? t('permission.keyboardHint') : t('permission.keyboardHintLow') }}
+        </p>
+        <p v-if="alsoAnswerKey" class="permission-request-hint">{{ t(alsoAnswerKey, { source: sourceName }) }}</p>
+        <p v-if="hotkeyBlocked" class="permission-request-hint">{{ t('permission.hotkeyUnavailable') }}</p>
+      </div>
+      <p v-if="inlineError" class="permission-request-error" role="alert">{{ inlineError }}</p>
+      <PermissionCountdown v-else :request="request" :now="now" />
+      <div class="permission-request-actions">
+        <Button
+          ref="denyButton"
+          class="permission-button deny"
+          :disabled="request.status !== 'pending' || !armed"
+          @mousedown.stop
+          @click.stop="decide('deny')"
+        >
+          {{ t('permissionDeny') }}
+          <span v-if="showHotkeys" class="permission-keycaps"><kbd v-for="key in denyKeyCaps" :key="key">{{ key }}</kbd></span>
+        </Button>
+        <Button
+          class="permission-button allow"
+          :class="{ holding: holdProgress }"
+          :disabled="request.status !== 'pending' || !armed || !canAllow"
+          @mousedown.stop
+          @click.stop="decide('allow_once')"
+        >
+          {{ request.status === 'deciding' ? t('sending') : t('permissionAllowOnce') }}
+          <span v-if="showHotkeys" class="permission-keycaps"><kbd v-for="key in allowKeyCaps" :key="key">{{ key }}</kbd></span>
+        </Button>
+      </div>
+    </template>
   </section>
 
   <section

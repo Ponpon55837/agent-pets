@@ -33,7 +33,8 @@ import { readStored, writeStored } from '#src/utils/local-storage.ts'
 
 const store = useAgentStore()
 const panelRoot = ref<HTMLElement | null>(null)
-provide(DIALOG_HOST_KEY, panelRoot)
+const dialogHost = ref<HTMLElement | null>(null)
+provide(DIALOG_HOST_KEY, dialogHost)
 const { backdrop: panelThemeBackdrop } = usePanelTheme()
 const settingsShortcut = /Mac/i.test(navigator.platform) ? '\u2318,' : 'Ctrl+,'
 
@@ -316,6 +317,7 @@ onUnmounted(() => {
 
     <SettingsPage v-else v-model:group="settingsGroup" :requested-plugin-id="requestedPluginViewId" :requested-plugin-nonce="pluginViewRequestNonce" />
     <PanelThemeEditor v-if="panelThemeEditorRequest" :key="panelThemeEditorRequest.nonce" :request="panelThemeEditorRequest" @close="closePanelThemeEditor()" />
+    <div ref="dialogHost" class="dialog-host" />
   </div>
 </template>
 

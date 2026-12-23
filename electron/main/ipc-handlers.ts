@@ -135,6 +135,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
 
     permission: createPermissionIpc({
       getPermissionBroker: permission.broker,
+      reportShown: permission.reportShown,
       listAudit: permission.listAudit,
       clearAudit: permission.clearAudit,
     }),
