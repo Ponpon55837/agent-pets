@@ -271,7 +271,7 @@ export function createMainServices(options: MainServicesOptions) {
         preferences.update(patch)
         desktopShell.rebuildTray()
       },
-      isPetVisible: () => Boolean(windows.pet()?.isVisible()),
+      isPetVisible: presence.isPetVisible,
       showPet: presence.showPet,
       hidePet: presence.hidePet,
       openPanel: () => presence.showPanel('restore'),
@@ -303,10 +303,7 @@ export function createMainServices(options: MainServicesOptions) {
     isAppReady: () => app.isReady(),
     powerMonitor,
     preferences: preferences.current,
-    isPetVisible: () => {
-      const pet = windows.pet()
-      return Boolean(pet && !pet.isDestroyed() && pet.isVisible())
-    },
+    isPetVisible: () => presence.isPetVisible(),
     expandPet: () => { if (placement.mode() !== 'normal') placement.applyMode({ mode: 'normal' }) },
     onRequestsChanged: desktopShell.setPermissionRequests,
     onAttentionToggled: visibility.applyMacFullscreenPolicy,
@@ -343,10 +340,7 @@ export function createMainServices(options: MainServicesOptions) {
       log: logMain,
       ownPorts: () => Object.values(servers.ports),
       dndEnabled: () => preferences.current().dndEnabled,
-      isFeedVisible: () => {
-        const pet = windows.pet()
-        return Boolean(pet && !pet.isDestroyed() && pet.isVisible()) && placement.mode() === 'normal' && !visibility.isPetHiddenByFullscreen()
-      },
+      isFeedVisible: () => presence.isPetVisible() && placement.mode() === 'normal' && !visibility.isPetHiddenByFullscreen(),
       rendererOrigin: page.origin,
       submitReaction: presentation.submitPluginReaction,
       sync,
