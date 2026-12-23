@@ -174,15 +174,11 @@ export function useSessionViews(deps: SessionViewsDeps) {
     familyLines,
     isMultiPet,
     scaledW,
-    scaledH,
     highestPrioritySession,
     currentState,
-    currentSource,
-    currentFamilyKey,
     activePetId,
     activityText,
     permissionNotice,
     dismissPermissionNotice,
-    resizePetWindow,
   }
 }

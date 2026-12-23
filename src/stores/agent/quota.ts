@@ -78,7 +78,6 @@ export function useQuota() {
   const quotaLoading = ref(false)
   const quotaError = ref('')
   const quotaThrottleSec = ref<number | null>(null)
-  const quotaCheckedAt = ref(0)
   const quotaStaleSignal = ref(0)
   let quotaRequestedAt = 0
 
@@ -160,7 +159,6 @@ export function useQuota() {
       if (!setQuotaUsage(usage)) {
         quotaError.value = 'Quota service returned invalid data.'
       }
-      quotaCheckedAt.value = Date.now()
       return quotaUsage.value
     } catch (error) {
       quotaError.value = translateBackendError(error instanceof Error ? error.message : t('quotaLoadFailed'))
@@ -175,7 +173,6 @@ export function useQuota() {
     quotaLoading,
     quotaError,
     quotaThrottleSec,
-    quotaCheckedAt,
     quotaByFamily,
     quotaStaleSignal,
     quotaForecast,

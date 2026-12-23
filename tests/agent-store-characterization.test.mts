@@ -101,15 +101,15 @@ function permissionRequest(requestId: string, patch: Partial<PermissionRequestVi
 
 const EXPECTED_ACTIONS = [
   'addProjectPet', 'applyDesktopPreferences', 'backToSessions', 'canSwitchToSessionApp', 'cleanupStale',
-  'clearOfflineSessions', 'clearPresentation', 'clearUnreadResults', 'closePanel', 'closeProjectMcpPanel',
+  'clearOfflineSessions', 'clearUnreadResults', 'closePanel', 'closeProjectMcpPanel',
   'closeSetupWizard', 'completePluginFeed', 'decidePermission', 'dismissPermissionNotice', 'dismissPermissionOutcome',
-  'dismissToast', 'getPetForFamily', 'getPresentationStatus', 'handleAchievementUnlocked', 'handleEvent',
+  'dismissToast', 'getPresentationStatus', 'handleAchievementUnlocked', 'handleEvent',
   'handlePanelOpened', 'handlePluginFeedItem', 'handlePluginSkinsChanged', 'handlePresentationIntent',
-  'handleProgressionAwarded', 'handleSuccessTimeout', 'initializeAchievements', 'initializeDesktopPreferences',
+  'handleProgressionAwarded', 'initializeAchievements', 'initializeDesktopPreferences',
   'initializePermissionRequests', 'initializePetWindowMode', 'initializeProgression', 'loadPets', 'markPetInteraction', 'onCue',
   'openLoginItemsSettings', 'openPluginFeedLink', 'openProjectMcpPanel', 'openSettings', 'openSetupWizard', 'patPet',
   'pauseToast', 'quotaForecast', 'refreshProjectPets', 'refreshQuota', 'removePet', 'removeProjectPet', 'removeSession', 'renamePet',
-  'resetMood', 'resizePetWindow', 'restoreSessionSnapshot', 'resumeToast', 'runSessionJump', 'sessionByKey',
+  'resetMood', 'restoreSessionSnapshot', 'resumeToast', 'runSessionJump', 'sessionByKey',
   'setAchievementsEnabled', 'setAchievementsSnapshot', 'setActivityBubbleEnabled', 'setAmbientEnabled',
   'setBubbleEnabled', 'setCaptureExclusionEnabled', 'setClaudePermissionRespondEnabled',
   'setClaudePermissionWaitSeconds', 'setCompletionMarkersEnabled', 'setDndEnabled',
@@ -126,18 +126,18 @@ const EXPECTED_STATE = [
   'achievementUnlock', 'achievements', 'achievementsEnabled', 'activePetId', 'activeSessions', 'activityBubbleActive',
   'activityBubbleEnabled', 'activityText', 'ambientActive', 'ambientEnabled', 'bubbleActive', 'bubbleEnabled',
   'captureExclusionEnabled', 'claudePermissionRespondEnabled', 'claudePermissionWaitSeconds',
-  'completionMarkersEnabled', 'currentFamilyKey', 'currentSource', 'currentState', 'defaultPetId',
+  'completionMarkersEnabled', 'currentState', 'defaultPetId',
   'desktopPreferencesReady', 'desktopVisibilityCapabilities', 'dndEnabled', 'edgeModeEnabled', 'familyLines',
   'familyPetIds', 'fullscreenAutoHideEnabled', 'hasQuotaCapableSessions', 'hasSuccessSessions',
   'highestPrioritySession', 'isDragging', 'isMultiPet', 'launchAtStartup', 'launchAtStartupStatus',
   'launchAtStartupSupported', 'levelUpEvent', 'mood', 'moodVisualsEnabled', 'multiPetEnabled', 'notificationsEnabled',
-  'panelOpenCount', 'panelPinned', 'panelRoute', 'panelView', 'permissionBubbleActive', 'permissionBubbleEnabled',
+  'panelOpenCount', 'panelPinned', 'panelView', 'permissionBubbleActive', 'permissionBubbleEnabled',
   'permissionNotice', 'permissionOutcome', 'permissionRequest', 'permissionRequests', 'petScale', 'petWindowMode',
   'pets', 'petsLoaded', 'pluginFeedItem', 'pluginFeedUnreadCount', 'presentationMcpEnabled', 'presentationReaction',
   'presentationSay', 'progression', 'projectPets', 'projectPetsEnabled', 'projectPetsError', 'projectPetsLoading',
-  'quotaByFamily', 'quotaCheckedAt', 'quotaError', 'quotaLoading', 'quotaRefreshMs', 'quotaSettleDelayMs',
+  'quotaByFamily', 'quotaError', 'quotaLoading', 'quotaRefreshMs', 'quotaSettleDelayMs',
   'quotaSettleMinIntervalMs', 'quotaStaleSignal', 'quotaThrottleSec', 'quotaUsage', 'reactionsActive',
-  'reactionsEnabled', 'recentAwards', 'rightClickHideEnabled', 'scaledH', 'scaledW', 'selectedPet',
+  'reactionsEnabled', 'recentAwards', 'rightClickHideEnabled', 'scaledW', 'selectedPet',
   'sessionJumpEnabled', 'sessionJumpSwitchAppEnabled', 'sessionList', 'sessions', 'shimejiEnabled',
   'showProjectMcpPanel', 'showWizard', 'soundEnabled', 'soundOnError', 'soundOnPermission', 'soundOnSuccess',
   'soundVolume', 'toast', 'toastPaused', 'toastRemainingMs', 'unreadResults', 'visiblePets',
@@ -342,8 +342,7 @@ test('sessions are created, updated in place, ranked and removed by the integrat
   store.handleEvent(event('two', 'waiting-permission', { source: 'codex' }))
   assert.equal(store.sessionList.length, 2)
   assert.equal(store.currentState, 'waiting-permission')
-  assert.equal(store.currentSource, 'codex')
-  assert.equal(store.currentFamilyKey, 'codex')
+  assert.equal(store.highestPrioritySession?.source, 'codex')
 
   store.handleEvent(event('one', 'tool-running', { toolName: 'Read' }))
   const one = store.sessionByKey('claude:one')
@@ -434,7 +433,7 @@ test('the two sweep entry points are the same sweep', () => {
   store.cleanupStale()
   assert.equal(store.sessionByKey('claude:done')?.state, 'idle')
   tick(SESSION_STALE_MS)
-  store.handleSuccessTimeout()
+  store.cleanupStale()
   assert.equal(store.sessionByKey('claude:quiet')?.state, 'offline')
   assert.equal(store.sessionByKey('claude:done')?.state, 'offline')
 })
@@ -442,10 +441,10 @@ test('the two sweep entry points are the same sweep', () => {
 test('success turns idle after the display window, and a restored snapshot never overwrites live data', () => {
   const { store, tick } = open()
   store.handleEvent(event('done', 'success'))
-  store.handleSuccessTimeout()
+  store.cleanupStale()
   assert.equal(store.sessionByKey('claude:done')?.state, 'success')
   tick(60_000)
-  store.handleSuccessTimeout()
+  store.cleanupStale()
   assert.equal(store.sessionByKey('claude:done')?.state, 'idle')
 
   const now = Date.now()
@@ -576,7 +575,6 @@ test('the active pet follows a known routed pet, then the family override (visib
   assert.equal(store.activePetId, 'cat')
   store.handleEvent(event('c1', 'idle', { source: 'codex' }))
   store.handleEvent(event('k1', 'error'))
-  assert.equal(store.getPetForFamily('claude'), 'aang-airbender')
   assert.equal(store.activePetId, 'aang-airbender')
   assert.deepEqual(store.familyLines.map(line => [line.key, line.petId]), [['codex', 'cat'], ['claude', 'aang-airbender']])
   assert.deepEqual(store.getPresentationStatus().activePets.map(pet => pet.name), ['Cat', 'Aang'])

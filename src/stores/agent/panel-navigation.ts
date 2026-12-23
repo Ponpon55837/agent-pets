@@ -66,7 +66,6 @@ export function usePanelNavigation() {
   }
 
   return {
-    panelRoute,
     panelView,
     showWizard,
     showProjectMcpPanel,

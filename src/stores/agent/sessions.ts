@@ -219,11 +219,9 @@ export function useSessions(deps: SessionsDeps) {
   }
 
   return {
-    sessionIndex,
     handleEvent,
     cleanupStale: sweepQuietSessions,
     restoreSessionSnapshot,
-    handleSuccessTimeout: sweepQuietSessions,
     removeSession: forgetSession,
     clearOfflineSessions,
     settleWaitingPermission,
