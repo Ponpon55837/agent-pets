@@ -3,7 +3,7 @@ import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { consumeWindow, findExactEntry, localPortsGateError, type PluginLocalPortsContext } from './plugin-local-ports-shared.ts'
 import type { LocalPortTokenClaim, LocalPortTokenSigner } from './plugin-local-ports-token.ts'
 import type { PortInventoryListOptions } from './port-inventory.ts'
-import type { ProcessControl } from './port-inventory-process-control.ts'
+import type { ProcessControl, ProcessTarget } from './port-inventory-process-control.ts'
 import type { SlidingWindowLimiter } from './sliding-window-limiter.ts'
 
 export const PLUGIN_LOCAL_PORTS_TERMINATE_PER_WINDOW = 10
@@ -175,8 +175,17 @@ export class PluginLocalPortTerminator {
     if (fresh.kind !== 'match') return fail(REVALIDATION_FAILURE[fresh.kind])
     if (this.isProtected(fresh.entry)) return fail('process_protected')
     const pid = claim.pid as number
-    const startedAt = claim.startedAt as number
-    let exited = await this.signalAndWait(pid, startedAt, false)
+    // 兩段結束共用同一個目標，結束流程的每條路徑都要關閉它。
+    const target = this.options.processControl.target(pid, claim.startedAt as number)
+    try {
+      return await this.endProcess(pluginId, claim, target, pid)
+    } finally {
+      target.close()
+    }
+  }
+
+  private async endProcess(pluginId: string, claim: LocalPortTokenClaim, target: ProcessTarget, pid: number): Promise<PluginPortTerminateResult> {
+    let exited = await this.signalAndWait(target, pid, false)
 
     if (!exited) {
       const pending = await this.revalidate(claim)
@@ -190,7 +199,7 @@ export class PluginLocalPortTerminator {
         else if (again.kind !== 'match') return fail(REVALIDATION_FAILURE[again.kind])
         else if (this.isProtected(again.entry)) return fail('process_protected')
         else {
-          exited = await this.signalAndWait(pid, startedAt, true)
+          exited = await this.signalAndWait(target, pid, true)
         }
       }
     }
@@ -236,8 +245,8 @@ export class PluginLocalPortTerminator {
     return PROTECTION_RULES.some(rule => rule(entry, own))
   }
 
-  private async signalAndWait(pid: number, startedAt: number, force: boolean): Promise<boolean> {
-    const outcome = await this.options.processControl.signal(pid, startedAt, force)
+  private async signalAndWait(target: ProcessTarget, pid: number, force: boolean): Promise<boolean> {
+    const outcome = await target.signal(force)
     return outcome === 'gone' || await this.waitForExit(pid)
   }
 

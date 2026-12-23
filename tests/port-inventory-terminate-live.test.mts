@@ -155,9 +155,15 @@ test('process control signals only the process whose start time matches, and the
   assert.equal((await read())?.startedAt, first.startedAt)
   if (process.platform === 'linux') assert.equal(first.startedAt % 10, 0, 'Linux start times come from /proc ticks, not whole seconds')
   const control = createProcessControl()
-  assert.equal(await control.signal(pid, first.startedAt + 1000, true), 'gone')
+  const stale = control.target(pid, first.startedAt + 1000)
+  const target = control.target(pid, first.startedAt)
+  t.after(() => {
+    stale.close()
+    target.close()
+  })
+  assert.equal(await stale.signal(true), 'gone')
   assert.equal(control.isAlive(pid), true)
-  assert.equal(await control.signal(pid, first.startedAt, true), 'sent')
+  assert.equal(await target.signal(true), 'sent')
   await server.exited
   assert.equal(control.isAlive(pid), false)
 })
