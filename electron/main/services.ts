@@ -134,6 +134,7 @@ export function createMainServices(options: MainServicesOptions) {
       petCreated: () => visibility.onPetCreated(),
       petReady: () => { void plugins.sync() },
       petLoaded: () => placement.broadcastMode(),
+      petPageLost: () => permission.reportShown(null),
       petVisibilityChanged: () => {
         plugins.suite()?.feed.onVisibilityChanged()
         desktopShell.rebuildTray()

@@ -86,7 +86,7 @@ export function createPermissionService(deps: PermissionServiceDeps): Permission
     if (toggled) deps.onAttentionToggled()
     deps.onRequestsChanged(listed)
     const hotkeyInfo = deps.isAppReady()
-      ? hotkeys.sync(listed[0], shownRequestId !== null && listed[0]?.requestId === shownRequestId && deps.isPetVisible())
+      ? hotkeys.sync(listed[0], deps.preferences().permissionBubbleEnabled && deps.isPetVisible() && listed[0]?.requestId === shownRequestId)
       : null
     deps.broadcast(attachHotkeyInfo(listed, hotkeyInfo))
   }

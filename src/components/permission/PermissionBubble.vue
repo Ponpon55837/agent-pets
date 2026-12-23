@@ -140,7 +140,7 @@ onBeforeUnmount(() => store.reportShownPermission(null))
         <PermissionRiskBadge :risk="request.risk" :network="request.network" />
       </p>
       <div class="permission-request-body">
-        <PermissionDetails :request="request" id-prefix="permission-request" full />
+        <PermissionDetails :request="request" id-prefix="permission-request" />
         <p v-if="!canAllow" class="permission-request-hint">{{ t('permission.allowNeedsFullView', { source: sourceName }) }}</p>
         <p class="permission-request-hint permission-keyboard-hint">
           {{ needsHold ? t('permission.keyboardHint') : t('permission.keyboardHintLow') }}

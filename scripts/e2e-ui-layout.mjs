@@ -16,7 +16,8 @@ const checks = []
 const app = createIsolatedApp()
 const release = guard(() => app.close(), { watchdogMs: 120_000, onWatchdog: () => console.error('watchdog fired') })
 const debugPort = await freePort()
-const run = app.start(['--offscreen', '--hook-port-base', String(HOOK_PORT_BASE), '--inspect-port', String(await freePort()), '--debug-port', String(debugPort)])
+const inspectPort = await freePort()
+const run = app.start(['--offscreen', '--hook-port-base', String(HOOK_PORT_BASE), '--inspect-port', String(inspectPort), '--debug-port', String(debugPort)])
 const isPet = target => target.type === 'page' && target.url === 'agent-pets://app/index.html'
 const isPanel = target => target.type === 'page' && target.url.endsWith('index.html#panel')
 const waitFor = (name, probe) => run.waitFor(name, () => Promise.resolve().then(probe).catch(() => null), { timeoutMs: 8_000 })
@@ -88,11 +89,11 @@ async function ask(fields) {
 
 const COMMAND = 'pnpm exec vite build && rm -rf node_modules/.cache/some-long-directory'
 const CASES = {
-  'a short command': [{ source: 'claude', permission: 'Bash', detail: 'git status' }],
-  'an ordinary command': [{ source: 'claude', permission: 'Bash', detail: COMMAND }],
-  'a command that needs scrolling': [{ source: 'claude', permission: 'Bash', detail: `${COMMAND} && `.repeat(3).slice(0, 270) }],
-  'a command too long to allow': [{ source: 'claude', permission: 'Bash', detail: `${COMMAND} && `.repeat(9) }],
-  'a command under a long title': [{ title: 'Remove the build output and every cached file before building the project again', patterns: [COMMAND] }],
+  'a short command': { source: 'claude', permission: 'Bash', detail: 'git status' },
+  'an ordinary command': { source: 'claude', permission: 'Bash', detail: COMMAND },
+  'a command that needs scrolling': { source: 'claude', permission: 'Bash', detail: `${COMMAND} && `.repeat(3).slice(0, 270) },
+  'a command too long to allow': { source: 'claude', permission: 'Bash', detail: `${COMMAND} && `.repeat(9) },
+  'a command under a long title': { title: 'Remove the build output and every cached file before building the project again', patterns: [COMMAND] },
 }
 
 /** 短於這個長度的指令必須整段可見；更長的至少看得到第一行。 */
@@ -137,7 +138,7 @@ async function checkPermissionBubble() {
   for (const locale of ['zh-TW', 'en-US']) {
     await evaluateIn(debugPort, isPanel, `window.electronAPI.setDesktopPreferences({ locale: ${JSON.stringify(locale)}, claudePermissionRespondEnabled: true })`)
     await waitFor(`locale ${locale}`, () => pet.evaluate(`document.documentElement.lang === ${JSON.stringify(HTML_LANG[locale])}`))
-    for (const [name, [first]] of Object.entries(CASES)) {
+    for (const [name, first] of Object.entries(CASES)) {
       for (const queued of [false, true]) {
         const settle = [await ask(first), ...(queued ? [await ask({ title: 'next' }), await ask({ title: 'last' })] : [])]
         await waitFor('bubble', () => pet.evaluate(`document.querySelector('.permission-request-queue')?.textContent.trim().endsWith('/${settle.length}')`))
@@ -149,6 +150,7 @@ async function checkPermissionBubble() {
             seen && seen.command >= 0.99 && seen.buttons && seen.reachable && seen.hint === keyboard, JSON.stringify(seen))
         }
         if (queued) await checkQueueList(pet, locale)
+        else await checkPanelCard(`${locale}: ${name}`)
         for (const done of settle.reverse()) await done()
         await waitFor('bubble gone', () => pet.evaluate(`!document.querySelector('.permission-request .permission-request-queue')`))
       }
@@ -156,6 +158,28 @@ async function checkPermissionBubble() {
   }
   await checkAllowKeyBehindQueue(pet)
   pet.close()
+  await checkCrashedPetPage()
+}
+
+async function checkCrashedPetPage() {
+  await waitFor('no request left', async () => {
+    for (let id = 1; id <= requests; id += 1) {
+      await post(LOCAL_WIRE_PATHS.permissionResolved, { source: 'opencode-cli', instanceId: 'e2e', permissionId: `permission-${id}` }).catch(() => {})
+    }
+    return evaluateIn(debugPort, isPet, `!document.querySelector('.permission-request-queue')`)
+  })
+  await ask({ permission: 'read', title: 'crash' })
+  const main = body => evaluateIn(inspectPort, () => true, `(() => { const { BrowserWindow, globalShortcut } = process.mainModule.require('electron'); ${body} })()`)
+  const registered = () => main(`return globalShortcut.isRegistered('CommandOrControl+Shift+Y')`)
+  if (!await waitFor('shortcut', registered).catch(() => false)) return console.log('SKIP shortcuts are taken on this machine, so a crash cannot be checked')
+  // 頁面重新載入後會自己清掉回報，所以要在當掉的當下檢查。
+  const kept = await main(`
+    const { webContents } = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'agent-pets://app/index.html')
+    return new Promise(resolve => {
+      webContents.once('render-process-gone', () => setTimeout(() => resolve(globalShortcut.isRegistered('CommandOrControl+Shift+Y')), 20))
+      webContents.forcefullyCrashRenderer()
+    })`)
+  check('a crashed pet page keeps no global shortcut', kept === false)
 }
 
 async function checkAllowKeyBehindQueue(pet) {
@@ -175,6 +199,17 @@ async function checkAllowKeyBehindQueue(pet) {
   await pet.evaluate(`document.querySelector('.permission-queue-toggle').click()`)
   await pressKey(pet, 'y')
   check('Y allows the request once it is shown again', await waitFor('decision', deciding).then(() => true, () => false))
+}
+
+async function checkPanelCard(name) {
+  const seen = await waitFor('panel card', () => evaluateIn(debugPort, isPanel, `(() => {
+    const region = document.querySelector('.inline-permission-details')
+    if (!region) return null
+    const box = region.getBoundingClientRect(), text = region.firstElementChild.getBoundingClientRect()
+    const clipped = [...region.querySelectorAll('p, pre')].some(node => node.scrollHeight > node.clientHeight + 1 && getComputedStyle(node).overflowY !== 'auto')
+    return { start: text.top >= box.top, clipped, reachable: region.scrollHeight <= region.clientHeight || getComputedStyle(region).overflowY === 'auto' }
+  })()`)).catch(() => null)
+  check(`${name}, panel card`, seen?.start && !seen.clipped && seen.reachable, JSON.stringify(seen))
 }
 
 async function checkQueueList(pet, locale) {

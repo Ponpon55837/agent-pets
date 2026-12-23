@@ -61,11 +61,12 @@ test('the pet permission bubble never grows past the reserved headroom, so the s
 test('in the pet permission bubble the command comes first in the only region that shrinks', () => {
   const bubble = readFileSync('src/components/permission/PermissionBubble.vue', 'utf8')
   const body = bubble.slice(bubble.indexOf('<div class="permission-request-body">'), bubble.indexOf('class="permission-request-error"'))
-  assert.match(body, /^<div class="permission-request-body">\s*<PermissionDetails [^>]*\bfull \/>/)
+  assert.match(body, /^<div class="permission-request-body">\s*<PermissionDetails [^>]*\/>/)
   const hints = (text: string) => text.split('class="permission-request-hint').length - 1
   assert.ok(hints(body) > 0)
   assert.equal(hints(body), hints(bubble), 'a hint outside the scrolling body takes the room of the command')
   const details = readFileSync('src/components/permission/PermissionDetails.vue', 'utf8')
+  assert.doesNotMatch(details, /line-clamp|max-height|overflow: hidden/, 'text cut off without a scrollbar can be allowed unread')
   assert.ok(details.indexOf('class="permission-details-code"') < details.indexOf('class="permission-details-summary"'))
 })
 
