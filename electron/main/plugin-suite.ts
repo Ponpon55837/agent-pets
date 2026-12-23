@@ -1,3 +1,5 @@
+import { hostDataKindsOf, hostDataNames } from '#shared/utils/plugin-host-data.ts'
+import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
 import { e2eFixtures } from '../e2e-fixtures.ts'
 import { randomUUID } from 'node:crypto'
 import type { App, BrowserWindow, MessageBoxOptions, MessageBoxReturnValue, NativeTheme, SafeStorage, Session, Shell, WebContentsView } from 'electron'
@@ -63,6 +65,9 @@ export interface PluginSuite {
   externalLinks: PluginExternalLinkController
   localPorts: PluginLocalPortsController
   messageGuard: PluginUiMessageGuard
+  /** 只送主題名，而且只送給有權限的插件；資料由插件自己再讀。 */
+  announceData(topic: PluginDataTopic): void
+  announceLocale(locale: AppLocale): void
 }
 
 export interface PluginSuiteDeps {
@@ -91,6 +96,8 @@ export interface PluginSuiteDeps {
   translate(key: TranslationKey, params?: TranslationParams): string
   locale: { readonly value: AppLocale }
   log(level: LogLevel, channel: string, message: string, detail?: unknown): void
+  /** 插件讀取宿主資料；權限與次數已由 broker 檢查，`query` 尚未驗證。 */
+  readData(topic: PluginDataTopic, query: unknown): Promise<unknown> | unknown
   ownPorts(): number[]
   dndEnabled(): boolean
   isFeedVisible(): boolean
@@ -162,10 +169,14 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
     }
     try {
       const name = context.manifest.name[deps.locale.value]
+      const readable = hostDataKindsOf(context.manifest.permissions)
       const { response } = await askUser(deps, {
         type: 'question',
         title: deps.translate('pluginNetworkRequestTitle'),
         message: deps.translate('pluginNetworkRequestMessage', { name, host: decision.host, reason }),
+        ...(readable.length > 0
+          ? { detail: deps.translate('pluginNetworkRequestData', { data: hostDataNames(readable, deps.translate, deps.locale.value) }) }
+          : {}),
         buttons: [deps.translate('pluginNetworkAllow'), deps.translate('pluginNetworkDeny')],
         defaultId: 1,
         cancelId: 1,
@@ -366,6 +377,8 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
     },
     onAgentEmit: (pluginId, event) => live()?.eventSource.emit(pluginId, event) ?? disabled,
     onThemeGet: () => themes.getPluginTheme(),
+    onLocaleGet: () => deps.locale.value,
+    onDataRead: deps.readData,
     onPortsList: async pluginId => {
       const result = await live()?.localPorts.list(pluginId)
       return result?.ok ? result.value : { ok: false, error: result?.error ?? 'disabled' }
@@ -485,6 +498,17 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
   return {
     registry, preferences, secrets, secretConsent, settings, hostGrants: new PluginHostGrantController(), developerWatcher,
     badges, agentStatus, eventSource, network, themes, feed, broker, host, commands, panelView, externalLinks, localPorts, messageGuard,
+    announceData: topic => {
+      for (const [pluginId, context] of contexts.all()) {
+        if (!context.enabled || !context.pluginsEnabled || !context.manifest.permissions[topic]) continue
+        host.notifyDataChanged(pluginId, topic)
+        panelView.notifyDataChanged(pluginId, topic)
+      }
+    },
+    announceLocale: locale => {
+      host.notifyLocaleChanged(locale)
+      panelView.notifyLocaleChanged(locale)
+    },
   }
 }
 

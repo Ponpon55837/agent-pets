@@ -2,6 +2,7 @@ import type { IpcErrorCode } from './ipc.ts'
 import type { PluginErrorCode } from './plugin-errors.ts'
 import type { AppLocale } from './locale.ts'
 import type { PetMotionManifest } from './pet-atlas.ts'
+import type { PluginDataEgress } from '../utils/plugin-host-data.ts'
 
 export type PluginLocalizedText = Record<AppLocale, string>
 
@@ -210,6 +211,9 @@ export interface PluginManifest {
     }
     storage?: boolean
     agentStatus?: boolean
+    usage?: boolean
+    quota?: boolean
+    turns?: boolean
     localPorts?: PluginLocalPortsPermission
   }
   contributes: PluginContributions
@@ -302,6 +306,8 @@ interface PluginInstallPlanBase {
   previousVersion?: string
   addedPermissions: string[]
   requiresReconsent: boolean
+  /** 這次安裝之後，插件拿得到的資料新多了哪些可能的去處；沒有就省略。 */
+  dataEgress?: PluginDataEgress
   signatureStatus?: 'unsigned' | 'valid'
   signatureFingerprint?: string
   previousTrustedFingerprint?: string

@@ -2,6 +2,14 @@
 import type { AgentFamilyKey, QuotaFamilyKey } from './agent.ts'
 import type { QuotaErrorKind } from './quota.ts'
 
+/** 會通知「有變」的資料；名稱同時是權限鍵。 */
+export const PLUGIN_DATA_TOPICS = ['usage', 'quota', 'turns'] as const
+export type PluginDataTopic = typeof PLUGIN_DATA_TOPICS[number]
+
+export function isPluginDataTopic(value: unknown): value is PluginDataTopic {
+  return PLUGIN_DATA_TOPICS.includes(value as PluginDataTopic)
+}
+
 export const PLUGIN_USAGE_MAX_DAYS = 366
 /** 每小時資料逐筆加總，範圍越大主程序停得越久；更長的範圍請分次查。 */
 export const PLUGIN_USAGE_MAX_HOURS = 48
@@ -33,8 +41,8 @@ export interface PluginUsageResult {
 }
 
 export interface PluginQuotaWindow {
+  /** `session`、`weekly`，或依序編號的 `other-1`、`other-2`…；服務給的名稱可能含內部代號，不提供。 */
   id: string
-  label: string
   usedPercent: number
   remainingPercent: number
   resetsAt?: string

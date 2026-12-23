@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { getQuotaUsage } from '../electron/quota.ts'
+import { quotaService } from '../electron/quota.ts'
 import { parseClaudeUsage } from '../electron/quota/claude-parse.ts'
 import { parseCodexUsage } from '../electron/quota/codex.ts'
 import { createQuotaService } from '../electron/quota/service.ts'
@@ -186,7 +186,7 @@ test('Codex refresh rewrites only the token fields and keeps every other field o
 
   const before = Date.now()
   // 走 main 實際使用的單一實例，固定 sources 的接線；本檔只有這裡用它，所以沒有舊快取。
-  const result = await getQuotaUsage(false)
+  const result = await quotaService.getUsage(false)
   const codex = provider(result.providers, 'codex')
   assert.equal(codex.error, undefined)
   assert.equal(codex.plan, 'Plus')

@@ -3,6 +3,8 @@ import { isolatePluginContents, PLUGIN_WEB_PREFERENCES, PluginSessionIsolation }
 import type { PluginPanelResult, PluginPanelViewCloseReason } from '#shared/types/plugin.ts'
 import { dispatchPluginUiMessage } from './plugin-ui-messages.ts'
 import { PLUGIN_IPC } from '#shared/ipc/plugin-contract.ts'
+import type { AppLocale } from '#shared/types/locale.ts'
+import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
 import type { PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { layoutPluginPanelView, type PluginPanelInsets, type PluginPanelSize } from './plugin-panel-window.ts'
 import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
@@ -218,9 +220,21 @@ export class PluginPanelViewController<View extends PluginPanelNativeView = Plug
   }
 
   notifyThemeChanged(snapshot: PluginThemeSnapshot): void {
+    this.sendToActive(PLUGIN_IPC.themeChanged.channel, snapshot)
+  }
+
+  notifyLocaleChanged(value: AppLocale): void {
+    this.sendToActive(PLUGIN_IPC.localeChanged.channel, value)
+  }
+
+  notifyDataChanged(pluginId: string, topic: PluginDataTopic): void {
+    if (this.active?.pluginId === pluginId) this.sendToActive(PLUGIN_IPC.dataChanged.channel, topic)
+  }
+
+  private sendToActive(channel: string, value: unknown): void {
     const contents = this.active?.view.webContents
     if (!contents || contents.isDestroyed()) return
-    try { contents.send(PLUGIN_IPC.themeChanged.channel, snapshot) } catch {}
+    try { contents.send(channel, value) } catch {}
   }
 
   // 其他寄件者一律 null。

@@ -1,3 +1,4 @@
+import { PLUGIN_DATA_TOPICS } from '#shared/types/plugin-data.ts'
 import type { PluginLocalizedText, PluginManifest, PluginPanelPlugin, PluginPanelResult, PluginPanelSnapshot } from '#shared/types/plugin.ts'
 import { createPluginSkinPetId } from '#shared/utils/pet-id.ts'
 import type { PluginBrokerContext } from '../plugin-broker.ts'
@@ -253,6 +254,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
           resources.scheduleMinIntervalSeconds,
         ),
         agentStatusEnabled: manifest.permissions.agentStatus === true,
+        dataTopics: PLUGIN_DATA_TOPICS.filter(topic => manifest.permissions[topic] === true),
         ...(pluginRevision ? { revision: pluginRevision } : {}),
       })
     }

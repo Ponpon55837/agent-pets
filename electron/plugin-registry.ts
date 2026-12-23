@@ -1,3 +1,4 @@
+import { newDataEgress } from '#shared/utils/plugin-host-data.ts'
 import { readClock } from './read-clock.ts'
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
@@ -17,7 +18,7 @@ import type { PluginInstallKind, PluginInstallPlan, PluginManifest, PluginRuntim
 import type { PluginRegistryError } from '#shared/types/ipc.ts'
 import { isPluginId, isKeyFingerprint, isSemverCore } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
-import { PLUGIN_STORAGE_DIRECTORY_NAMES } from './plugin-storage-directory.ts'
+import { PLUGIN_STORAGE_DIRECTORY_NAMES, pluginStorageDirectoryName } from './plugin-storage-directory.ts'
 import { grantedPermissionUnits } from '#shared/utils/plugin-permission-units.ts'
 import { isErrorCode, readRegularJson } from './storage/json-file.ts'
 import { ensureRealDirectory, isRealDirectory, isRedirected } from './storage/directory.ts'
@@ -343,6 +344,8 @@ export class PluginRegistry {
       ? existing.grantedPermissions.units.filter((value): value is string => typeof value === 'string')
       : []
     const addedPermissions = requestedPermissions.filter(value => !grantedPermissions.includes(value))
+    const storedData = path.join(this.pluginsDirectory, manifest.id, pluginStorageDirectoryName(manifest), 'storage.json')
+    const dataEgress = newDataEgress(requestedPermissions, grantedPermissions, fs.existsSync(storedData))
     const trustedFingerprint = trustedKeyOf(existing)
     const signatureChange = developerMode
       ? 'developer-unverified'
@@ -363,6 +366,7 @@ export class PluginRegistry {
       contributes: manifest.contributes,
       addedPermissions,
       requiresReconsent: Boolean(existing && addedPermissions.length > 0),
+      ...(dataEgress ? { dataEgress } : {}),
       signatureStatus: signature.status,
       ...(signature.status === 'valid' ? { signatureFingerprint: signature.fingerprint } : {}),
       ...(trustedFingerprint ? { previousTrustedFingerprint: trustedFingerprint } : {}),

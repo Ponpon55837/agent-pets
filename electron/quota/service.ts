@@ -32,6 +32,8 @@ export interface QuotaServiceOptions {
 
 export interface QuotaService {
   getUsage(force?: boolean): Promise<QuotaUsageResult>
+  /** 不會觸發抓取；還沒抓過是 null。 */
+  latest(): { result: QuotaUsageResult, at: number } | null
 }
 
 export function createQuotaService({ sources, now }: QuotaServiceOptions): QuotaService {
@@ -70,6 +72,7 @@ export function createQuotaService({ sources, now }: QuotaServiceOptions): Quota
   }
 
   return {
+    latest: () => cached,
     async getUsage(force = false) {
       const startedAt = now()
       if (!force && cached && startedAt - cached.at < cached.ttlMs) return cached.result

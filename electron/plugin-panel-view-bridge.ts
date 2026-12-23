@@ -1,5 +1,7 @@
 import { CodedError } from './coded-error.ts'
 import { isPluginErrorCode, type PluginErrorCode } from '#shared/types/plugin-errors.ts'
+import { isAppLocale, type AppLocale } from '#shared/types/locale.ts'
+import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
 import { clonePluginThemeSnapshot, isPluginThemeSnapshot, type PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
@@ -13,6 +15,7 @@ interface PanelMethodRow {
 /** 面板能呼叫的方法只列在這裡；preload、主程序的檢查與派送都由它推導。 */
 export const PLUGIN_PANEL_API = {
   'feed.notify': {}, 'pet.status': {}, 'settings.get': {}, 'net.fetch': {}, 'theme.get': {},
+  'usage.list': {}, 'quota.get': {}, 'turns.list': {}, 'locale.get': {},
   'storage.get': {}, 'storage.set': {}, 'storage.remove': {},
   'log.info': {}, 'log.warn': {}, 'log.error': {},
   'ports.list': { args: 0 },
@@ -39,10 +42,18 @@ export interface PluginPanelApiTransport {
   onMessage: (listener: (data: unknown) => void) => () => void
   /** 未驗證，橋接層負責檢查。 */
   onThemeChange?: (listener: (snapshot: unknown) => void) => () => void
+  onLocaleChange?: (listener: (locale: unknown) => void) => () => void
+  onDataChange?: (listener: (topic: unknown) => void) => () => void
   consumeUserActivation?: () => boolean
 }
 
+type Unsubscribe = () => void
+
 export interface PluginPanelPublicApi {
+  usage: { list: (query: unknown) => Promise<unknown>; onChange: (callback: () => void) => Unsubscribe }
+  quota: { get: () => Promise<unknown>; onChange: (callback: () => void) => Unsubscribe }
+  turns: { list: (cursor?: unknown) => Promise<unknown>; onChange: (callback: () => void) => Unsubscribe }
+  locale: { get: () => Promise<unknown>; onDidChange: (callback: (locale: AppLocale) => void) => Unsubscribe }
   feed: { notify: (item: unknown) => Promise<unknown> }
   pet: { status: () => Promise<unknown> }
   storage: {
@@ -88,7 +99,31 @@ export function createPluginPanelPublicApi(transport: PluginPanelApiTransport): 
       throw new CodedError('disabled')
     }
   }
+  // 沒有權限時主程序不會送通知，回呼就不會被呼叫。
+  const onDataChange = (topic: PluginDataTopic) => (callback: () => void) => {
+    if (typeof callback !== 'function') throw new CodedError('invalid_request')
+    return transport.onDataChange?.(changed => {
+      if (changed !== topic) return
+      try { callback() } catch {}
+    }) ?? (() => {})
+  }
   return Object.freeze({
+    usage: Object.freeze({ list: (query: unknown) => invoke('usage.list', [query]), onChange: onDataChange('usage') }),
+    quota: Object.freeze({ get: () => invoke('quota.get', []), onChange: onDataChange('quota') }),
+    turns: Object.freeze({
+      list: (cursor?: unknown) => invoke('turns.list', cursor === undefined ? [] : [cursor]),
+      onChange: onDataChange('turns'),
+    }),
+    locale: Object.freeze({
+      get: () => invoke('locale.get', []),
+      onDidChange: (callback: (locale: AppLocale) => void) => {
+        if (typeof callback !== 'function') throw new CodedError('invalid_request')
+        return transport.onLocaleChange?.(value => {
+          if (!isAppLocale(value)) return
+          try { callback(value) } catch {}
+        }) ?? (() => {})
+      },
+    }),
     feed: Object.freeze({ notify: (item: unknown) => invoke('feed.notify', [item]) }),
     pet: Object.freeze({ status: () => invoke('pet.status', []) }),
     storage: Object.freeze({

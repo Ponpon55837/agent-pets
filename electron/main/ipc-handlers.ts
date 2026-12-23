@@ -1,7 +1,6 @@
 import { createPathPicker } from '../ipc/path-picker.ts'
 import * as fs from 'fs'
 import { app, shell, Menu } from 'electron'
-import { getQuotaUsage } from '../quota.ts'
 import { writeJsonAtomic } from '../storage/json-file.ts'
 import { locale, t } from '../i18n.ts'
 import { hookScriptDeployPath } from '../integrations/paths.ts'
@@ -143,13 +142,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       adapters: services.adapters,
     }),
 
-    quota: createQuotaIpc({
-      getQuotaUsage,
-      getHistoryStore: history.store,
-      broadcastHistoryUpdated: services.historyBroadcast.updated,
-      getWindows: windows.all,
-      logError: (message, error) => console.error(message, error),
-    }),
+    quota: createQuotaIpc(services.quota),
 
     history: createHistoryIpc({
       getPanelWindow: windows.panel,

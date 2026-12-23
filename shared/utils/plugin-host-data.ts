@@ -1,0 +1,90 @@
+// 宿主資料的隱私等級。衝突、儲存隔離與「資料可能送到哪裡」的提醒都由這張表推導，新增一種資料時不必各改一處。
+import type { TranslationKey } from '../i18n.ts'
+import type { AppLocale } from '../types/locale.ts'
+
+/**
+ * isolated：內容可能認得出人、專案或程序。這種資料不能和對外連線出現在同一個版本，
+ * 寫下的東西也要放在能連網的版本讀不到的地方。
+ */
+export const PLUGIN_HOST_DATA = {
+  agentStatus: { isolated: false },
+  usage: { isolated: false },
+  quota: { isolated: false },
+  turns: { isolated: false },
+  localPorts: { isolated: true },
+} as const satisfies Record<string, { isolated: boolean }>
+
+export type PluginHostDataKind = keyof typeof PLUGIN_HOST_DATA
+
+export const PLUGIN_HOST_DATA_KINDS: readonly PluginHostDataKind[] = Object.freeze(Object.keys(PLUGIN_HOST_DATA) as PluginHostDataKind[])
+
+type HostDataPermissions = Readonly<Partial<Record<PluginHostDataKind, unknown>>>
+
+export function hostDataKindsOf(permissions: HostDataPermissions): PluginHostDataKind[] {
+  return PLUGIN_HOST_DATA_KINDS.filter(kind => Boolean(permissions[kind]))
+}
+
+export function readsIsolatedHostData(permissions: HostDataPermissions): boolean {
+  return hostDataKindsOf(permissions).some(kind => PLUGIN_HOST_DATA[kind].isolated)
+}
+
+export type PluginEgressSource = PluginHostDataKind | 'stored'
+
+const DATA_NAMES: Readonly<Record<PluginEgressSource, TranslationKey>> = {
+  agentStatus: 'plugins.dataAgentStatus',
+  usage: 'plugins.dataUsage',
+  quota: 'plugins.dataQuota',
+  turns: 'plugins.dataTurns',
+  localPorts: 'plugins.dataLocalPorts',
+  stored: 'plugins.dataStored',
+}
+
+export function joinNames(names: readonly string[], locale: AppLocale): string {
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names)
+}
+
+export function hostDataNames(sources: readonly PluginEgressSource[], t: (key: TranslationKey) => string, locale: AppLocale): string {
+  return joinNames(sources.map(source => t(DATA_NAMES[source])), locale)
+}
+
+/** 插件拿得到的資料可能送到哪裡。 */
+export interface PluginDataEgress {
+  /** `stored` 是同一個插件先前寫下、還留著的資料。 */
+  data: PluginEgressSource[]
+  hosts: string[]
+  /** 使用者之後還能核准任何網站。 */
+  anySite: boolean
+}
+
+const ANY_SITE = 'userGranted'
+
+function detailsOf(units: readonly string[], kinds: readonly string[]): string[] {
+  return [...new Set(units.flatMap(unit => {
+    const separator = unit.indexOf(':')
+    return kinds.includes(unit.slice(0, separator)) ? [unit.slice(separator + 1)] : []
+  }))]
+}
+
+/**
+ * 資料 × 目的地的組合中，舊版沒有的那些；沒有就是 null。引數是 `grantedPermissionUnits()` 的授權單位，
+ * 首次安裝時舊的是空的，全部都算新的。
+ */
+export function newDataEgress(next: readonly string[], previous: readonly string[], hasStoredData: boolean): PluginDataEgress | null {
+  const sourcesOf = (units: readonly string[]): PluginEgressSource[] => [
+    ...PLUGIN_HOST_DATA_KINDS.filter(kind => units.some(unit => unit === kind || unit.startsWith(`${kind}:`))),
+    ...hasStoredData && units.includes('storage') ? ['stored' as const] : [],
+  ]
+  const destinationsOf = (units: readonly string[]) => detailsOf(units, ['network', 'links'])
+  const oldSources = sourcesOf(previous)
+  const oldDestinations = destinationsOf(previous)
+  const pairs = sourcesOf(next).flatMap(source => destinationsOf(next)
+    .filter(destination => !oldSources.includes(source) || !oldDestinations.includes(destination))
+    .map(destination => ({ source, destination })))
+  if (pairs.length === 0) return null
+  const destinations = [...new Set(pairs.map(pair => pair.destination))]
+  return {
+    data: [...new Set(pairs.map(pair => pair.source))],
+    hosts: destinations.filter(destination => destination !== ANY_SITE),
+    anySite: destinations.includes(ANY_SITE),
+  }
+}

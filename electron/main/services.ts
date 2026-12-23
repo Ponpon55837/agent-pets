@@ -1,3 +1,10 @@
+import { broadcast } from '../ipc/emit.ts'
+import { IPC } from '#shared/ipc/contract.ts'
+import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
+import { readPluginQuota } from '../plugin-data/quota.ts'
+import { createPluginDataSignals } from '../plugin-data/signals.ts'
+import { quotaService } from '../quota.ts'
+import { createQuotaReadings } from '../quota/readings.ts'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, powerMonitor, safeStorage, screen, session, shell, WebContentsView } from 'electron'
 import tokensCss from '#shared/styles/tokens.css?raw'
@@ -183,7 +190,11 @@ export function createMainServices(options: MainServicesOptions) {
       capabilities,
     ),
     capabilities: () => visibility.capabilities(),
-    setLocale,
+    setLocale: value => {
+      const before = locale.value
+      setLocale(value)
+      if (locale.value !== before) plugins.suite()?.announceLocale(locale.value)
+    },
     onUpdated: (previous, next) => applyPreferenceEffects({
       placement, visibility, permission, presentation, growth, broadcasts,
       feed: () => plugins.suite()?.feed ?? null,
@@ -324,6 +335,20 @@ export function createMainServices(options: MainServicesOptions) {
     broadcast: broadcasts.presentationIntent,
   })
 
+  const quota = createQuotaReadings({
+    fetch: quotaService.getUsage,
+    record: usage => { if (history.store()?.recordQuotaSnapshot(usage)) historyBroadcast.updated() },
+    broadcast: usage => broadcast(windows.all(), IPC.quota.onQuotaUsageUpdated, usage),
+    onFresh: () => pluginSignals.changed('quota'),
+    logError,
+  })
+  const pluginSignals = createPluginDataSignals(topic => plugins.suite()?.announceData(topic))
+  const readPluginData: Record<PluginDataTopic, (query: unknown) => unknown> = {
+    usage: () => ({ ok: false, error: 'host_unavailable' }),
+    quota: () => readPluginQuota({ latest: quotaService.latest, read: quota.read, now: Date.now }),
+    turns: () => ({ ok: false, error: 'host_unavailable' }),
+  }
+
   const plugins = createPluginService({
     windows,
     versionRoot: (pluginId, version) => paths().pluginVersionRoot(pluginId, version),
@@ -345,6 +370,7 @@ export function createMainServices(options: MainServicesOptions) {
       translate: t,
       locale,
       log: logMain,
+      readData: (topic, query) => readPluginData[topic](query),
       ownPorts: () => Object.values(servers.ports),
       dndEnabled: () => preferences.current().dndEnabled,
       isFeedVisible: () => presence.isPetVisible() && placement.mode() === 'normal' && !visibility.isPetHiddenByFullscreen(),
@@ -549,6 +575,8 @@ export function createMainServices(options: MainServicesOptions) {
     windows,
     broadcasts,
     historyBroadcast,
+    quota,
+    pluginSignals,
     servers,
     preferences,
     placement,
