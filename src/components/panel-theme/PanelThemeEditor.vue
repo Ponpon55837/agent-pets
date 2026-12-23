@@ -27,12 +27,11 @@ import {
   USER_PANEL_THEME_OWNER,
   USER_PANEL_THEME_PET_STATUS_KEYS,
 } from '#shared/types/panel-theme-user.ts'
+import { PANEL_THEME_MODE_SHORT_KEYS, PANEL_THEME_MODE_NAME_KEYS } from '#src/utils/panel-theme-labels.ts'
 
 const props = defineProps<{ request: PanelThemeEditorRequest }>()
 const emit = defineEmits<{ close: [] }>()
 
-const MODE_NAME: Record<PanelThemeMode, TranslationKey> = { light: 'design.panelTheme.modeLight', dark: 'design.panelTheme.modeDark' }
-const MODE_SHORT: Record<PanelThemeMode, TranslationKey> = { light: 'design.panelTheme.modeShortLight', dark: 'design.panelTheme.modeShortDark' }
 const GROUP_LABEL: Record<string, ThemeEditorKey> = {
   text: 'themeEditor.group.text',
   surfaces: 'themeEditor.group.surfaces',
@@ -58,7 +57,7 @@ const summary = computed(() => {
   return PANEL_THEME_MODES
     .map(candidate => ({ candidate, count: validation.value!.issues.filter(issue => issue.mode === candidate).length }))
     .filter(row => row.count > 0)
-    .map(row => te('themeEditor.issueSummary', { count: row.count, mode: t(MODE_NAME[row.candidate]) }))
+    .map(row => te('themeEditor.issueSummary', { count: row.count, mode: t(PANEL_THEME_MODE_NAME_KEYS[row.candidate]) }))
     .join(' · ')
 })
 
@@ -105,11 +104,11 @@ const APPLY_BUTTONS: ReadonlyArray<{ id: string; label: TranslationKey; modes: r
   { id: 'both', label: 'design.panelTheme.useForBoth', modes: PANEL_THEME_MODES },
 ]
 
-const modeOptions = computed(() => PANEL_THEME_MODES.map(value => ({ value, label: t(MODE_SHORT[value]) })))
+const modeOptions = computed(() => PANEL_THEME_MODES.map(value => ({ value, label: t(PANEL_THEME_MODE_SHORT_KEYS[value]) })))
 const previewCatalogEntry = computed(() => previewEntry(draft.value.definition, name.value, savedEntry.value))
 const previews = computed(() => PANEL_THEME_MODES.map(value => ({
   mode: value,
-  label: te('themeEditor.previewLabel', { mode: t(MODE_NAME[value]) }),
+  label: te('themeEditor.previewLabel', { mode: t(PANEL_THEME_MODE_NAME_KEYS[value]) }),
 })))
 const previewOpen = ref(true)
 const previewsRef = ref<HTMLElement | null>(null)

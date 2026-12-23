@@ -59,6 +59,8 @@ export const PANEL_THEME_USER_IMAGE_MAX_SIDE = 8192
 export const PANEL_THEME_USER_IMAGE_MAX_PIXELS = 16_777_216
 export const PANEL_THEME_OVERLAY_FLOOR = 0.5
 export const PANEL_THEME_OVERLAY_CEILING = 0.95
+export const PANEL_THEME_FONT_SCALE_MIN = 0.92
+export const PANEL_THEME_FONT_SCALE_MAX = 1.15
 export const PANEL_THEME_DIAGNOSTIC_MAX_LENGTH = 200
 
 type TokenKind = 'required' | 'derived' | 'builtin'
@@ -369,7 +371,7 @@ function parseTypography(value: unknown, fontIds: ReadonlySet<string>, path: str
   const heading = parseFamilyList(value.heading, fontIds, `${path}.heading`)
   let scale = 1
   if (value.scale !== undefined) {
-    scale = numberIn(value.scale, 0.92, 1.15, `${path}.scale`)
+    scale = numberIn(value.scale, PANEL_THEME_FONT_SCALE_MIN, PANEL_THEME_FONT_SCALE_MAX, `${path}.scale`)
     if (!hasAtMostTwoDecimals(scale)) fail(`${path}.scale`, 'must have at most 2 decimals')
   }
   return {

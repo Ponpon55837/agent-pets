@@ -103,10 +103,10 @@ test('one active theme per mode and settings navigation targets the owning plugi
 })
 
 test('the renderer applies themes with setProperty in one frame, never cssText or <style>', () => {
-  const composable = readFileSync('src/composables/usePanelTheme.ts', 'utf8')
+  const composable = readFileSync('src/utils/root-style-applier.ts', 'utf8')
   assert.match(composable, /requestAnimationFrame/)
   assert.match(composable, /style\.setProperty\(name, value\)/)
-  for (const file of ['src/composables/usePanelTheme.ts', 'src/components/PanelThemeBackdrop.vue', 'src/components/panel-theme/PanelThemePreview.vue', 'src/utils/panel-theme-css.ts']) {
+  for (const file of ['src/composables/usePanelTheme.ts', 'src/utils/root-style-applier.ts', 'src/components/PanelThemeBackdrop.vue', 'src/components/panel-theme/PanelThemePreview.vue', 'src/utils/panel-theme-css.ts']) {
     const source = readFileSync(file, 'utf8')
     assert.doesNotMatch(source, /cssText|innerHTML|v-html|createElement\('style'\)|insertRule/, file)
   }
@@ -126,7 +126,8 @@ test('no protected regions: every surface reads the semantic layer derived from 
   }
   assert.match(tokens, /^:root,\n\.panel-theme-preview \{\n {2}--color-bg: var\(--organic-bg\);/m)
   assert.doesNotMatch(readFileSync('src/components/StatusPanel.css', 'utf8'), /--surface-panel:/)
-  assert.match(readFileSync('src/composables/usePanelTheme.ts', 'utf8'), /const element = document\.documentElement/)
+  assert.match(readFileSync('src/composables/usePanelTheme.ts', 'utf8'), /createRootStyleApplier\(\)/)
+  assert.match(readFileSync('src/utils/root-style-applier.ts', 'utf8'), /const element = document\.documentElement/)
   assert.doesNotMatch(readFileSync('src/components/DesktopPet.vue', 'utf8'), /usePanelTheme/)
 })
 

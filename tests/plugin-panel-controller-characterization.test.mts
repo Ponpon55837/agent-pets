@@ -57,16 +57,16 @@ const EXPECTED_API: Record<string, string> = {
   markAllNotificationsRead: 'function', markNotificationRead: 'function', notificationSource: 'function',
   notificationTime: 'function', notifications: 'ref', notify: 'function', onlineCatalogEnabled: 'ref',
   openNotificationLink: 'function', openPluginDetail: 'function', openPluginDetailFromPanel: 'function',
-  openPluginPanelView: 'function', panelViewBoundsObserver: 'null', panelViewContent: 'ref', panelViewError: 'ref',
+  openPluginPanelView: 'function', panelViewContent: 'ref', panelViewError: 'ref',
   panelViewFrame: 'ref', panelViewMaximized: 'ref', panelViewOpenToken: 'ref', panelViewPlugin: 'ref',
-  panelViewPluginId: 'ref', panelViewRequestSequence: 'number', pendingLeave: 'ref', pendingPermissionSections: 'ref',
+  panelViewPluginId: 'ref', pendingLeave: 'ref', pendingPermissionSections: 'ref',
   pendingPlan: 'ref', pendingPluginName: 'ref', pendingRemove: 'ref', pendingReportPluginId: 'ref',
   pendingSecretConsentKey: 'ref', pendingSecretRemoveKey: 'ref', permissionHint: 'function', permissionLabel: 'function',
   petOptions: 'ref', planKindLabel: 'function', pluginBusy: 'function', pluginIconUrl: 'function', pluginName: 'function',
   pluginSettings: 'ref', pluginStatusLabel: 'function', pluginStatusTone: 'function', plugins: 'ref',
   readPluginPanelViewBounds: 'function', refreshDiagnostics: 'function', refreshNotifications: 'function',
   refreshPanel: 'function', refreshPluginSettings: 'function', reloadPluginPanelView: 'function',
-  removeNotificationsListener: 'null', removePanelClosedListener: 'null', removePluginSecret: 'function',
+  removePluginSecret: 'function',
   reportPluginIssue: 'function', requestRemove: 'function', requestReport: 'function', resetSettingsDraft: 'function',
   resetSettingsToDefaults: 'function', resourceBoundText: 'function', resourceFields: 'array',
   resourceInputValue: 'function', restoreCatalogUrl: 'function', revokeGrantedHost: 'function',
@@ -89,11 +89,6 @@ test('the controller exposes exactly the same members with the same kinds', asyn
     return [key, kind]
   }))
   assert.deepEqual(kinds, EXPECTED_API)
-  // 這四個欄位一直是回傳當下的初始值（不是 ref），元件不讀它們；保留原樣。
-  assert.equal(controller.removeNotificationsListener, null)
-  assert.equal(controller.removePanelClosedListener, null)
-  assert.equal(controller.panelViewBoundsObserver, null)
-  assert.equal(controller.panelViewRequestSequence, 0)
   assert.deepEqual(harness.controller.resourceFields.map(field => field.key), [
     'maxEnabledPlugins', 'memoryMbPerPlugin', 'netMaxResponseBytes', 'netTimeoutSeconds',
     'netRequestsPerMinute', 'storageBytesPerPlugin', 'globalFeedPer10Min', 'scheduleMinIntervalSeconds',
@@ -647,6 +642,43 @@ test('a pending clear is committed when the panel unmounts and leaves no timer b
   harness.unmount()
   assert.equal(harness.callsOf('clearPluginNotifications').length, 1)
   assert.equal(harness.liveTimers(), 0)
+})
+
+test('clearing a second plugin withdraws the first undo toast, and a stale undo cannot cancel the newer clear', async () => {
+  let records = [notification('n1', 'alpha'), notification('n2', 'beta')]
+  const harness = await mountPluginPanel({
+    api: {
+      listPluginNotifications: () => Promise.resolve(ok(records)),
+      clearPluginNotifications: pluginId => { records = records.filter(record => record.item.pluginId !== pluginId); return Promise.resolve(ok(true)) },
+    },
+  })
+  const { controller } = harness
+  await controller.clearNotifications('alpha')
+  const first = controller.toasts.value.find(toast => toast.action)
+  assert.ok(first?.action)
+  records = [...records, notification('n3', 'beta')]
+  harness.emit('onPluginNotificationsChanged')
+  await harness.flush()
+  await controller.clearNotifications('beta')
+  const undos = controller.toasts.value.filter(toast => toast.action)
+  assert.equal(undos.length, 1)
+  assert.notEqual(undos[0].id, first.id)
+  first.action.run()
+  assert.equal(controller.visibleNotifications.value.length, 0)
+  harness.tick(5000)
+  await harness.flush()
+  assert.deepEqual(harness.callsOf('clearPluginNotifications').map(call => call.args), [['alpha'], ['beta']])
+})
+
+test('a failing mark-all-read reports an error instead of rejecting', async () => {
+  const harness = await mountPluginPanel({
+    api: {
+      listPluginNotifications: () => Promise.resolve(ok([notification('n1', 'alpha')])),
+      markAllPluginNotificationsRead: () => Promise.reject(new Error('boom')),
+    },
+  })
+  await harness.controller.markAllNotificationsRead()
+  assert.ok(harness.controller.toasts.value.some(toast => toast.tone === 'error'))
 })
 
 test('mark-all-read sends one request only when something is unread', async () => {

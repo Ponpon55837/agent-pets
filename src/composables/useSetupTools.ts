@@ -1,14 +1,23 @@
-import { onMounted, onUnmounted, ref } from 'vue'
-import type { InstallOutcome } from '#shared/types/agent-adapter.ts'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import type { AdapterRuntimeStatus, InstallOutcome } from '#shared/types/agent-adapter.ts'
 import type { AgentAdapterId, AgentSource } from '#shared/types/agent.ts'
 import { backend } from '#src/backend.ts'
 import type { ToolStatus } from '#src/components/setup-wizard/setup-wizard-text.ts'
-import { useRealEventWait } from '#src/composables/useRealEventWait.ts'
+import { useRealEventWait, type RealEventResult } from '#src/composables/useRealEventWait.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
+
+type ToolLocalState = Pick<ToolStatus, 'verifiedAt' | 'testError' | 'diagnosis' | 'outcome'> & RealEventResult
 
 /** 偵測、安裝、移除與測試整合的狀態機；畫面只讀這裡的狀態。 */
 export function useSetupTools() {
-  const tools = ref<ToolStatus[]>([])
+  const adapters = shallowRef<readonly AdapterRuntimeStatus[]>([])
+  // 本地結果以 id 存放，重新偵測換掉 adapters 時不會遺失，進行中的操作也寫得到。
+  const local = ref<Partial<Record<AgentAdapterId, ToolLocalState>>>({})
+  const tools = computed<ToolStatus[]>(() => adapters.value.map(adapter => ({ ...adapter, ...local.value[adapter.id] })))
+
+  function patch(id: AgentAdapterId, state: ToolLocalState) {
+    local.value[id] = { ...local.value[id], ...state }
+  }
 
   const loading = ref(true)
   const error = ref('')
@@ -16,7 +25,8 @@ export function useSetupTools() {
   const testing = ref<AgentSource | null>(null)
   const diagnosing = ref<AgentAdapterId | null>(null)
 
-  const { waitingFor, waitRemainingMs, start: waitForRealEvent, cancel: cancelRealEventWait } = useRealEventWait()
+  const { waitingFor, waitRemainingMs, start, cancel: cancelRealEventWait } = useRealEventWait(patch)
+  const waitForRealEvent = (tool: ToolStatus) => start(tool.id, tool.sources)
   const installError = ref('')
   const removing = ref<AgentAdapterId | 'all' | null>(null)
   const pendingRemoval = ref<AgentAdapterId | 'all' | null>(null)
@@ -39,7 +49,7 @@ export function useSetupTools() {
   }
 
   async function detectTools() {
-    const firstLoad = tools.value.length === 0
+    const firstLoad = adapters.value.length === 0
     if (firstLoad) loading.value = true
     error.value = ''
     if (firstLoad) startElapsedTimer()
@@ -49,17 +59,7 @@ export function useSetupTools() {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
       ])
       if (status) {
-        const previous = new Map(tools.value.map(tool => [tool.id, tool]))
-        tools.value = status.adapters.map((adapter) => {
-          const old = previous.get(adapter.id)
-          return {
-            ...adapter,
-            verifiedAt: old?.verifiedAt,
-            testError: old?.testError,
-            diagnosis: old?.diagnosis,
-            outcome: old?.outcome,
-          }
-        })
+        adapters.value = status.adapters
       } else if (firstLoad) {
         error.value = t('couldNotDetectTools')
       }
@@ -78,36 +78,27 @@ export function useSetupTools() {
     installSummary.value = ''
     let succeeded = 0
     let failed = 0
-    try {
-      const targets = target
-        ? [target]
-        : tools.value.filter(tool => tool.installable).map(tool => tool.id)
-      for (const adapterId of targets) {
-        const tool = tools.value.find(item => item.id === adapterId)
-        if (tool) {
-          tool.verifiedAt = undefined
-          tool.testError = undefined
-          tool.outcome = undefined
+    const targets = target
+      ? [target]
+      : tools.value.filter(tool => tool.installable).map(tool => tool.id)
+    for (const adapterId of targets) {
+      patch(adapterId, { verifiedAt: undefined, testError: undefined, outcome: undefined })
+      try {
+        const result = await backend()?.installAdapter(adapterId)
+        const outcome: InstallOutcome = result?.outcome ?? {
+          adapterId,
+          action: result?.ok ? 'installed' : 'failed',
+          changedFiles: [],
+          backupPaths: [],
+          ...(result?.ok ? {} : { errorCode: 'unknown' as const }),
         }
-        try {
-          const result = await backend()?.installAdapter(adapterId)
-          const outcome: InstallOutcome = result?.outcome ?? {
-            adapterId,
-            action: result?.ok ? 'installed' : 'failed',
-            changedFiles: [],
-            backupPaths: [],
-            ...(result?.ok ? {} : { errorCode: 'unknown' as const }),
-          }
-          if (tool) tool.outcome = outcome
-          if (outcome.action === 'failed') failed += 1
-          else succeeded += 1
-        } catch {
-          failed += 1
-          if (tool) tool.outcome = { adapterId, action: 'failed', changedFiles: [], backupPaths: [], errorCode: 'unknown' }
-        }
+        patch(adapterId, { outcome })
+        if (outcome.action === 'failed') failed += 1
+        else succeeded += 1
+      } catch {
+        failed += 1
+        patch(adapterId, { outcome: { adapterId, action: 'failed', changedFiles: [], backupPaths: [], errorCode: 'unknown' } })
       }
-    } catch {
-      installError.value = t('installFailed')
     }
     if (!target) installSummary.value = t('onboarding.installSummary', { ok: succeeded, failed })
     installing.value = null
@@ -145,32 +136,32 @@ export function useSetupTools() {
   async function testIntegration(tool: ToolStatus) {
     if (!tool.testSource) return
     testing.value = tool.testSource
-    tool.testError = undefined
+    patch(tool.id, { testError: undefined })
     try {
       const result = await backend()?.testIntegration(tool.testSource)
       if (result?.ok && result.verifiedAt) {
-        tool.verifiedAt = result.verifiedAt
+        patch(tool.id, { verifiedAt: result.verifiedAt })
       } else {
-        tool.testError = translateBackendError(result?.error || t('liveEventTestFailed'))
+        patch(tool.id, { testError: translateBackendError(result?.error || t('liveEventTestFailed')) })
       }
     } catch {
-      tool.testError = t('liveEventTestFailed')
+      patch(tool.id, { testError: t('liveEventTestFailed') })
     }
     testing.value = null
   }
 
   async function diagnoseAdapter(tool: ToolStatus) {
     diagnosing.value = tool.id
-    tool.testError = undefined
+    patch(tool.id, { testError: undefined })
     try {
       const result = await backend()?.diagnoseAdapter(tool.id)
       if (result?.ok && result.report) {
-        tool.diagnosis = result.report
+        patch(tool.id, { diagnosis: result.report })
       } else {
-        tool.testError = translateBackendError(result?.error || t('diagnosisFailed'))
+        patch(tool.id, { testError: translateBackendError(result?.error || t('diagnosisFailed')) })
       }
     } catch {
-      tool.testError = t('diagnosisFailed')
+      patch(tool.id, { testError: t('diagnosisFailed') })
     }
     diagnosing.value = null
   }

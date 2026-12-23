@@ -13,7 +13,7 @@ import Icon from '#src/components/ui/Icon.vue'
 import ProgressTrack from '#src/components/ui/ProgressTrack.vue'
 import SegmentedControl from '#src/components/ui/SegmentedControl.vue'
 import Select from '#src/components/ui/Select.vue'
-import { agentSessionKey } from '#src/utils/agent-session-index.ts'
+import { agentSessionKey } from '#shared/utils/session-key.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
 import { formatTimeFull } from '#src/utils/intl-format.ts'
 import { QUOTA_PROGRESS_TONE } from '#src/utils/quota-math.ts'
@@ -74,7 +74,7 @@ function projectLabel(project?: string): string {
 function sessionDetail(session: (typeof store.sessionList)[number]): string {
   if (session.state === 'waiting-permission') {
     const request = store.permissionRequest
-    if (request && agentSessionKey(request.agentId, request.sessionId) === session.key) return t('permissionInlineHint')
+    if (request && agentSessionKey({ source: request.agentId, sessionId: request.sessionId }) === session.key) return t('permissionInlineHint')
     return t('returnToTerminal')
   }
   if (session.toolName) return `${AGENT_STATE_PRESENTATION[session.state].label} · ${session.toolName}`

@@ -11,6 +11,7 @@ import {
   type PanelThemeStoredUserImage,
   type PanelThemeUserImageOptions,
 } from '#shared/types/panel-theme.ts'
+import { PANEL_THEME_OVERLAY_CEILING } from '#shared/panel-theme/panel-themes.ts'
 import { isPanelThemeOwnerId } from '#shared/types/panel-theme-user.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
@@ -43,7 +44,7 @@ export function isPanelThemeRef(value: unknown): value is PanelThemeRef {
 }
 
 export function isPanelThemeDim(value: unknown, minimum: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= 0.95
+  return typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= PANEL_THEME_OVERLAY_CEILING
     && /^0\.\d{1,2}$/.test(String(value))
 }
 

@@ -4,8 +4,9 @@ import { isHostAppId, type AgentHost } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
 import type { SoundCue } from '#shared/types/sound.ts'
 import { backend } from '#src/backend.ts'
-import { agentSessionKey, AgentSessionIndex } from '#src/utils/agent-session-index.ts'
+import { AgentSessionIndex } from '#src/utils/agent-session-index.ts'
 import { AGENT_STATE_PRESENTATION } from '#src/utils/agent-state-presentation.ts'
+import { agentSessionKey } from '#shared/utils/session-key.ts'
 import { SESSION_REMOVE_MS, sessionLifecycleAction } from '#shared/utils/session-lifecycle.ts'
 import { shouldPlaySuccessSound } from '#src/utils/sound-policy.ts'
 import type { usePetMood } from '#src/stores/agent/mood.ts'
@@ -50,7 +51,7 @@ export function useSessions(deps: SessionsDeps) {
 
   // 兩個視窗都跑同一份 store，音效只能由其中一個發出，否則會播兩次；所以只回傳 cue，由 App.vue 決定播不播。
   function handleEvent(event: AgentStatusEvent): SoundCue | null {
-    const key = agentSessionKey(event.source, event.sessionId)
+    const key = agentSessionKey(event)
     const existing = sessionIndex.get(key)
     const prevState = existing?.state
     const host = sanitizeHost(event.host)
@@ -163,7 +164,7 @@ export function useSessions(deps: SessionsDeps) {
       if (!isAgentState(entry.state)) continue
       if (typeof entry.lastSeenAt !== 'number' || !Number.isFinite(entry.lastSeenAt)) continue
       if (now - entry.lastSeenAt > SESSION_REMOVE_MS) continue
-      const key = agentSessionKey(entry.source, entry.sessionId)
+      const key = agentSessionKey({ source: entry.source, sessionId: entry.sessionId })
       if (sessionIndex.get(key)) continue
       const restoredHost = sanitizeHost(entry.host)
       const evicted = sessionIndex.upsert({
@@ -192,7 +193,8 @@ export function useSessions(deps: SessionsDeps) {
     }
   }
   function settleWaitingPermission(agentId: string, sessionId: string): void {
-    const key = agentSessionKey(agentId, sessionId)
+    // broker 的 agentId 就是 AgentSource 字串，請求與它卡住的 session 用同一個 key。
+    const key = agentSessionKey({ source: agentId, sessionId })
     const session = sessionIndex.get(key)
     if (!session || session.state !== 'waiting-permission') return
     // Codex/Claude may never send a follow-up hook event after the request resolves; without this

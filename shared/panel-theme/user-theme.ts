@@ -1,7 +1,13 @@
 // 使用者主題最後都會轉成 panelThemes 宣告交給 parsePanelThemes，不可能繞過任何對比或語意規則。
 
 import { formatPanelThemeColor, parsePanelThemeColor } from './color.ts'
-import { normalizePanelThemePlainText } from './panel-themes.ts'
+import {
+  PANEL_THEME_FONT_SCALE_MAX,
+  PANEL_THEME_FONT_SCALE_MIN,
+  PANEL_THEME_OVERLAY_CEILING,
+  PANEL_THEME_OVERLAY_FLOOR,
+  normalizePanelThemePlainText,
+} from './panel-themes.ts'
 import {
   PANEL_THEME_FITS,
   PANEL_THEME_MODES,
@@ -126,7 +132,7 @@ function parseImage(value: unknown, path: string): UserPanelThemeImageSettings |
   return {
     fit: enumAt<PanelThemeFit>(image.fit, PANEL_THEME_FITS, `${path}.fit`),
     overlayColor: colorAt(image.overlayColor, `${path}.overlayColor`, true),
-    dim: decimalAt(image.dim, 0.5, 0.95, `${path}.dim`),
+    dim: decimalAt(image.dim, PANEL_THEME_OVERLAY_FLOOR, PANEL_THEME_OVERLAY_CEILING, `${path}.dim`),
   }
 }
 
@@ -171,7 +177,7 @@ function parseDefinitionStrict(value: unknown): UserPanelThemeDefinition {
     typography: {
       body: enumAt<UserPanelThemeFontStackId>(typography.body, USER_PANEL_THEME_FONT_STACK_IDS, 'typography.body'),
       heading: enumAt<UserPanelThemeFontStackId>(typography.heading, USER_PANEL_THEME_FONT_STACK_IDS, 'typography.heading'),
-      scale: decimalAt(typography.scale, 0.92, 1.15, 'typography.scale'),
+      scale: decimalAt(typography.scale, PANEL_THEME_FONT_SCALE_MIN, PANEL_THEME_FONT_SCALE_MAX, 'typography.scale'),
     },
     shape: { radiusSm, radiusMd, radiusLg },
     modes: { light: parseMode(modes.light, 'light'), dark: parseMode(modes.dark, 'dark') },

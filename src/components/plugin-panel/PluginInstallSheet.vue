@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { t } from '#src/i18n.ts'
 import Button from '#src/components/ui/Button.vue'
 import Checkbox from '#src/components/ui/Checkbox.vue'
 import Chip from '#src/components/ui/Chip.vue'
 import Icon from '#src/components/ui/Icon.vue'
+import { useDialogA11y } from '#src/composables/useDialogA11y.ts'
 import { usePluginController } from '#src/composables/plugin/context.ts'
 import type { PermissionGroupView } from '#src/composables/usePluginPanelController.ts'
-import { FOCUSABLE_SELECTOR, nextTrapIndex } from '#src/utils/focus-trap.ts'
 import { shouldFocusCancelOnInstall, type InstallAcknowledgementReason } from '#src/utils/plugin-permissions.ts'
 
 // The acknowledgement checkbox only gates the button in the UI; the IPC payload is unchanged.
@@ -17,6 +17,7 @@ const {
 } = usePluginController()
 
 const titleId = useId()
+const scrimRef = ref<HTMLElement | null>(null)
 const sheetRef = ref<HTMLElement | null>(null)
 const acknowledged = ref(false)
 const open = computed(() => plan.value !== null)
@@ -53,54 +54,24 @@ function groupLabel(group: PermissionGroupView): string {
   return t(groupKeys[group.id])
 }
 
-let returnFocusTo: HTMLElement | null = null
-
-function focusables(): HTMLElement[] {
-  return Array.from(sheetRef.value?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [])
-}
-
 function cancel(): void {
   plan.value = null
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (!open.value) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    cancel()
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusables()
-  const target = nextTrapIndex(items.length, items.indexOf(document.activeElement as HTMLElement), event.shiftKey)
-  if (target !== null) {
-    event.preventDefault()
-    items[target].focus()
-  }
-}
+watch(open, value => { if (value) acknowledged.value = false })
 
-watch(open, async value => {
-  if (value) {
-    acknowledged.value = false
-    returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    window.addEventListener('keydown', onKeydown, true)
-    await nextTick()
-    const initial = incompatible.value || shouldFocusCancelOnInstall(plan.value) ? '[data-cancel]' : '[data-confirm]'
-    sheetRef.value?.querySelector<HTMLElement>(initial)?.focus()
-  } else {
-    window.removeEventListener('keydown', onKeydown, true)
-    if (returnFocusTo?.isConnected) returnFocusTo.focus()
-    returnFocusTo = null
-  }
+useDialogA11y({
+  open,
+  container: sheetRef,
+  scope: scrimRef,
+  onClose: cancel,
+  initialFocus: () => incompatible.value || shouldFocusCancelOnInstall(plan.value) ? '[data-cancel]' : '[data-confirm]',
 })
-
-onUnmounted(() => window.removeEventListener('keydown', onKeydown, true))
 </script>
 
 <template>
   <Transition name="sheet">
-    <div v-if="open && plan" class="sheet-scrim" @click.self="cancel">
+    <div v-if="open && plan" ref="scrimRef" class="sheet-scrim" @click.self="cancel">
       <div
         ref="sheetRef"
         class="sheet"

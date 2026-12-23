@@ -10,7 +10,7 @@ import { resourceValueFromInput } from '#src/utils/plugin-resource-limits.ts'
 import {
   applyPreferencePatch, mergePreferencesResult, rollbackPreferencePatch, type PluginPreferencePatch,
 } from '#src/composables/plugin/plugin-state-sync.ts'
-import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback, type RunPluginAction } from '#src/composables/plugin/panel-deps.ts'
 import type { PluginNotifyInput } from '#src/composables/plugin/usePluginNotify.ts'
 
 export interface PluginPreferencesDeps {
@@ -20,6 +20,7 @@ export interface PluginPreferencesDeps {
   busy: Pick<PluginBusyScopes, 'setBusy'>
   enqueueSerial: (scope: string, task: () => Promise<void>) => Promise<void>
   feedback: Pick<PluginPanelFeedback, 'setError'>
+  runPluginAction: RunPluginAction
   notify(input: PluginNotifyInput): number
   resetCatalog(): void
   /** 以回呼傳入，避免與快照刷新互相依賴。 */
@@ -48,6 +49,7 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
   const { snapshot, plugins, enabledGlobally, enqueueSerial, notify, resetCatalog, refreshPanel } = deps
   const { setBusy } = deps.busy
   const { setError } = deps.feedback
+  const { runPluginAction } = deps
 
   const catalogUrlDraft = ref('')
   // 對外維持可變陣列型別（控制器契約），內容固定。
@@ -60,15 +62,9 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
       const stoppedCount = patch.pluginsEnabled === false && enabledGlobally.value
         ? plugins.value.filter(plugin => plugin.preference.enabled).length
         : 0
-      setBusy('global', true)
-      try {
-        const result = await backend()?.setPluginGlobalPreferences(patch)
-        if (!result?.ok) {
-          if (result && !result.ok) setError(result.error)
-          return
-        }
-        if (snapshot.value) mergePreferencesResult(snapshot.value, result.value)
-        catalogUrlDraft.value = result.value.catalogUrl
+      await runPluginAction('global', () => backend()?.setPluginGlobalPreferences(patch), preferences => {
+        if (snapshot.value) mergePreferencesResult(snapshot.value, preferences)
+        catalogUrlDraft.value = preferences.catalogUrl
         if (patch.pluginsEnabled === false && stoppedCount > 0) {
           notify({
             tone: 'success',
@@ -81,18 +77,12 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
           || (patch.catalogUrl !== undefined && patch.catalogUrl !== previousCatalogUrl)) {
           resetCatalog()
         }
-      } catch {
-        setError('plugin_action_failed')
-      } finally {
-        setBusy('global', false)
-      }
+      })
     })
   }
 
   async function saveCatalogUrl(): Promise<void> {
-    const previousUrl = snapshot.value?.preferences.catalogUrl ?? ''
     await updateGlobalPreferences({ catalogUrl: catalogUrlDraft.value })
-    if (previousUrl !== snapshot.value?.preferences.catalogUrl) resetCatalog()
   }
 
   async function restoreCatalogUrl(): Promise<void> {
@@ -119,21 +109,13 @@ export function usePluginPreferences(deps: PluginPreferencesDeps) {
     const scope = pluginScope(pluginId)
     setBusy(scope, true)
     try {
-      await enqueueSerial(scope, async () => {
-        try {
-          const result = await backend()?.setPluginInstancePreferences(pluginId, patch)
-          if (!result?.ok) {
-            if (snapshot.value) rollbackPreferencePatch(snapshot.value, pluginId, previous)
-            setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
-            return
-          }
-          if (snapshot.value) mergePreferencesResult(snapshot.value, result.value)
-          if (patch.enabled !== undefined) void refreshPanel({ silent: true })
-        } catch {
-          if (snapshot.value) rollbackPreferencePatch(snapshot.value, pluginId, previous)
-          setError('plugin_action_failed')
-        }
-      })
+      await enqueueSerial(scope, () => runPluginAction(null, () => backend()?.setPluginInstancePreferences(pluginId, patch), preferences => {
+        if (snapshot.value) mergePreferencesResult(snapshot.value, preferences)
+        if (patch.enabled !== undefined) void refreshPanel({ silent: true })
+      }, code => {
+        if (snapshot.value) rollbackPreferencePatch(snapshot.value, pluginId, previous)
+        setError(code)
+      }))
     } finally {
       setBusy(scope, false)
     }

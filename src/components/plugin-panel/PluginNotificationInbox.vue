@@ -23,7 +23,9 @@ const sources = computed(() => {
   for (const record of visibleNotifications.value) seen.set(record.item.pluginId, notificationSource(record))
   return [...seen.entries()].map(([id, name]) => ({ id, name }))
 })
-const shown = computed(() => visibleNotifications.value.filter(record => !pluginFilter.value || record.item.pluginId === pluginFilter.value))
+// 篩選中的插件清空後，選單會消失或少掉該項；這時退回全部。
+const activeFilter = computed(() => sources.value.some(source => source.id === pluginFilter.value) ? pluginFilter.value : '')
+const shown = computed(() => visibleNotifications.value.filter(record => !activeFilter.value || record.item.pluginId === activeFilter.value))
 const unreadShown = computed(() => shown.value.filter(record => !record.read).length)
 
 function toggle(id: string): void {
@@ -44,16 +46,16 @@ function toggle(id: string): void {
     />
     <template v-else>
       <div class="toolbar">
-        <Select v-if="sources.length > 1" v-model="pluginFilter" size="sm" :aria-label="t('plugins.inboxFilter')">
+        <Select v-if="sources.length > 1" :model-value="activeFilter" size="sm" :aria-label="t('plugins.inboxFilter')" @update:model-value="pluginFilter = $event">
           <option value="">{{ t('plugins.inboxAllPlugins') }}</option>
           <option v-for="source in sources" :key="source.id" :value="source.id">{{ source.name }}</option>
         </Select>
         <span class="toolbar-spacer" />
-        <Button variant="secondary" size="sm" :disabled="unreadShown === 0" @click="markAllNotificationsRead(pluginFilter || undefined)">
+        <Button variant="secondary" size="sm" :disabled="unreadShown === 0" @click="markAllNotificationsRead(activeFilter || undefined)">
           {{ t('plugins.markAllRead') }}
         </Button>
-        <Button variant="secondary" size="sm" @click="clearNotifications(pluginFilter || undefined)">
-          {{ pluginFilter ? t('plugins.clearThisPlugin') : t('pluginClearAll') }}
+        <Button variant="secondary" size="sm" @click="clearNotifications(activeFilter || undefined)">
+          {{ activeFilter ? t('plugins.clearThisPlugin') : t('pluginClearAll') }}
         </Button>
       </div>
       <ul class="list">

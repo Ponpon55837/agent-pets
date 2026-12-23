@@ -9,12 +9,15 @@ import { useHistorySessionDetail } from '../src/composables/useHistorySessionDet
 import { useHistorySessions } from '../src/composables/useHistorySessions.ts'
 import { useHistorySummary } from '../src/composables/useHistorySummary.ts'
 import { usePanelHostRequests } from '../src/composables/usePanelHostRequests.ts'
+import { panelThemePreviewBackdrop } from '../src/composables/usePanelTheme.ts'
 import { usePermissionAudit } from '../src/composables/usePermissionAudit.ts'
 import { usePluginTabView } from '../src/composables/usePluginTabView.ts'
 import { useProjectMcp } from '../src/composables/useProjectMcp.ts'
+import { useSetupTools } from '../src/composables/useSetupTools.ts'
 import { useShimejiBehavior } from '../src/composables/useShimejiBehavior.ts'
 import { useUsagePolling } from '../src/composables/useUsagePolling.ts'
 import type { ElectronAPI } from '#shared/ipc/contract.ts'
+import type { PanelThemeCatalogEntry } from '#shared/types/panel-theme.ts'
 
 const { createApp } = createRenderer<object, object>({
   patchProp: () => {}, insert: () => {}, remove: () => {},
@@ -146,6 +149,17 @@ test('panel host requests show plugin settings before naming the plugin', async 
   unmount()
 })
 
+test('a pushed event source list is not overwritten by the slower initial read', async () => {
+  let answer!: (value: unknown) => void
+  const fake = fakeBackend({ getPluginEventSourceStatuses: () => new Promise(resolve => { answer = resolve }) })
+  const { result, unmount } = mount(() => usePanelHostRequests(() => {}))
+  fake.emit('onPluginEventSourceChanged', ['pushed'])
+  answer(['stale'])
+  await flush()
+  assert.deepEqual(result.pluginEventSourceStatuses.value, ['pushed'])
+  unmount()
+})
+
 test('a session detail answer for a previous selection is dropped', async () => {
   const pending = new Map<string, (value: unknown) => void>()
   fakeBackend({ getHistorySessionDetail: id => new Promise(resolve => pending.set(id as string, resolve)) })
@@ -194,6 +208,61 @@ test('plugin tab view closes a view that opened after the tab was left, and unre
   assert.deepEqual(closed, [7])
   assert.deepEqual([result.openToken.value, result.opening.value], [0, false])
   unmount()
+})
+
+test('plugin tab view sends bounds once per change, replaces its token on reopen and reacts to its own close events', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const frames: Array<() => void> = []
+  const listeners = new Map<string, () => void>()
+  Object.assign(globalThis, {
+    innerWidth: 460,
+    innerHeight: 720,
+    requestAnimationFrame: (callback: () => void) => frames.push(callback),
+    cancelAnimationFrame: () => {},
+    addEventListener: (type: string, listener: () => void) => { listeners.set(type, listener) },
+    removeEventListener: (type: string) => { listeners.delete(type) },
+    ResizeObserver: class { observe() {} disconnect() {} },
+  })
+  globals.window = globalThis
+  let token = 0
+  const sent: unknown[][] = []
+  const closed: unknown[] = []
+  const fake = fakeBackend({
+    openPluginPanelView: () => Promise.resolve({ ok: true, value: { openToken: ++token } }),
+    setPluginPanelViewBounds: (...args) => { sent.push(args) },
+    closePluginPanelView: value => { closed.push(value) },
+  })
+  const { result, unmount } = mount(() => usePluginTabView(() => ({ pluginId: 'alpha', active: true, hasPanelView: true })))
+  let width = 100
+  const element = { getBoundingClientRect: () => ({ left: 1, top: 2, width, height: 50 }) } as unknown as HTMLElement
+  result.frame.value = element
+  result.content.value = element
+  t.mock.timers.tick(150)
+  await flush()
+  const bounds = { x: 1, y: 2, width: 100, height: 50 }
+  assert.deepEqual(sent, [[1, bounds, bounds, { width: 460, height: 720 }]])
+
+  width = 120
+  listeners.get('scroll')!()
+  listeners.get('scroll')!()
+  assert.equal(frames.length, 1, 'one send per frame')
+  frames.shift()!()
+  listeners.get('resize')!()
+  frames.shift()!()
+  assert.equal(sent.length, 2, 'unchanged bounds are not sent again')
+
+  await result.openView()
+  await flush()
+  assert.deepEqual(closed, [1])
+  assert.equal(result.openToken.value, 2)
+
+  fake.emit('onPluginPanelViewClosed', { pluginId: 'alpha', openToken: 1, reason: 'renderer_crashed' })
+  assert.equal(result.openToken.value, 2)
+  fake.emit('onPluginPanelViewClosed', { pluginId: 'alpha', openToken: 2, reason: 'renderer_crashed' })
+  assert.deepEqual([result.openToken.value, result.viewError.value], [0, 'panel_crashed'])
+  assert.equal(listeners.has('scroll'), false)
+  unmount()
+  Object.assign(globalThis, { addEventListener: () => {}, removeEventListener: () => {} })
 })
 
 test('project MCP actions report a rejected call and release the busy flag', async () => {
@@ -276,4 +345,79 @@ test('a battery reading never cancels the power saving the main process asked fo
   } finally {
     Object.defineProperty(globalThis, 'navigator', originalNavigator)
   }
+})
+
+function setupBackend() {
+  const adapter = (id: string, source: string) => ({ id, sources: [source], testSource: source, displayName: id, installable: true, health: 'ready' })
+  return fakeBackend({
+    checkIntegration: () => Promise.resolve({ adapters: [adapter('claude-code', 'claude-code'), adapter('codex', 'codex')] }),
+    installAdapter: () => Promise.resolve({ ok: false }),
+    testIntegration: () => Promise.resolve({ ok: true, verifiedAt: 123 }),
+    diagnoseAdapter: () => Promise.resolve({ ok: true, report: { checks: [] } }),
+  })
+}
+
+test('useSetupTools keeps local results across a refresh and clears them on reinstall', async () => {
+  setupBackend()
+  const { result, unmount } = mount(() => useSetupTools())
+  await flush()
+  assert.equal(result.loading.value, false)
+  assert.deepEqual(result.tools.value.map(tool => tool.id), ['claude-code', 'codex'])
+
+  await result.testIntegration(result.tools.value[0])
+  await result.diagnoseAdapter(result.tools.value[0])
+  await result.detectTools()
+  assert.equal(result.tools.value[0].verifiedAt, 123)
+  assert.deepEqual(result.tools.value[0].diagnosis, { checks: [] })
+  assert.equal(result.tools.value[1].verifiedAt, undefined)
+
+  await result.install('claude-code')
+  assert.equal(result.tools.value[0].verifiedAt, undefined)
+  assert.equal(result.tools.value[0].outcome?.action, 'failed')
+  await result.install()
+  assert.equal(result.tools.value[1].outcome?.action, 'failed')
+  assert.notEqual(result.installSummary.value, '')
+  unmount()
+})
+
+test('useSetupTools shows a real event that arrives after a refresh, and keeps it', async () => {
+  const fake = setupBackend()
+  const { result, unmount } = mount(() => useSetupTools())
+  await flush()
+  result.waitForRealEvent(result.tools.value[0])
+  await result.detectTools()
+  fake.emit('onAgentStatusEvent', { source: 'claude-code' })
+  assert.equal(result.waitingFor.value, null)
+  assert.equal(result.tools.value[0].realEvent?.source, 'claude-code')
+  await result.detectTools()
+  assert.equal(result.tools.value[0].realEvent?.source, 'claude-code')
+  unmount()
+})
+
+test('useSetupTools reports a real event timeout even when refreshed while waiting', async context => {
+  setupBackend()
+  const { result, unmount } = mount(() => useSetupTools())
+  await flush()
+  context.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  result.waitForRealEvent(result.tools.value[1])
+  await result.detectTools()
+  context.mock.timers.tick(31_000)
+  assert.equal(result.waitingFor.value, null)
+  assert.equal(result.tools.value[1].realEventTimedOut, true)
+  unmount()
+})
+
+test('the preview backdrop falls back to the theme image like the applied theme does', () => {
+  const url = `agent-pets://panel-theme/${'a'.repeat(32)}`
+  const entry = {
+    modes: {
+      light: {
+        userImage: { current: { url: 'https://example.com/x.png', fit: 'cover', position: 'center', blur: 0, dim: 0.8 }, overlayColor: 'rgb(255 255 255 / 1)' },
+        background: { type: 'image', url, fit: 'cover', position: 'center', opacity: 1, blur: 0, overlay: { color: 'rgb(255 255 255 / 1)', opacity: 0.8 } },
+      },
+    },
+    // 只提供背景挑選用到的欄位。
+  } as unknown as PanelThemeCatalogEntry
+  assert.equal(panelThemePreviewBackdrop(entry, 'light', false)?.url, url)
+  assert.equal(panelThemePreviewBackdrop(entry, 'light', true), null)
 })

@@ -5,7 +5,6 @@ import {
   isCurrentPluginPanelViewClose,
   pluginPanelViewCloseError,
   maximizedPluginPanelWindowSize,
-  shouldResetPluginPanelMaximized,
 } from '../src/utils/plugin-panel-view.ts'
 import type { PluginPanelViewClosedEvent } from '#shared/types/plugin.ts'
 
@@ -57,11 +56,8 @@ test('plugin panel maximize control exposes its state and translations', () => {
 
 test('plugin panel maximize state resets on close and plugin switches', () => {
   const controller = readFileSync(new URL('../src/composables/plugin/usePluginPanelView.ts', import.meta.url), 'utf8')
-  assert.match(controller, /watch\(panelViewPluginId, async \(pluginId, previousPluginId\) => \{\s*if \(shouldResetPluginPanelMaximized\(previousPluginId, pluginId\)\)/)
+  assert.match(controller, /watch\(panelViewPluginId, async pluginId => \{\s*await restorePluginPanelViewMaximized\(\)/)
   assert.match(controller, /watch\(panelViewPlugin, plugin => \{\s*if \(!plugin\) void restorePluginPanelViewMaximized\(\)/)
-  assert.equal(shouldResetPluginPanelMaximized('first-plugin', ''), true)
-  assert.equal(shouldResetPluginPanelMaximized('first-plugin', 'second-plugin'), true)
-  assert.equal(shouldResetPluginPanelMaximized('same-plugin', 'same-plugin'), false)
 })
 
 test('maximizing enlarges the panel window to the plugin page limit without shrinking it', () => {
@@ -71,6 +67,6 @@ test('maximizing enlarges the panel window to the plugin page limit without shri
   const controller = readFileSync(new URL('../src/composables/plugin/usePluginPanelView.ts', import.meta.url), 'utf8')
   // 以既有的面板尺寸 API 加大與還原視窗（不在測試中寫出 API 名稱，避免 IPC 清冊把本檔當成該頻道的測試）。
   assert.match(controller, /backend\(\)\?\.\w+\(\{ height: target\.height, width: target\.width \}\)/)
-  assert.match(controller, /if \(restoreWindowSize && previousSize\) backend\(\)\?\.\w+\(\{ release: true \}\)/)
+  assert.match(controller, /if \(restoreWindowSize && resized\) backend\(\)\?\.\w+\(\{ release: true \}\)/)
   assert.equal(controller.match(/restorePluginPanelViewMaximized\(true\)/g)?.length, 4)
 })

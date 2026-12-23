@@ -10,7 +10,7 @@ import Icon from '#src/components/ui/Icon.vue'
 import PermissionRiskBadge from '#src/components/permission/PermissionRiskBadge.vue'
 import PermissionDetails from '#src/components/permission/PermissionDetails.vue'
 import PermissionCountdown from '#src/components/permission/PermissionCountdown.vue'
-import { usePermissionClock } from '#src/components/permission/usePermissionClock.ts'
+import { useNow } from '#src/composables/useNow.ts'
 
 const props = defineProps<{
   request: PermissionRequestView
@@ -21,7 +21,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useAgentStore()
-const now = usePermissionClock()
+const now = useNow()
 const deciding = ref<PermissionDecisionValue | null>(null)
 
 const title = computed(() => `${permissionSourceName(props.request.agentId)} · ${t('permissionInlineTitle')}`)

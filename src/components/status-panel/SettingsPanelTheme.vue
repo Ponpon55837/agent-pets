@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { locale, t } from '#src/i18n.ts'
-import type { TranslationKey } from '#shared/i18n.ts'
 import Button from '#src/components/ui/Button.vue'
 import Card from '#src/components/ui/Card.vue'
-import { panelThemeMedia, panelThemeState, refreshPanelThemeState } from '#src/composables/usePanelTheme.ts'
+import { panelThemeMedia, anyPanelThemeSlotSet, panelThemeState, refreshPanelThemeState } from '#src/composables/usePanelTheme.ts'
 import { usePanelThemeActions } from '#src/composables/usePanelThemeActions.ts'
 import { openPanelThemeSettings } from '#src/utils/settings-navigation.ts'
 import { panelThemeSettingsTarget } from '#src/utils/panel-theme-css.ts'
 import { openPanelThemeEditor } from '#src/composables/useMyPanelThemes.ts'
 import { resolvedTheme } from '#src/composables/useTheme.ts'
 import { USER_PANEL_THEME_OWNER } from '#shared/types/panel-theme-user.ts'
-import { PANEL_THEME_MODES, type PanelThemeMode } from '#shared/types/panel-theme.ts'
+import { PANEL_THEME_MODES } from '#shared/types/panel-theme.ts'
+import { PANEL_THEME_SLOT_KEYS } from '#src/utils/panel-theme-labels.ts'
 
-const MODE_LABEL: Record<PanelThemeMode, TranslationKey> = { light: 'design.panelTheme.lightSlot', dark: 'design.panelTheme.darkSlot' }
 const { busy, status, error, restoreBuiltIn } = usePanelThemeActions()
 
 const rows = computed(() => PANEL_THEME_MODES.map(mode => {
@@ -33,7 +32,6 @@ const rows = computed(() => PANEL_THEME_MODES.map(mode => {
   }
   return { mode, text, ref: slot?.status === 'active' ? slot.ref : null }
 }))
-const anySlotSet = computed(() => Boolean(panelThemeState.value?.slots.light.ref || panelThemeState.value?.slots.dark.ref))
 const openTarget = computed(() => panelThemeSettingsTarget(panelThemeState.value))
 
 function customize(): void {
@@ -51,14 +49,14 @@ onMounted(() => { void refreshPanelThemeState() })
     <p v-if="panelThemeMedia.forcedColors" class="status-help" role="status">{{ t('design.panelTheme.suspendedForcedColors') }}</p>
     <dl class="status-rows">
       <div v-for="row in rows" :key="row.mode" class="status-row">
-        <dt>{{ t(MODE_LABEL[row.mode]) }}</dt>
+        <dt>{{ t(PANEL_THEME_SLOT_KEYS[row.mode]) }}</dt>
         <dd :data-testid="`panel-theme-status-${row.mode}`">{{ row.text }}</dd>
       </div>
     </dl>
     <div class="status-actions">
       <Button size="sm" variant="primary" data-testid="panel-theme-customize" @click="customize">{{ t('design.themeEditor.customize') }}</Button>
       <Button v-if="openTarget" size="sm" variant="secondary" data-testid="panel-theme-open-plugin" @click="openPanelThemeSettings(openTarget)">{{ t('design.panelTheme.openPluginSettings') }}</Button>
-      <Button size="sm" variant="secondary" :disabled="busy || !anySlotSet" data-testid="panel-theme-restore" @click="restoreBuiltIn">{{ t('design.panelTheme.restoreBuiltIn') }}</Button>
+      <Button size="sm" variant="secondary" :disabled="busy || !anyPanelThemeSlotSet" data-testid="panel-theme-restore" @click="restoreBuiltIn">{{ t('design.panelTheme.restoreBuiltIn') }}</Button>
     </div>
     <p class="status-live" role="status">{{ status }}</p>
     <p v-if="error" class="status-error" role="alert">{{ error }}</p>

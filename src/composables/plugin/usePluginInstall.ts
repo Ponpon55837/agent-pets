@@ -6,14 +6,15 @@ import type { PluginInstallPlan, PluginPanelPlugin } from '#shared/types/plugin.
 import type { PluginCatalogPanelItem } from '#shared/types/plugin-catalog.ts'
 import { installAcknowledgementReasons, permissionUnitsOfPlan } from '#src/utils/plugin-permissions.ts'
 import { toPermissionGroupViews, type PermissionGroupView } from '#src/utils/plugin-permission-copy.ts'
-import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback } from '#src/composables/plugin/panel-deps.ts'
+import { pluginScope, type PluginBusyScopes, type PluginPanelFeedback, type RunPluginAction } from '#src/composables/plugin/panel-deps.ts'
 
 export interface PluginInstallDeps {
   enabledGlobally: ComputedRef<boolean>
   catalogLoadedAt: Ref<number | null>
   updatableItems: ComputedRef<PluginCatalogPanelItem[]>
-  busy: Pick<PluginBusyScopes, 'isBusy' | 'setBusy'>
+  busy: Pick<PluginBusyScopes, 'isBusy'>
   feedback: Pick<PluginPanelFeedback, 'setError' | 'setStatus'>
+  runPluginAction: RunPluginAction
   pluginName(plugin: PluginPanelPlugin): string
   loadPluginCatalog(options?: { silent?: boolean }): Promise<void>
   enableInstalledPlugin(pluginId: string): Promise<void>
@@ -30,7 +31,8 @@ const PLAN_KIND_LABELS = {
 
 export function usePluginInstall(deps: PluginInstallDeps) {
   const { enabledGlobally, catalogLoadedAt, updatableItems, pluginName, loadPluginCatalog, enableInstalledPlugin, refreshPanel } = deps
-  const { isBusy, setBusy } = deps.busy
+  const { isBusy } = deps.busy
+  const { runPluginAction } = deps
   const { setError, setStatus } = deps.feedback
 
   const pendingPlan = ref<PluginInstallPlan | null>(null)
@@ -72,20 +74,10 @@ export function usePluginInstall(deps: PluginInstallDeps) {
   ): Promise<void> {
     const scope = 'install'
     if (isBusy(scope)) return
-    setBusy(scope, true)
     if (options.clearPlan) pendingPlan.value = null
-    try {
-      const result = await pick()
-      if (!result?.ok) {
-        if (result && !result.ok && !result.cancelled) setError(result.error, undefined, options.withDiagnostic ? result.diagnostic : undefined)
-        return
-      }
-      pendingPlan.value = result.value
-    } catch {
-      setError('plugin_action_failed')
-    } finally {
-      setBusy(scope, false)
-    }
+    await runPluginAction(scope, pick, plan => { pendingPlan.value = plan }, (code, result) => {
+      if (!result?.cancelled) setError(code, undefined, options.withDiagnostic ? result?.diagnostic : undefined)
+    })
   }
 
   async function selectArchive(): Promise<void> {
@@ -125,20 +117,13 @@ export function usePluginInstall(deps: PluginInstallDeps) {
     const plan = pendingPlan.value
     const scope = 'install'
     if (!plan || plan.kind === 'incompatible' || isBusy(scope)) return
-    setBusy(scope, true)
-    try {
-      const result = await backend()?.installPluginPlan(
-        plan.token,
-        plan.requiresReconsent,
-        plan.requiresSignatureConfirmation === true,
-      )
-      if (!result?.ok) {
-        if (result && !result.ok) setError(result.error)
-        return
-      }
+    await runPluginAction(scope, () => backend()?.installPluginPlan(
+      plan.token,
+      plan.requiresReconsent,
+      plan.requiresSignatureConfirmation === true,
+    ), async installed => {
       pendingPlan.value = null
       if (catalogLoadedAt.value) void loadPluginCatalog({ silent: true })
-      const installed = result.value
       setStatus(
         enabledGlobally.value
           ? t('pluginInstallSucceeded', { name: pluginName(installed) })
@@ -146,11 +131,7 @@ export function usePluginInstall(deps: PluginInstallDeps) {
         { label: t(enabledGlobally.value ? 'plugins.enableNow' : 'plugins.enableAll'), run: () => void enableInstalledPlugin(installed.id) },
       )
       await refreshPanel()
-    } catch {
-      setError('plugin_action_failed')
-    } finally {
-      setBusy(scope, false)
-    }
+    })
   }
 
   function requestRemove(plugin: PluginPanelPlugin): void {
@@ -162,21 +143,11 @@ export function usePluginInstall(deps: PluginInstallDeps) {
     const plugin = pendingRemove.value
     const scope = pluginScope(plugin?.id ?? '')
     if (!plugin || isBusy(scope)) return
-    setBusy(scope, true)
-    try {
-      const result = await backend()?.removeInstalledPlugin(plugin.id, keepData.value)
-      if (!result?.ok) {
-        if (result && !result.ok) setError(result.error)
-        return
-      }
+    await runPluginAction(scope, () => backend()?.removeInstalledPlugin(plugin.id, keepData.value), async () => {
       pendingRemove.value = null
       setStatus(t('pluginRemoveSucceeded'))
       await refreshPanel()
-    } catch {
-      setError('plugin_action_failed')
-    } finally {
-      setBusy(scope, false)
-    }
+    })
   }
 
   return {

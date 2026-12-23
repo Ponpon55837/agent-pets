@@ -12,8 +12,8 @@ import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { permissionHint, permissionLabel } from '#src/utils/plugin-permission-copy.ts'
 import { resourceBoundText, resourceInputValue } from '#src/utils/plugin-resource-limits.ts'
 import { createSerialQueue } from '#src/composables/plugin/plugin-state-sync.ts'
-import { createBusyScopes, createPluginPanelFeedback, pluginScope } from '#src/composables/plugin/panel-deps.ts'
-import { createQueuedRefresh } from '#src/utils/async-refresh.ts'
+import { createBusyScopes, createPluginActionRunner, createPluginPanelFeedback, pluginScope } from '#src/composables/plugin/panel-deps.ts'
+import { createQueuedRefresh, followBackend } from '#src/utils/async-refresh.ts'
 import { usePluginNotify } from '#src/composables/plugin/usePluginNotify.ts'
 import { usePluginSettingsEditor } from '#src/composables/plugin/usePluginSettingsEditor.ts'
 import { usePluginPanelView } from '#src/composables/plugin/usePluginPanelView.ts'
@@ -23,22 +23,14 @@ import { usePluginCatalog } from '#src/composables/plugin/usePluginCatalog.ts'
 import { usePluginPreferences } from '#src/composables/plugin/usePluginPreferences.ts'
 import { usePluginInstall } from '#src/composables/plugin/usePluginInstall.ts'
 import { usePluginInstalledList, type PluginInstalledFilter } from '#src/composables/plugin/usePluginInstalledList.ts'
-import { pluginDetailRequestNonce, takePluginDetailRequest } from '#src/utils/plugin-detail-request.ts'
+import { pluginDetailRequestNonce, takePluginDetailRequest, type PluginDetailRequestSection } from '#src/utils/plugin-detail-request.ts'
 export type { PermissionEntryView, PermissionGroupView } from '#src/utils/plugin-permission-copy.ts'
 export type { PluginInstalledFilter }
 
 let consumedPanelRequestNonce = 0
 
 
-export type PluginDetailSection = 'overview' | 'settings' | 'commands' | 'themes' | 'diagnostics'
-
-// 元件不讀這四個欄位；保留只為了不改對外欄位與型別。
-interface LegacyInitialValues {
-  removeNotificationsListener: null
-  removePanelClosedListener: null
-  panelViewBoundsObserver: null
-  panelViewRequestSequence: number
-}
+export type PluginDetailSection = PluginDetailRequestSection
 
 export function usePluginPanelController(props: { requestedPluginId?: string; requestNonce?: number }) {
 
@@ -49,6 +41,7 @@ const enqueueSerial = createSerialQueue()
 const maxEnabledPlugins = () => snapshot.value?.preferences.resources.maxEnabledPlugins ?? 10
 const feedback = createPluginPanelFeedback(notifier.notify, maxEnabledPlugins)
 const { localizedError, setError, setStatus } = feedback
+const runPluginAction = createPluginActionRunner(setBusy, code => setError(code))
 
 const plugins = computed(() => snapshot.value?.plugins ?? [])
 const pluginsById = computed(() => new Map(plugins.value.map(plugin => [plugin.id, plugin])))
@@ -75,7 +68,7 @@ const {
   pendingSecretConsentKey, guardUnsavedSettings, confirmDiscardSettings, resetSettingsDraft, resetSettingsToDefaults,
   refreshPluginSettings, settingTitle, settingValue, updateSetting, savePluginSettings, savePluginSecret,
   removePluginSecret, confirmSecretConsent,
-} = usePluginSettingsEditor({ selectedPluginId, selectedPlugin, pluginById, busy: { isBusy, setBusy }, feedback })
+} = usePluginSettingsEditor({ selectedPluginId, selectedPlugin, pluginById, busy: { isBusy }, feedback, runPluginAction })
 
 const {
   panelViewPluginId, panelViewOpenToken, panelViewFrame, panelViewContent, panelViewMaximized, panelViewError,
@@ -91,18 +84,11 @@ const {
 const {
   notifications, visibleNotifications, refreshNotifications, markNotificationRead, openNotificationLink,
   clearNotifications, markAllNotificationsRead, notificationSource, notificationTime,
-} = usePluginNotifications({ pluginById, feedback })
+} = usePluginNotifications({ pluginById, feedback, dismissToast: notifier.dismiss, runPluginAction })
 
 const {
   logs, diagnostics, refreshDiagnostics, diagnosticTime, diagnosticCodeLabel, diagnosticTechnical,
 } = usePluginDiagnostics({ selectedPluginId, maxEnabledPlugins, feedback })
-
-const legacyInitialValues: LegacyInitialValues = {
-  removeNotificationsListener: null,
-  removePanelClosedListener: null,
-  panelViewBoundsObserver: null,
-  panelViewRequestSequence: 0,
-}
 
 // 順序有依賴：目錄 → 已安裝清單 → 偏好 → 安裝／移除。
 
@@ -121,6 +107,7 @@ const {
   updatePluginPreference, updatePluginRate, updatePluginTarget, revokeGrantedHost, enableInstalledPlugin,
 } = usePluginPreferences({
   snapshot, plugins, enabledGlobally, busy: { setBusy }, enqueueSerial, feedback, notify: notifier.notify,
+  runPluginAction,
   resetCatalog,
   refreshPanel: options => refreshPanel(options),
 })
@@ -130,7 +117,7 @@ const {
   installAcknowledgements, planKindLabel, selectArchive, selectDeveloperFolder, installCatalogPlugin,
   updateAllCatalogPlugins, confirmInstall, requestRemove, confirmRemove,
 } = usePluginInstall({
-  enabledGlobally, catalogLoadedAt, updatableItems, busy: { isBusy, setBusy }, feedback, pluginName,
+  enabledGlobally, catalogLoadedAt, updatableItems, busy: { isBusy }, feedback, pluginName, runPluginAction,
   loadPluginCatalog, enableInstalledPlugin, refreshPanel: () => refreshPanel(),
 })
 
@@ -207,18 +194,10 @@ async function invokePluginCommand(commandId: string): Promise<void> {
   const plugin = selectedPlugin.value
   if (!plugin || invokingCommandId.value) return
   invokingCommandId.value = commandId
-  try {
-    const result = await backend()?.invokePluginCommand(plugin.id, commandId)
-    if (!result?.ok) {
-      setError(result && !result.ok ? result.error : 'plugin_service_unavailable')
-      return
-    }
+  await runPluginAction(null, () => backend()?.invokePluginCommand(plugin.id, commandId), () => {
     setStatus(t('plugins.commandSentNamed', { command: commandTitle(commandOf(plugin, commandId)), name: pluginName(plugin) }))
-  } catch {
-    setError('plugin_action_failed')
-  } finally {
-    invokingCommandId.value = ''
-  }
+  })
+  invokingCommandId.value = ''
 }
 
 function requestReport(pluginId: string): void {
@@ -234,19 +213,7 @@ async function confirmReport(): Promise<void> {
 async function reportPluginIssue(pluginId: string): Promise<void> {
   const scope = pluginScope(pluginId)
   if (isBusy(scope)) return
-  setBusy(scope, true)
-  try {
-    const result = await backend()?.reportInstalledPluginIssue(pluginId)
-    if (!result?.ok) {
-      if (result && !result.ok) setError(result.error)
-      return
-    }
-    setStatus(t('pluginReportOpened'))
-  } catch {
-    setError('plugin_action_failed')
-  } finally {
-    setBusy(scope, false)
-  }
+  await runPluginAction(scope, () => backend()?.reportInstalledPluginIssue(pluginId), () => setStatus(t('pluginReportOpened')))
 }
 
 watch(selectedPluginId, pluginId => {
@@ -284,10 +251,16 @@ onMounted(() => {
     if (detailRequest) openPluginDetail(detailRequest.pluginId, detailRequest.section)
   })
   void loadPetOptions()
-  void backend()?.getPluginBadges?.().then(badges => { liveBadges.value = badges }).catch(() => {})
-  removeBadgesListener = backend()?.onPluginBadgesChanged?.(badges => { liveBadges.value = badges }) ?? null
-  void backend()?.getPluginEventSourceStatuses?.().then(statuses => { eventSourceStatuses.value = statuses }).catch(() => {})
-  removeEventSourceListener = backend()?.onPluginEventSourceChanged?.(statuses => { eventSourceStatuses.value = statuses }) ?? null
+  removeBadgesListener = followBackend<PluginBadgeView[]>({
+    subscribe: apply => backend()?.onPluginBadgesChanged?.(apply),
+    load: () => backend()?.getPluginBadges?.(),
+    apply: badges => { liveBadges.value = badges },
+  })
+  removeEventSourceListener = followBackend<PluginEventSourceStatusView[]>({
+    subscribe: apply => backend()?.onPluginEventSourceChanged?.(apply),
+    load: () => backend()?.getPluginEventSourceStatuses?.(),
+    apply: statuses => { eventSourceStatuses.value = statuses },
+  })
 })
 
 onUnmounted(() => {
@@ -354,7 +327,6 @@ onUnmounted(() => {
     catalogSearch,
     catalogUrlDraft,
     keepData,
-    ...legacyInitialValues,
     plugins,
     selectedPlugin,
     panelViewPlugin,
