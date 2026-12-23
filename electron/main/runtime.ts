@@ -64,7 +64,9 @@ import type { IpcErrorCode } from '#shared/types/ipc.ts'
 
 import { createPluginSkinPetId, DEFAULT_PET_ID, isValidPetId, isValidRegularPetId } from '#shared/utils/pet-id.ts'
 import { availablePluginSkinPetIds } from '../plugin-skins.ts'
-import { IS_MAC, hookScriptDeployPath, readWindowState, syncClaudePermissionRespondOptIn, writeWindowState } from '../setup.ts'
+import { IS_MAC, hookScriptDeployPath } from '../integrations/paths.ts'
+import { readWindowState, writeWindowState } from '../window-state.ts'
+import { syncClaudePermissionRespondOptIn } from '../integrations/hook-script.ts'
 
 import { createWindowsFullscreenDetector, nativeWindowHandleToPointer, type WindowsFullscreenState } from '../windows-fullscreen-detector.ts'
 

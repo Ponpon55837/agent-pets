@@ -1,10 +1,10 @@
-import type { IntegrationTarget } from '../setup.ts'
+import type { IntegrationTarget } from '../integrations/installer.ts'
 import { isAgentSource, type AgentSource } from '#shared/types/agent.ts'
 import type { IpcGroupHandlers } from './register.ts'
 
 export type IntegrationTestSource = AgentSource
 
-// 'claude' 是舊版面板送的安裝目標（跟 claudeCode 同義），setup.ts 仍接受，這裡不能拿掉。
+// 'claude' 是舊版面板送的安裝目標（跟 claudeCode 同義），installer 仍接受，這裡不能拿掉。
 const INTEGRATION_TARGETS: ReadonlySet<string> = new Set<IntegrationTarget>(['opencode', 'codex', 'claude', 'claudeCode'])
 
 export function isIntegrationTarget(value: unknown): value is IntegrationTarget {

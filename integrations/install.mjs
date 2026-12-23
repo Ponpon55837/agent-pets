@@ -16,7 +16,10 @@ let setup
 let environment
 try {
   environment = await import('../electron/setup-environment.ts')
-  setup = await import('../electron/setup.ts')
+  setup = {
+    ...await import('../electron/integrations/registry.ts'),
+    ...await import('../electron/integrations/node-runtime.ts'),
+  }
 } catch (error) {
   console.error('Could not load the Agent Pets installer.')
   console.error('Run this from a repository checkout with a Node.js version that satisfies engines.node in package.json.')

@@ -11,7 +11,7 @@ import {
   nearestEdge,
   type WindowBounds,
 } from '../pet-window-mode.ts'
-import type { readWindowState, writeWindowState } from '../setup.ts'
+import type { readWindowState, writeWindowState } from '../window-state.ts'
 import type { PetEdge, PetWindowMode, PetWindowModeState } from '#shared/types/pet-window.ts'
 import { clampPetWindowDimension } from '#shared/utils/pet-window-size.ts'
 import type { MainState } from './state.ts'

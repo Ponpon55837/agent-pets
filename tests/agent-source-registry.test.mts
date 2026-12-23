@@ -173,7 +173,7 @@ test('the hook script accepts exactly the registry sources of the families it se
   assert.ok(match, 'validSources literal not found in agent-hook.mjs')
   const sources = [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1])
   for (const source of sources) assert.ok(isAgentSource(source), source)
-  // OpenCode 走 in-process plugin（setup.ts 的模板），只有 Codex 與 Claude 家族經過這支 hook。
+  // OpenCode 走 in-process plugin（opencode-plugin.ts 的模板），只有 Codex 與 Claude 家族經過這支 hook。
   assert.deepEqual(sources, [...FAMILY_SOURCES.codex, ...FAMILY_SOURCES.claude])
 })
 

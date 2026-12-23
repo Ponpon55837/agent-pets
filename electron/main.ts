@@ -12,7 +12,9 @@ import { ProjectMcpRegistryStore } from './project-mcp-registry.ts'
 
 import { t } from './i18n.ts'
 
-import { hookScriptDeployPath, refreshInstalledIntegrationScripts, refreshAgentConfigIntegrations, ensurePermissionToken, ensurePresentationToken } from './setup.ts'
+import { hookScriptDeployPath } from './integrations/paths.ts'
+import { refreshInstalledIntegrationScripts, refreshAgentConfigIntegrations } from './integrations/registry.ts'
+import { ensurePermissionToken, ensurePresentationToken } from './integrations/tokens.ts'
 import { shouldDisableDevHardwareAcceleration } from './dev-runtime.ts'
 
 import { configureSetupEnvironment } from './setup-environment.ts'
@@ -41,7 +43,7 @@ import { isTrustedRendererUrl, broadcastHistoryUpdated, broadcastPowerSaveState,
 
 // Installed first so a failure in any later service cannot surface Electron's native crash dialog or silently kill the tray app.
 teeConsoleToLog()
-// setup.ts reaches Electron only through this seam so the installers can also run from the CLI and tests.
+// Installers and window state reach Electron only through this seam so the installers can also run from the CLI and tests.
 // macOS／Linux 從 Dock 啟動時看不到 shell 設定檔的 CLAUDE_CONFIG_DIR 等變數，啟動就先在背景問 login shell。
 const agentConfigEnvironment = createAgentConfigEnvironment()
 void agentConfigEnvironment.ready()

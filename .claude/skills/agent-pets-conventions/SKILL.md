@@ -41,7 +41,7 @@ description: Code conventions for agent-pets that lint does not fully explain - 
 
 - 狀態 → 寵物動作（`src/utils/pet-motion-plan.ts`）是例外：它要看前一個狀態、隨機與時間，所以維持 switch；新增狀態時這裡也要補 case。
 - 不可信的字串先過 `isAgentState`／`isAgentSource`／`isAgentFamilyKey`／`isQuotaFamilyKey` 再查表。用 `in` 或直接索引普通物件，會把 `constructor` 這類原型鏈名稱當成合法值。
-- registry 裡的字串是已儲存的資料或插件契約，改名等於資料遷移。hook 檔案（`integrations/*`、`electron/setup.ts`、`electron/hook-config.ts`）在 app 外執行，保留自己的字串。
+- registry 裡的字串是已儲存的資料或插件契約，改名等於資料遷移。hook 檔案（`integrations/*`、`electron/integrations/`、`electron/hook-config.ts`）在 app 外執行，保留自己的字串。
 - 其他情況選最好讀的寫法：單純 key → 值用物件表，同一變數的多個離散值用 switch，範圍或多條件判斷用 early return。不為了套形式改寫清楚的 if。
 
 ## 5. `<script setup>` 與大檔案

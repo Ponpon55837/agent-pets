@@ -4,35 +4,11 @@ import { writeTextAtomic } from './safe-config-write.ts'
 import { setupEnvironment } from './setup-environment.ts'
 import { readFile } from './integrations/files.ts'
 
-// 安裝整合在 integrations/；這裡是寵物視窗狀態，以及 main 行程與 integrations/install.mjs 仍從本檔取用的名稱。
-export { syncClaudePermissionRespondOptIn, ensurePresentationMcpScript } from './integrations/hook-script.ts'
-export type { IntegrationTarget } from './integrations/installer.ts'
-export { prepareNodeForInstall, requireNodeBin, resolveNodeBin } from './integrations/node-runtime.ts'
-export { IS_MAC, hookScriptDeployPath, presentationMcpScriptPath } from './integrations/paths.ts'
-export {
-  installIntegration,
-  uninstallIntegration,
-  refreshAgentConfigIntegrations,
-  refreshInstalledIntegrationScripts,
-} from './integrations/registry.ts'
-export { ensurePermissionToken, ensurePresentationToken } from './integrations/tokens.ts'
-
-function appDataDir(): string {
-  return setupEnvironment().userData()
-}
-
 function windowStatePath(): string {
-  return path.join(appDataDir(), 'window-state.json')
+  return path.join(setupEnvironment().userData(), 'window-state.json')
 }
 
 interface SavedBounds {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-interface SavedDisplayBounds {
   x: number
   y: number
   width: number
@@ -47,7 +23,7 @@ type PetWindowState = {
   mode?: PetWindowMode
   edge?: PetEdge
   displayId?: number
-  displayBounds?: SavedDisplayBounds
+  displayBounds?: SavedBounds
   normalBounds?: SavedBounds
 }
 
@@ -69,11 +45,7 @@ function parseSavedBounds(value: unknown): SavedBounds | undefined {
   }
 }
 
-function parseSavedDisplayBounds(value: unknown): SavedDisplayBounds | undefined {
-  return parseSavedBounds(value)
-}
-
-function readWindowState(): PetWindowState | null {
+export function readWindowState(): PetWindowState | null {
   const raw = readFile(windowStatePath())
   if (!raw) return null
   try {
@@ -85,7 +57,7 @@ function readWindowState(): PetWindowState | null {
       const edge = parsed.edge === 'left' || parsed.edge === 'right' || parsed.edge === 'top' || parsed.edge === 'bottom'
         ? parsed.edge
         : undefined
-      const displayBounds = parseSavedDisplayBounds(parsed.displayBounds)
+      const displayBounds = parseSavedBounds(parsed.displayBounds)
       const normalBounds = parseSavedBounds(parsed.normalBounds)
       return {
         x: parsed.x,
@@ -105,10 +77,8 @@ function readWindowState(): PetWindowState | null {
 
 // Merges rather than overwrites: position and size are saved by different writers and must stay coherent
 // (the window is bottom-anchored, so a y saved at one size is a different visible spot at another).
-function writeWindowState(state: Partial<PetWindowState>): void {
+export function writeWindowState(state: Partial<PetWindowState>): void {
   const merged = { ...(readWindowState() ?? {}), ...state }
   if (typeof merged.x !== 'number' || typeof merged.y !== 'number') return
   writeTextAtomic(windowStatePath(), JSON.stringify(merged))
 }
-
-export { readWindowState, writeWindowState }

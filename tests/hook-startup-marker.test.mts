@@ -9,7 +9,7 @@ import { hookStartupLocation } from '../electron/main/hook-startup-location.ts'
 import { resolveLocalPorts } from '../electron/main/ports.ts'
 import { LOCAL_PORT_ENV } from '#shared/types/local-wire.ts'
 import { configureSetupEnvironment, setupEnvironment } from '../electron/setup-environment.ts'
-import { hookScriptDeployPath } from '../electron/setup.ts'
+import { hookScriptDeployPath } from '../electron/integrations/paths.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 function tempDir(): string {
@@ -181,7 +181,7 @@ test('an unwritable directory never throws', () => {
   }
 })
 
-// early-hook-startup-marker.ts 在其餘模組載入前就寫標記，不能呼叫 runtime.ts 與 setup.ts，所以改用 hookStartupLocation；這裡確認兩邊算出同一組值。
+// early-hook-startup-marker.ts 在其餘模組載入前就寫標記，不能呼叫 runtime.ts 與 integrations/paths.ts，所以改用 hookStartupLocation；這裡確認兩邊算出同一組值。
 test('the early marker location equals the event port and deploy folder main.ts used before', () => {
   const environments: Array<[Record<string, string | undefined>, boolean]> = [
     [{}, false],

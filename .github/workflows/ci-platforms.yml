@@ -13,6 +13,7 @@ on:
       - 'scripts/ci-smoke-electron.mjs'
       - 'scripts/e2e-isolated-electron.mjs'
       - 'electron/port-inventory*.ts'
+      - 'electron/port-inventory/**'
       - 'electron/plugin-local-ports*.ts'
       - 'electron/plugin-storage-directory.ts'
       - 'electron/plugin-session-egress.ts'
