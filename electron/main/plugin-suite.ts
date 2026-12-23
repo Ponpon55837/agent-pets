@@ -21,6 +21,7 @@ import type { TerminateConfirmRequest } from '../plugin-local-ports-terminate.ts
 import { PluginLocalPortsController } from '../plugin-local-ports.ts'
 import { filterPluginRequestHeaders, isPublicPluginNetworkHost, PluginNetworkClient, stripPluginSetCookieHeaders, type PluginNetDependencies } from '../plugin-net.ts'
 import { PluginPanelViewController, type PluginPanelNativeView, type PluginPanelViewSession } from '../plugin-panel-view.ts'
+import { isPanelOnlyMethod, type PluginPanelOnlyMethod } from '../plugin-panel-view-bridge.ts'
 import { pluginHostMemoryBudgetMb, PluginPreferencesStore } from '../plugin-preferences.ts'
 import { PluginRegistry } from '../plugin-registry.ts'
 import { PluginSecretConsentStore } from '../plugin-secret-consent.ts'
@@ -439,13 +440,8 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
     onApiRequest: (pluginId, request) => {
       const suite = live()
       if (!suite) return disabled
-      switch (request.method) {
-        case 'ui.postMessage': return { id: request.id, ...suite.host.postUiMessageToWorker(pluginId, request.args[0]) }
-        case 'links.openExternal': return suite.externalLinks.open(pluginId, request.args[0], request.args[1])
-        case 'ports.openInBrowser': return suite.localPorts.openInBrowser(pluginId, request.args[0], request.args[1])
-        case 'ports.terminate': return suite.localPorts.terminate(pluginId, request.args[0], request.args[1])
-        default: return suite.broker.handle(pluginId, request)
-      }
+      const { id, method, args } = request
+      return isPanelOnlyMethod(method) ? panelOnly[method](suite, pluginId, args, id) : suite.broker.handle(pluginId, request)
     },
     onClosed: deps.send.panelViewClosed,
     onBlockedRequest: () => {
@@ -453,6 +449,13 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
       if (e2e) e2e.panelViewBlockedRequests = (e2e.panelViewBlockedRequests ?? 0) + 1
     },
   })
+
+  const panelOnly: Record<PluginPanelOnlyMethod, (suite: PluginSuite, pluginId: string, args: unknown[], id: string) => unknown> = {
+    'ui.postMessage': (suite, pluginId, args, id) => ({ id, ...suite.host.postUiMessageToWorker(pluginId, args[0]) }),
+    'links.openExternal': (suite, pluginId, args) => suite.externalLinks.open(pluginId, args[0], args[1]),
+    'ports.openInBrowser': (suite, pluginId, args) => suite.localPorts.openInBrowser(pluginId, args[0], args[1]),
+    'ports.terminate': (suite, pluginId, args) => suite.localPorts.terminate(pluginId, args[0], args[1]),
+  }
 
   const externalLinks = new PluginExternalLinkController({
     getContext: contextOf(context => ({ hosts: context.manifest.permissions.links?.hosts ?? [] })),

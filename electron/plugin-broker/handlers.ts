@@ -3,6 +3,7 @@ import { PRESENTATION_REACTIONS, type PresentationReaction } from '#shared/types
 import { clonePluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
+import type { PluginPanelApiMethod, PluginPanelOnlyMethod } from '../plugin-panel-view-bridge.ts'
 import type { PluginBrokerRecords } from './records.ts'
 import type { PluginStorageStore } from './storage.ts'
 import type { PluginBrokerContext, PluginBrokerLogEntry, PluginBrokerOptions, PluginReactionRequest } from './types.ts'
@@ -27,6 +28,9 @@ function normalizeReactionArgs(args: unknown[]): PluginReactionRequest | null {
   }
 }
 
+// 面板能呼叫、又不是面板自己處理的方法，在這裡都必須有一筆，否則不會通過型別檢查。
+type PanelBrokerMethod = Exclude<PluginPanelApiMethod, PluginPanelOnlyMethod>
+
 /** 表的鍵同時是 RPC 的方法白名單。 */
 export function createBrokerHandlers(
   deps: PluginBrokerOptions,
@@ -38,7 +42,7 @@ export function createBrokerHandlers(
     const level = method.slice('log.'.length) as PluginBrokerLogEntry['level']
     return records.log(pluginId, level, args[0]) ? { logged: true } : { ok: false, error: 'invalid_request' }
   }
-  return Object.freeze<Record<string, BrokerMethodHandler>>({
+  return Object.freeze({
     'feed.notify': (pluginId, context, args) => {
       if (!context.manifest.contributes.feed || args.length !== 1) return { ok: false, error: 'not_permitted' }
       const result = deps.feed.submit(pluginId, args[0])
@@ -113,5 +117,5 @@ export function createBrokerHandlers(
     'log.info': log,
     'log.warn': log,
     'log.error': log,
-  })
+  } satisfies Record<PanelBrokerMethod, BrokerMethodHandler> & Record<string, BrokerMethodHandler>)
 }
