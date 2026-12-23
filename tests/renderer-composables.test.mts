@@ -12,6 +12,7 @@ import { usePanelHostRequests } from '../src/composables/usePanelHostRequests.ts
 import { usePermissionAudit } from '../src/composables/usePermissionAudit.ts'
 import { usePluginTabView } from '../src/composables/usePluginTabView.ts'
 import { useProjectMcp } from '../src/composables/useProjectMcp.ts'
+import { useSetupTools } from '../src/composables/useSetupTools.ts'
 import { useUsagePolling } from '../src/composables/useUsagePolling.ts'
 import type { ElectronAPI } from '#shared/ipc/contract.ts'
 
@@ -198,5 +199,65 @@ test('project MCP actions report a rejected call and release the busy flag', asy
   assert.equal(result.settingUp.value, false)
   await result.removeProject({ projectPath: '/a', projectName: 'a', registeredAt: '', lastCheckedAt: '', status: 'connected', results: [] })
   assert.equal(result.removingProject.value, null)
+  unmount()
+})
+
+function setupBackend() {
+  const adapter = (id: string, source: string) => ({ id, sources: [source], testSource: source, displayName: id, installable: true, health: 'ready' })
+  return fakeBackend({
+    checkIntegration: () => Promise.resolve({ adapters: [adapter('claude-code', 'claude-code'), adapter('codex', 'codex')] }),
+    installAdapter: () => Promise.resolve({ ok: false }),
+    testIntegration: () => Promise.resolve({ ok: true, verifiedAt: 123 }),
+    diagnoseAdapter: () => Promise.resolve({ ok: true, report: { checks: [] } }),
+  })
+}
+
+test('useSetupTools keeps local results across a refresh and clears them on reinstall', async () => {
+  setupBackend()
+  const { result, unmount } = mount(() => useSetupTools())
+  await flush()
+  assert.equal(result.loading.value, false)
+  assert.deepEqual(result.tools.value.map(tool => tool.id), ['claude-code', 'codex'])
+
+  await result.testIntegration(result.tools.value[0])
+  await result.diagnoseAdapter(result.tools.value[0])
+  await result.detectTools()
+  assert.equal(result.tools.value[0].verifiedAt, 123)
+  assert.deepEqual(result.tools.value[0].diagnosis, { checks: [] })
+  assert.equal(result.tools.value[1].verifiedAt, undefined)
+
+  await result.install('claude-code')
+  assert.equal(result.tools.value[0].verifiedAt, undefined)
+  assert.equal(result.tools.value[0].outcome?.action, 'failed')
+  await result.install()
+  assert.equal(result.tools.value[1].outcome?.action, 'failed')
+  assert.notEqual(result.installSummary.value, '')
+  unmount()
+})
+
+test('useSetupTools shows a real event that arrives after a refresh, and keeps it', async () => {
+  const fake = setupBackend()
+  const { result, unmount } = mount(() => useSetupTools())
+  await flush()
+  result.waitForRealEvent(result.tools.value[0])
+  await result.detectTools()
+  fake.emit('onAgentStatusEvent', { source: 'claude-code' })
+  assert.equal(result.waitingFor.value, null)
+  assert.equal(result.tools.value[0].realEvent?.source, 'claude-code')
+  await result.detectTools()
+  assert.equal(result.tools.value[0].realEvent?.source, 'claude-code')
+  unmount()
+})
+
+test('useSetupTools reports a real event timeout even when refreshed while waiting', async context => {
+  setupBackend()
+  const { result, unmount } = mount(() => useSetupTools())
+  await flush()
+  context.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  result.waitForRealEvent(result.tools.value[1])
+  await result.detectTools()
+  context.mock.timers.tick(31_000)
+  assert.equal(result.waitingFor.value, null)
+  assert.equal(result.tools.value[1].realEventTimedOut, true)
   unmount()
 })
