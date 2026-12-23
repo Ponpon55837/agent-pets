@@ -130,7 +130,7 @@ function syncTickTimer(): void {
 }
 
 function onGlobalKeydown(event: KeyboardEvent): void {
-  if (event.defaultPrevented) return
+  if (event.defaultPrevented || event.isComposing) return
   if ((event.metaKey || event.ctrlKey) && event.key === ',') {
     event.preventDefault()
     if (store.panelView !== 'settings') store.openSettings()

@@ -104,6 +104,12 @@ async function checkDialogStack() {
   await pressKey(panel, 'Escape')
   await settle()
   check('Escape closes a hint without closing the dialog around it', await panel.evaluate(`!${hintShown} && Boolean(document.querySelector('[data-testid="panel-theme-editor"]'))`))
+  await panel.evaluate(`document.querySelector('[data-editor-name] input').focus()`)
+  await panel.send('Input.imeSetComposition', { text: 'ㄓㄨ', selectionStart: 2, selectionEnd: 2 })
+  await pressKey(panel, 'Escape')
+  await settle()
+  check('Escape while composing text does not close the dialog', await panel.evaluate(`Boolean(document.querySelector('[data-testid="panel-theme-editor"]'))`))
+  await panel.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
   await panel.evaluate(`${store}.backToSessions()`)
   await waitFor('sessions', () => panel.evaluate(`Boolean(document.querySelector('.dashboard-nav'))`))
   check('a page shown behind an open dialog is inert', await onlyUsable('.scrim'))
@@ -135,8 +141,21 @@ async function checkDialogStack() {
       check('the MCP panel keeps its buttons in a small window', await onlyUsable(overlay))
       await panel.send('Emulation.clearDeviceMetricsOverride')
     }
-    await press(close)
+    // 視窗在精靈關閉時會縮回原寬度，固定大小才點得到同一處。
+    await panel.send('Emulation.setDeviceMetricsOverride', { width: 460, height: 720, deviceScaleFactor: 0, mobile: false })
+    await onlyUsable(overlay)
+    // 連點兩下：第二下落在淡出中的對話框，不能按到底下的東西。
+    const { x, y } = await panel.evaluate(`(() => {
+      window.clicked = []
+      document.documentElement.addEventListener('click', window.noteClick ??= event => window.clicked.push(event.target.closest('.setup-overlay, .mcp-overlay')?.className ?? event.target.outerHTML.slice(0, 120)), true)
+      const box = document.querySelector(${JSON.stringify(close)}).getBoundingClientRect()
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    })()`)
+    for (const type of ['mousePressed', 'mouseReleased', 'mousePressed', 'mouseReleased']) await panel.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    const clicked = await panel.evaluate('window.clicked')
+    check(`a double click that closes ${overlay} stays on it`, clicked.length === 2 && clicked.every(target => target.startsWith(overlay.slice(1))), JSON.stringify(clicked))
     await gone(overlay)
+    await panel.send('Emulation.clearDeviceMetricsOverride')
     check(`the focus returns to the button that opened ${overlay}`, await focused(`[data-opener="${overlay}"]`))
   }
 

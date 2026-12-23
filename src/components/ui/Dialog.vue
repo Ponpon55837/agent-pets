@@ -48,7 +48,7 @@ const teleport = useDialogTeleport()
 <template>
   <Teleport v-bind="teleport">
     <Transition name="dialog">
-      <div v-if="open" ref="scopeRef" class="scrim" @click.self="dismissOnScrim && emit('close')">
+      <div v-if="open" ref="scopeRef" class="scrim" @click.self="open && dismissOnScrim && emit('close')">
         <div
           ref="dialogRef"
           class="dialog"

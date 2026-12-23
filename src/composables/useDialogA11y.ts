@@ -22,8 +22,8 @@ export function nextTrapIndex(count: number, activeIndex: number, shift: boolean
 export interface DialogA11yOptions {
   open: Ref<boolean>
   container: Ref<HTMLElement | null>
-  /** 整層遮罩；沒有給就用 container。 */
-  scope?: Ref<HTMLElement | null>
+  /** 包住 container 的整層遮罩。 */
+  scope: Ref<HTMLElement | null>
   onClose: () => void
   initialFocus?: () => string | undefined
 }
@@ -87,7 +87,7 @@ function sync(): void {
 // 不用捕獲階段：對話框裡的提示、選單與搜尋欄要能先用掉自己的 Esc。
 function onKeydown(event: KeyboardEvent): void {
   const top = stack.at(-1)
-  if (!top || event.defaultPrevented) return
+  if (!top || event.defaultPrevented || event.isComposing) return
   if (event.key === 'Escape') {
     event.preventDefault()
     top.options.onClose()
@@ -117,6 +117,8 @@ function focusInside({ container, options }: OpenDialog): void {
 
 function openDialog(dialog: OpenDialog): void {
   if (!stack.length) window.addEventListener('keydown', onKeydown)
+  // 點到遮罩本身不該帶走焦點，淡出時也一樣。
+  dialog.scope.addEventListener('mousedown', event => { if (event.target === dialog.scope) event.preventDefault() })
   stack.push(dialog)
   sync()
   focusInside(dialog)
@@ -128,8 +130,8 @@ function closeDialog(dialog: OpenDialog): void {
   // 從這個對話框裡開的，改還原到開它之前的位置，關閉的先後就不影響結果。
   for (const other of stack) if (dialog.scope.contains(other.restore[0])) other.restore = dialog.restore
   sync()
-  // 淡出期間還在畫面上，但已經不能再按。
-  dialog.scope.setAttribute('inert', '')
+  // 淡出期間內容不能再按，遮罩仍要擋住滑鼠，連點的第二下才不會按到底下。
+  dialog.container.setAttribute('inert', '')
   const top = stack.at(-1)
   if (!top) window.removeEventListener('keydown', onKeydown)
   if (!wasTop) return
@@ -147,8 +149,9 @@ export function useDialogA11y(options: DialogA11yOptions) {
     const restore = focusPath()
     await nextTick()
     const container = options.container.value
-    if (mine !== request || !container) return
-    current = { scope: options.scope?.value ?? container, container, options, restore }
+    const scope = options.scope.value
+    if (mine !== request || !container || !scope) return
+    current = { scope, container, options, restore }
     openDialog(current)
   }
 
