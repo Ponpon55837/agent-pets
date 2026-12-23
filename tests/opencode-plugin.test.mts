@@ -30,7 +30,11 @@ test('generated OpenCode plugins are valid modules with permission hooks', async
 
 type CapturedRequest = { path: string; body: Record<string, unknown> }
 
-async function runPluginEvent(event: unknown, statusFor: (path: string) => number): Promise<CapturedRequest[]> {
+type PluginHooks = { event(input: { event: unknown }): Promise<void> } & Record<string, (input: unknown) => Promise<void>>
+
+const runPluginEvent = (event: unknown, statusFor: (path: string) => number) => runPlugin(hooks => hooks.event({ event }), statusFor)
+
+async function runPlugin(drive: (hooks: PluginHooks) => Promise<void>, statusFor: (path: string) => number = () => 204): Promise<CapturedRequest[]> {
   const { default: http } = await import('node:http')
   const { default: fs } = await import('node:fs')
   const { EventEmitter } = await import('node:events')
@@ -56,11 +60,11 @@ async function runPluginEvent(event: unknown, statusFor: (path: string) => numbe
   Object.assign(http, { request: fakeRequest })
   Object.assign(fs, { readFileSync: () => 'test-token' })
   try {
-    // 每個情境載入新的模組實例，模組內的 currentState 去重不會跨情境互相影響。
+    // 每個情境載入新的模組實例，模組內的狀態去重不會跨情境互相影響。
     const code = `${openCodePluginContent('opencode-cli')}\n// ${Math.random()}`
     const plugin = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
     const hooks = await plugin.DesktopPetPlugin({ client: {}, project: { worktree: 'C:/repo' }, directory: 'C:/repo' })
-    await hooks.event({ event })
+    await drive(hooks)
     for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
     return captured
   } finally {
@@ -108,4 +112,44 @@ test('the generated OpenCode event hook dispatches every event type to the same 
   for (const { name, event, expected } of cases) {
     assert.deepEqual(summarize(await runPluginEvent(event, statusFor)), expected, name)
   }
+})
+
+const states = (requests: CapturedRequest[]) => requests.map(({ body }) => `${body.sessionId}:${body.state}`)
+const busy = (sessionID: string) => ({ event: { type: 'session.status', properties: { sessionID, status: { type: 'busy' } } } })
+const idle = (sessionID: string) => ({ event: { type: 'session.idle', properties: { sessionID } } })
+const failed = (sessionID: string) => ({ event: { type: 'session.error', properties: { sessionID } } })
+
+test('two OpenCode sessions running at once each report their own start and end', async () => {
+  const sent = await runPlugin(async hooks => {
+    for (const input of [busy('a'), busy('b'), busy('a'), busy('b'), idle('a'), idle('b'), idle('a')]) await hooks.event(input)
+  })
+  assert.deepEqual(states(sent), ['a:thinking', 'b:thinking', 'a:idle', 'b:idle'])
+})
+
+test('a repeated OpenCode error is sent again only after four seconds, per session', async t => {
+  let now = 1_000
+  t.mock.method(performance, 'now', () => now)
+  const sent = await runPlugin(async hooks => {
+    await hooks.event(failed('a'))
+    now += 3_999
+    await hooks.event(failed('a'))
+    await hooks.event(failed('b'))
+    now += 1
+    await hooks.event(failed('a'))
+    await hooks.event(failed('b'))
+  })
+  assert.deepEqual(states(sent), ['a:error', 'b:error', 'a:error'])
+})
+
+test('the OpenCode plugin remembers a bounded number of sessions and forgets the least recently used', async () => {
+  const sent = await runPlugin(async hooks => {
+    await hooks.event(busy('kept'))
+    await hooks.event(busy('forgotten'))
+    for (let index = 0; index < 198; index += 1) await hooks.event(busy(`s${index}`))
+    await hooks.event(busy('kept'))
+    await hooks.event(busy('one-more'))
+    await hooks.event(busy('kept'))
+    await hooks.event(busy('forgotten'))
+  })
+  assert.deepEqual(states(sent).slice(200), ['one-more:thinking', 'forgotten:thinking'])
 })

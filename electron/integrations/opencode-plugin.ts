@@ -25,8 +25,9 @@ const SOURCE = '${source}';
 const instanceId = 'opencode-' + process.pid + '-' + Date.now() + '-' + randomBytes(6).toString('hex');
 const eventTokenPath = path.join(os.homedir(), '${DEPLOY_DIR_NAME}', '${DEPLOY_FILES.eventToken}');
 const permissionTokenPath = path.join(os.homedir(), '${DEPLOY_DIR_NAME}', '${DEPLOY_FILES.permissionToken}');
-let currentState = null;
-let stateTimer = null;
+const MAX_SESSION_STATES = 200;
+const RESULT_REPEAT_MS = 4000;
+const sessionStates = new Map();
 const activePermissions = new Map();
 const decisionResults = new Map();
 
@@ -101,12 +102,15 @@ function sendEvent(sessionId, state, toolName, originalEvent, projectPath) {
 }
 
 function setState(sessionId, state, toolName, originalEvent, projectPath) {
-  if (state === currentState) return;
-  currentState = state;
-  if (stateTimer) clearTimeout(stateTimer);
-  if (state === 'success' || state === 'error') {
-    stateTimer = setTimeout(() => { currentState = null; }, 4000);
-  }
+  const key = sessionId || 'unknown';
+  const now = performance.now();
+  const previous = sessionStates.get(key);
+  const repeated = previous !== undefined && previous.state === state
+    && !((state === 'success' || state === 'error') && now - previous.at >= RESULT_REPEAT_MS);
+  sessionStates.delete(key);
+  sessionStates.set(key, repeated ? previous : { state, at: now });
+  if (sessionStates.size > MAX_SESSION_STATES) sessionStates.delete(sessionStates.keys().next().value);
+  if (repeated) return;
   sendEvent(sessionId, state, toolName, originalEvent, projectPath);
 }
 
