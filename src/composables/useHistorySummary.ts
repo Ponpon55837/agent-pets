@@ -40,7 +40,7 @@ export function useHistorySummary(active: () => boolean) {
     historyLoading.value = true
     historyError.value = ''
     const key = queryKey()
-    let summary: HistorySummary | undefined
+    let summary: HistorySummary | null | undefined
     try {
       summary = await backend()?.getHistorySummary(historyProjectFilter.value || undefined, historyRange.value)
     } catch {
