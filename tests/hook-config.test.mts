@@ -20,8 +20,8 @@ import { disableCodexHooksFeatureText, enableCodexHooksFeatureText } from '../el
 import {
   BACKUP_MARKER,
   ConfigRefusedError,
-  listBackups,
-  writeConfigSafely,
+  listBackupsAsync,
+  writeConfigSafelyAsync,
   writeTextAtomic,
 } from '../electron/safe-config-write.ts'
 import { SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
@@ -49,7 +49,7 @@ test('merge refuses unparseable JSON and leaves the file untouched', async () =>
       error instanceof ConfigRefusedError && error.code === 'unparseable' && error.message.includes(file)
     ))
     assert.equal(fs.readFileSync(file, 'utf8'), original)
-    assert.deepEqual(listBackups(file), [])
+    assert.deepEqual(await listBackupsAsync(file), [])
   } finally { removeTempTree(dir) }
 })
 
@@ -88,7 +88,7 @@ test('merge keeps user keys and hooks, backs up, and is idempotent', async () =>
     const second = await mergeAgentPetsHooksFile(file, desired())
     assert.equal(second.status, 'unchanged')
     assert.equal(second.backupPath, null)
-    assert.equal(listBackups(file).length, 1)
+    assert.equal((await listBackupsAsync(file)).length, 1)
   } finally { removeTempTree(dir) }
 })
 
@@ -118,7 +118,7 @@ test('merge leaves an up-to-date file byte-for-byte alone whatever the group ord
     fs.writeFileSync(file, original)
     assert.equal((await mergeAgentPetsHooksFile(file, desired())).status, 'unchanged')
     assert.equal(fs.readFileSync(file, 'utf8'), original)
-    assert.deepEqual(listBackups(file), [])
+    assert.deepEqual(await listBackupsAsync(file), [])
   } finally { removeTempTree(dir) }
 })
 
@@ -158,13 +158,13 @@ test('merge treats an empty file as an empty object', async () => {
   } finally { removeTempTree(dir) }
 })
 
-test('backups are pruned to the most recent entries', () => {
+test('backups are pruned to the most recent entries', async () => {
   const dir = tempDir()
   try {
     const file = path.join(dir, 'a.json')
     fs.writeFileSync(file, '{}')
-    for (let index = 0; index < 8; index += 1) writeConfigSafely(file, `{"n":${index}}\n`)
-    const backups = listBackups(file)
+    for (let index = 0; index < 8; index += 1) await writeConfigSafelyAsync(file, `{"n":${index}}\n`)
+    const backups = await listBackupsAsync(file)
     assert.equal(backups.length, 5)
     assert.ok(backups.every(name => path.basename(name).includes(BACKUP_MARKER)))
   } finally { removeTempTree(dir) }

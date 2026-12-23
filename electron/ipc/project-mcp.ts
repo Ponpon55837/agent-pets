@@ -1,3 +1,4 @@
+import { errorMessage } from '../error-message.ts'
 import type { BrowserWindow } from 'electron'
 import type { ProjectMcpRegistryStore } from '../project-mcp-registry.ts'
 import {
@@ -9,17 +10,14 @@ import {
 import type { ProjectMcpApplyRequest, ProjectMcpClientId, ProjectMcpSetupSummary } from '#shared/types/project-mcp.ts'
 import type { AppLocale } from '#shared/types/locale.ts'
 import { PROJECT_MCP_CLIENTS } from '#shared/types/project-mcp.ts'
+import type { PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
-
-type DirectoryDialogResult = { canceled: boolean; filePaths: string[] }
-type DirectoryDialogOptions = { title: string; message: string; properties: Array<'openDirectory' | 'createDirectory'> }
 
 export interface ProjectMcpIpcDependencies {
   getPanelWindow(): BrowserWindow | null
   getPetWindow(): BrowserWindow | null
-  isDialogOpen(): boolean
-  showOpenDialog(window: BrowserWindow, options: DirectoryDialogOptions): Promise<DirectoryDialogResult>
+  paths: PathPicker
   ensurePresentationMcpScript(): void
   installProjectMcp: typeof installProjectMcp
   planProjectMcp: typeof planProjectMcp
@@ -63,31 +61,27 @@ export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHa
 
   return {
     setupProjectMcp: async () => {
-      const owner = deps.getPanelWindow() ?? deps.getPetWindow()
-      if (!owner || owner.isDestroyed()) return { ok: false, error: 'No settings window is available' }
-      if (deps.isDialogOpen()) return { ok: false, error: 'Another dialog is already open' }
-
       const english = deps.getLocale?.() === 'en-US'
-      let result: DirectoryDialogResult
-      try {
-        result = await deps.showOpenDialog(owner, {
-          title: english ? 'Set up Agent Pets MCP for a project' : '為專案設定 Agent Pets MCP',
-          message: english ? 'Choose a local project folder' : '選擇本機專案資料夾',
-          properties: ['openDirectory', 'createDirectory'],
-        })
-      } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
+        title: english ? 'Set up Agent Pets MCP for a project' : '為專案設定 Agent Pets MCP',
+        message: english ? 'Choose a local project folder' : '選擇本機專案資料夾',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      switch (picked.status) {
+        case 'cancelled': return { ok: false, cancelled: true }
+        case 'no_window': return { ok: false, error: 'No settings window is available' }
+        case 'busy': return { ok: false, error: 'Another dialog is already open' }
+        case 'failed': return { ok: false, error: errorMessage(picked.error) }
+        case 'picked': break
       }
-
-      if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true }
 
       try {
         deps.ensurePresentationMcpScript()
-        const plan = deps.planProjectMcp(result.filePaths[0]!, deps.installOptions())
+        const plan = deps.planProjectMcp(picked.path, deps.installOptions())
         if (plan.projectPath) rememberPick(plan.projectPath)
         return plan
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, error: errorMessage(error) }
       }
     },
 
@@ -124,7 +118,7 @@ export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHa
         }
         return summary
       } catch (error) {
-        return { ok: false, results: [], error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, results: [], error: errorMessage(error) }
       }
     },
 
@@ -135,7 +129,7 @@ export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHa
         deps.ensurePresentationMcpScript()
         return registry.list(deps.installOptions())
       } catch (error) {
-        return { ok: false, projects: [], error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, projects: [], error: errorMessage(error) }
       }
     },
 
@@ -157,7 +151,7 @@ export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHa
           ok: false,
           projectPath: requestedPath,
           results: [],
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         }
       }
     },
@@ -168,7 +162,7 @@ export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHa
       try {
         return { ok: true, removed: registry.forget(projectPath) }
       } catch (error) {
-        return { ok: false, removed: false, error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, removed: false, error: errorMessage(error) }
       }
     },
   }

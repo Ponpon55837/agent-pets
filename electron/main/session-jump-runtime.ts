@@ -4,8 +4,6 @@ import { activateMacBundle, SessionJumpService } from '../session-jump.ts'
 import { activateWindowsApp } from '../windows-window-activator.ts'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 
-export { takeSessionJumpContext, withSessionJumpContext } from '../session-jump.ts'
-
 export function createSessionJumpService(getPreferences: () => DesktopPreferences): SessionJumpService {
   return new SessionJumpService({
     platform: process.platform,

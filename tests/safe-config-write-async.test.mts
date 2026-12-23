@@ -10,12 +10,10 @@ import {
   ConfigRefusedError,
   MAX_BACKUPS,
   MAX_CONFIG_BYTES,
-  listBackups,
   listBackupsAsync,
   readConfigTextAsync,
   readJsonObjectConfigAsync,
   writeConfigSafelyAsync,
-  writeConfigSafely,
   writeTextAtomicAsync,
 } from '../electron/safe-config-write.ts'
 import { POSIX_FILE_MODES, SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
@@ -39,24 +37,9 @@ test('async write backs up at 0600, prunes to MAX_BACKUPS, and reports unchanged
     }
     const backups = await listBackupsAsync(file)
     assert.equal(backups.length, MAX_BACKUPS)
-    assert.deepEqual(backups, listBackups(file), 'sync and async listings agree')
     assert.ok(backups.every(name => path.basename(name).includes(BACKUP_MARKER)))
     assert.equal((await writeConfigSafelyAsync(file, `{"n":${MAX_BACKUPS + 2}}\n`)).status, 'unchanged')
     assert.equal(fs.readdirSync(dir).filter(name => name.endsWith('.tmp')).length, 0)
-  } finally { removeTempTree(dir) }
-})
-
-test('async and sync writers produce the same file and backup', async () => {
-  const dir = tempDir()
-  try {
-    const a = path.join(dir, 'sync.json')
-    const b = path.join(dir, 'async.json')
-    fs.writeFileSync(a, '{"x":1}')
-    fs.writeFileSync(b, '{"x":1}')
-    const sync = writeConfigSafely(a, '{"x":2}\n')
-    const async = await writeConfigSafelyAsync(b, '{"x":2}\n')
-    assert.equal(fs.readFileSync(a, 'utf8'), fs.readFileSync(b, 'utf8'))
-    assert.equal(fs.readFileSync(sync.backupPath!, 'utf8'), fs.readFileSync(async.backupPath!, 'utf8'))
   } finally { removeTempTree(dir) }
 })
 
@@ -72,7 +55,7 @@ test('async write follows a symlinked dotfile and keeps its mode', { skip: SKIP_
     assert.ok(fs.lstatSync(link).isSymbolicLink())
     assert.equal(fs.readFileSync(real, 'utf8'), '{"a":1}\n')
     if (POSIX_FILE_MODES) assert.equal(fs.statSync(real).mode & 0o777, 0o640)
-    assert.equal(listBackups(real).length, 1)
+    assert.equal((await listBackupsAsync(real)).length, 1)
   } finally { removeTempTree(dir) }
 })
 

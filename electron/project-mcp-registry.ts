@@ -1,3 +1,4 @@
+import { errorMessage } from './error-message.ts'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { pidTimestampTemporaryPath, writeFileAtomicSync } from './storage/atomic-file-write.ts'
@@ -193,7 +194,7 @@ export class ProjectMcpRegistryStore {
           lastCheckedAt: timestamp,
           status: 'error',
           results: [],
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         })
         continue
       }

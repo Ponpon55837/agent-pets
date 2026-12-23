@@ -12,7 +12,12 @@ import { writePluginDataJson } from '../electron/plugin-data-file.ts'
 import { PluginRegistry } from '../electron/plugin-registry.ts'
 import { ProjectMcpRegistryStore } from '../electron/project-mcp-registry.ts'
 import { installProjectMcp } from '../electron/project-mcp-setup.ts'
-import { BACKUP_MARKER, listBackups, writeConfigSafely, writeTextAtomic } from '../electron/safe-config-write.ts'
+import {
+  BACKUP_MARKER,
+  listBackupsAsync,
+  writeConfigSafelyAsync,
+  writeTextAtomic,
+} from '../electron/safe-config-write.ts'
 import { POSIX_FILE_MODES, SKIP_WITHOUT_FILE_SYMLINKS } from './support/fs-capabilities.mts'
 import { builtinDefinition, png } from './support/panel-theme-fixtures.mts'
 import { removeTempTree } from './support/temp-dir.mts'
@@ -390,26 +395,30 @@ test('safe-config-write keeps an existing dotfile mode when none is given', { sk
   })
 })
 
-test('writeConfigSafely backs up before writing, keeps the backup when the write fails, and skips identical content', () => {
-  withDirectory(directory => {
-    const target = path.join(directory, 'settings.json')
-    fs.writeFileSync(target, '{"a":1}\n')
+test('config writes back up what they replace, keep the backup when the rename fails, and skip identical content', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-atomic-'))
+  t.after(() => { removeTempTree(directory) })
+  const target = path.join(directory, 'settings.json')
+  fs.writeFileSync(target, '{"a":1}\n')
 
-    const unchanged = writeConfigSafely(target, '{"a":1}\n')
-    assert.deepEqual(unchanged, { status: 'unchanged', path: target, backupPath: null })
-    assert.deepEqual(listBackups(target), [])
+  const unchanged = await writeConfigSafelyAsync(target, '{"a":1}\n')
+  assert.deepEqual(unchanged, { status: 'unchanged', path: target, backupPath: null })
+  assert.deepEqual(await listBackupsAsync(target), [])
 
-    const written = writeConfigSafely(target, '{"a":2}\n')
-    assert.equal(written.status, 'written')
-    assert.ok(written.backupPath && path.basename(written.backupPath).startsWith(`settings.json${BACKUP_MARKER}`))
-    assert.equal(fs.readFileSync(written.backupPath, 'utf8'), '{"a":1}\n')
-    if (POSIX_FILE_MODES) assert.equal(fs.statSync(written.backupPath).mode & 0o777, 0o600)
+  const written = await writeConfigSafelyAsync(target, '{"a":2}\n')
+  assert.equal(written.status, 'written')
+  assert.ok(written.backupPath && path.basename(written.backupPath).startsWith(`settings.json${BACKUP_MARKER}`))
+  assert.equal(fs.readFileSync(written.backupPath, 'utf8'), '{"a":1}\n')
+  if (POSIX_FILE_MODES) assert.equal(fs.statSync(written.backupPath).mode & 0o777, 0o600)
 
-    withRenameFailures(['EXDEV'], () => assert.throws(() => writeConfigSafely(target, '{"a":3}\n'), { code: 'EXDEV' }))
-    assert.equal(fs.readFileSync(target, 'utf8'), '{"a":2}\n')
-    const backups = listBackups(target)
-    assert.equal(backups.length, 2, 'the backup taken before the failed write is kept for recovery')
-    assert.equal(fs.readFileSync(backups.at(-1)!, 'utf8'), '{"a":2}\n')
-    assert.equal(listing(directory).some(name => name.endsWith('.tmp')), false)
-  })
+  const rename = t.mock.method(fs.promises, 'rename', async () => { throw fsError('EXDEV') })
+  syncBuiltinESMExports()
+  await assert.rejects(writeConfigSafelyAsync(target, '{"a":3}\n'), { code: 'EXDEV' })
+  rename.mock.restore()
+  syncBuiltinESMExports()
+  assert.equal(fs.readFileSync(target, 'utf8'), '{"a":2}\n')
+  const backups = await listBackupsAsync(target)
+  assert.equal(backups.length, 2, 'the backup taken before the failed write is kept for recovery')
+  assert.equal(fs.readFileSync(backups.at(-1)!, 'utf8'), '{"a":2}\n')
+  assert.equal(listing(directory).some(name => name.endsWith('.tmp')), false)
 })

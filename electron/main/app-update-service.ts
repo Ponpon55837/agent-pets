@@ -1,3 +1,4 @@
+import { e2eFixtures } from '../e2e-fixtures.ts'
 import {
   APP_UPDATE_ALLOWED_HOSTS, APP_UPDATE_API_URL, APP_UPDATE_MAX_RESPONSE_BYTES, APP_UPDATE_REQUESTS_PER_MINUTE,
   APP_UPDATE_TIMEOUT_MS, isAppReleaseUrl, isNewerAppVersion, isValidAppVersion, parseLatestRelease,
@@ -82,9 +83,9 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
   }
 
   async function fetchLatest(): Promise<FetchOutcome> {
-    if (Object.prototype.hasOwnProperty.call(globalThis, '__agentPetsE2E')) {
-      const e2e = (globalThis as typeof globalThis & { __agentPetsE2E?: unknown }).__agentPetsE2E
-      const fixture = isRecord(e2e) ? e2e.appUpdateFixture : null
+    const e2e = e2eFixtures<{ appUpdateFixture: unknown }>()
+    if (e2e) {
+      const fixture = e2e.appUpdateFixture
       if (!isRecord(fixture) || typeof fixture.body !== 'string') return null
       return { status: typeof fixture.status === 'number' ? fixture.status : 200, body: fixture.body }
     }

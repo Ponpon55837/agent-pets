@@ -1,3 +1,4 @@
+import { errorMessage } from './error-message.ts'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -145,7 +146,7 @@ function errorResult(
   if (error instanceof ProjectMcpConfigError) {
     return { client, status: 'error', configPath: filePath, code: error.code, message: error.message, ...(error.manualSnippet ? { manualSnippet: error.manualSnippet } : {}) }
   }
-  const message = error instanceof Error ? error.message : String(error)
+  const message = errorMessage(error)
   return {
     client,
     status: 'error',

@@ -1,3 +1,4 @@
+import { createPathPicker } from '../electron/ipc/path-picker.ts'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -57,16 +58,18 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
   registerIpc(ipcMain, ipcWindows, { userPanelTheme: createUserPanelThemeIpc({
     getRuntime: () => runtime,
     getPanelWindow: () => window,
-    isDialogOpen: () => false,
-    showOpenDialog: async (_window, options) => {
-      dialogFilters.push(...options.filters.map(filter => filter.name))
-      return dialog.open?.length ? { canceled: false, filePaths: [dialog.open.shift()!] } : { canceled: true, filePaths: [] }
-    },
-    showSaveDialog: async (_window, options) => {
-      dialogFilters.push(...options.filters.map(filter => filter.name))
-      assert.match(options.defaultPath, /^[\p{L}\p{N}\p{M}_-]+\.agent-pets-theme\.json$/u)
-      return dialog.save ? { canceled: false, filePath: dialog.save } : { canceled: true }
-    },
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async (_window, options) => {
+        dialogFilters.push(...options.filters!.map(filter => filter.name))
+        return dialog.open?.length ? { canceled: false, filePaths: [dialog.open.shift()!] } : { canceled: true, filePaths: [] }
+      },
+      showSaveDialog: async (_window, options) => {
+        dialogFilters.push(...options.filters!.map(filter => filter.name))
+        assert.match(options.defaultPath!, /^[\p{L}\p{N}\p{M}_-]+\.agent-pets-theme\.json$/u)
+        return dialog.save ? { canceled: false, filePath: dialog.save } : { canceled: true, filePath: '' }
+      },
+    }),
     translate: key => key,
     readImportFile: readUserPanelThemeImportFile,
     writeExportFile: writeUserPanelThemeExportFile,
@@ -79,11 +82,14 @@ function setup(dialog: { open?: string[]; save?: string } = {}) {
     getState: () => runtime.getState(),
     publish: () => runtime.publish(),
     getPanelWindow: () => window,
-    isDialogOpen: () => false,
-    showOpenDialog: async (_window, options) => {
-      dialogFilters.push(...options.filters.map(filter => filter.name))
-      return dialog.open?.length ? { canceled: false, filePaths: [dialog.open.shift()!] } : { canceled: true, filePaths: [] }
-    },
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async (_window, options) => {
+        dialogFilters.push(...options.filters!.map(filter => filter.name))
+        return dialog.open?.length ? { canceled: false, filePaths: [dialog.open.shift()!] } : { canceled: true, filePaths: [] }
+      },
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }),
     translate: key => key,
     readUserImage: async filePath => ({ ok: true, bytes: new Uint8Array(fs.readFileSync(filePath)) }),
     prepareUserImage,

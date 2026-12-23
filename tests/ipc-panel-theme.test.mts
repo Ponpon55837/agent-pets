@@ -1,3 +1,4 @@
+import { createPathPicker } from '../electron/ipc/path-picker.ts'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -39,11 +40,14 @@ function fixture(options: { available?: boolean; dialog?: string[] | null } = {}
     getState: () => emptyPanelThemeState(),
     publish: () => { calls.push('publish') },
     getPanelWindow: () => window,
-    isDialogOpen: () => false,
-    showOpenDialog: async (_window, dialogOptions) => {
-      calls.push(`picker:${dialogOptions.filters[0]!.extensions.join(',')}`)
-      return options.dialog === null || !options.dialog?.length ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [options.dialog.shift()!] }
-    },
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async (_window, dialogOptions) => {
+        calls.push(`picker:${dialogOptions.filters![0]!.extensions.join(',')}`)
+        return options.dialog === null || !options.dialog?.length ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [options.dialog.shift()!] }
+      },
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }),
     translate: key => key,
     readUserImage: async filePath => {
       const bytes = files.get(filePath)

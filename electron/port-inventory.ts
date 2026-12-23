@@ -25,7 +25,6 @@ export interface PortInventoryDependencies {
   runner?: PortInventoryRunner
   now?: () => number
   currentUid?: number | null
-  currentPid?: number
   systemRoot?: string
   procFs?: PortInventoryProcFs
 }

@@ -4,22 +4,16 @@ import { t as translate } from '../i18n.ts'
 import { PET_IMPORT_TOKEN_PATTERN, parsePetZip, type PetImportStaging } from '../pet-import.ts'
 import { PET_ATLAS_WALK_ROW } from '#shared/types/pet-atlas.ts'
 import { detectSpriteAtlas, validateSpriteSheet } from '#shared/utils/pet-sprite-validation.ts'
+import type { PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 
-type OpenDialogResult = { canceled: boolean; filePaths: string[] }
-type OpenDialogOptions = {
-  title: string
-  message?: string
-  filters?: Array<{ name: string; extensions: string[] }>
-  properties: Array<'openFile'>
-}
 type FileSystemPort = Pick<typeof import('node:fs/promises'), 'lstat' | 'readFile' | 'writeFile' | 'rm'>
 type PathPort = Pick<typeof import('node:path'), 'basename' | 'join'>
 
 export interface PetAssetIpcDependencies {
   getPanelWindow(): BrowserWindow | null
   getPetWindow(): BrowserWindow | null
-  showOpenDialog(window: BrowserWindow, options: OpenDialogOptions): Promise<OpenDialogResult>
+  paths: PathPicker
   customPetsRoot(): string
   safeJoin(base: string, ...parts: string[]): string | null
   sanitizePetId(value: unknown): string | null
@@ -112,18 +106,16 @@ export function createPetAssetIpc(deps: PetAssetIpcDependencies): IpcGroupHandle
 
     // Import is two-step: prepare stages the kit and returns a preview; commit installs it atomically after the user resolves any id conflict.
     prepareImportPetZip: async () => {
-      const owner = deps.getPanelWindow() ?? deps.getPetWindow()
-      if (!owner) return { ok: false, error: 'No window available' }
-
-      const result = await deps.showOpenDialog(owner, {
+      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
         title: translate('pet.importZipTitle'),
         filters: [{ name: 'Pet sprite kit', extensions: ['zip'] }],
         properties: ['openFile'],
       })
-      if (result.canceled || result.filePaths.length === 0) return { ok: false, error: 'cancelled' }
+      if (picked.status === 'failed') throw picked.error
+      if (picked.status !== 'picked') return { ok: false, error: picked.status === 'no_window' ? 'No window available' : 'cancelled' }
 
       try {
-        const zipPath = result.filePaths[0]
+        const zipPath = picked.path
         const zipStat = await deps.fs.lstat(zipPath)
         if (!zipStat.isFile() || zipStat.isSymbolicLink() || zipStat.size > deps.maxPetZipBytes) {
           return { ok: false, error: 'Zip must be a regular file no larger than 10 MB' }
@@ -162,15 +154,15 @@ export function createPetAssetIpc(deps: PetAssetIpcDependencies): IpcGroupHandle
 
     importPetSprite: async (_context, petId, displayName) => {
       const safeId = deps.sanitizePetId(petId)
-      const owner = deps.getPanelWindow() ?? deps.getPetWindow()
-      if (!safeId || !owner) return null
-      const result = await deps.showOpenDialog(owner, {
+      if (!safeId) return null
+      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
         title: translate('pet.importSpriteTitle'),
         filters: [{ name: 'Images', extensions: ['webp', 'png', 'jpg'] }],
         properties: ['openFile'],
       })
-      if (result.canceled || result.filePaths.length === 0) return null
-      const src = result.filePaths[0]
+      if (picked.status === 'failed') throw picked.error
+      if (picked.status !== 'picked') return null
+      const src = picked.path
       const sourceStat = await deps.fs.lstat(src)
       if (!sourceStat.isFile() || sourceStat.isSymbolicLink() || sourceStat.size > deps.maxPetImageBytes) return null
       const sourceData = await deps.fs.readFile(src)

@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { currentAgentConfigDirs } from '../agent-config-dirs.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import { CLAUDE_SIGN_IN_LAPSED, parseClaudeCliUsage, parseClaudeUsage } from './claude-parse.ts'
-import { failedProvider, QuotaDisplayError } from './errors.ts'
+import { failedProvider, httpErrorKind, QuotaDisplayError } from './errors.ts'
 import { cleanPlan, coercedFiniteNumber, nonEmptyString } from './fields.ts'
 import { CLAUDE_USAGE_URL, MAX_RESPONSE_BYTES, requestJson } from './http.ts'
 import type { QuotaProvider, QuotaWindow } from '#shared/types/quota.ts'
@@ -76,7 +76,7 @@ function parseClaudeCredential(
   const root = asRecord(JSON.parse(raw))
   const oauth = asRecord(root?.claudeAiOauth)
   const accessToken = nonEmptyString(oauth?.accessToken)
-  if (!root || !oauth || !accessToken) throw new QuotaDisplayError('Claude OAuth credentials are unavailable.')
+  if (!root || !oauth || !accessToken) throw new QuotaDisplayError('not-signed-in', 'Claude OAuth credentials are unavailable.')
   return {
     root,
     accessToken,
@@ -100,7 +100,7 @@ async function loadClaudeCredential(): Promise<ClaudeCredential> {
   try {
     return parseClaudeCredential(fs.readFileSync(filePath, 'utf8'), 'file')
   } catch {
-    throw new QuotaDisplayError('No existing Claude Code subscription session was found. Agent Pets never asks for credentials.')
+    throw new QuotaDisplayError('not-signed-in', 'No existing Claude Code subscription session was found. Agent Pets never asks for credentials.')
   }
 }
 
@@ -175,7 +175,7 @@ async function readClaudeCliUsage(binary: string, now: () => number): Promise<Qu
   const text = nonEmptyString(result?.result) ?? stdout
   if (result?.is_error === true) {
     if (CLAUDE_SIGN_IN_LAPSED.test(text)) {
-      throw new QuotaDisplayError('The existing Claude Code session expired. Re-authenticate in Claude Code.')
+      throw new QuotaDisplayError('expired', 'The existing Claude Code session expired. Re-authenticate in Claude Code.')
     }
     throw new ClaudeCliUnavailable()
   }
@@ -207,7 +207,7 @@ async function fetchClaudeApiQuota(binary: string | undefined, now: () => number
   // Only Claude Code refreshes its own login: a refresh here would rotate the
   // refresh token out from under the CLI.
   if (credential.expiresAt && credential.expiresAt <= now()) {
-    throw new QuotaDisplayError('The existing Claude Code session expired. Re-authenticate in Claude Code.')
+    throw new QuotaDisplayError('expired', 'The existing Claude Code session expired. Re-authenticate in Claude Code.')
   }
   const { status, body } = await requestJson(CLAUDE_USAGE_URL, {
     headers: {
@@ -218,12 +218,12 @@ async function fetchClaudeApiQuota(binary: string | undefined, now: () => number
       'user-agent': await claudeUserAgent(binary),
     },
   })
-  if (status === 401) throw new QuotaDisplayError('The existing Claude Code session expired. Re-authenticate in Claude Code.')
-  if (status === 403) throw new QuotaDisplayError('The existing Claude Code session cannot access quota. Re-authenticate in Claude Code.')
-  if (status === 429) throw new QuotaDisplayError('Claude quota is rate limited. Wait a minute and retry.')
-  if (status < 200 || status >= 300) throw new QuotaDisplayError(`Claude usage request failed (${status}).`)
+  if (status === 401) throw new QuotaDisplayError('expired', 'The existing Claude Code session expired. Re-authenticate in Claude Code.')
+  if (status === 403) throw new QuotaDisplayError('expired', 'The existing Claude Code session cannot access quota. Re-authenticate in Claude Code.')
+  if (status === 429) throw new QuotaDisplayError('rate-limited', 'Claude quota is rate limited. Wait a minute and retry.')
+  if (status < 200 || status >= 300) throw new QuotaDisplayError(httpErrorKind(status), `Claude usage request failed (${status}).`)
   const windows = parseClaudeUsage(body)
-  if (windows.length === 0) throw new QuotaDisplayError('Claude returned no quota windows.')
+  if (windows.length === 0) throw new QuotaDisplayError('unavailable', 'Claude returned no quota windows.')
   const oauth = asRecord(credential.root.claudeAiOauth)
   return {
     id: 'claude',

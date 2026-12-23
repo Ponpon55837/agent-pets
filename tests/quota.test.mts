@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseClaudeCliUsage, parseClaudeResetTime, parseClaudeUsage } from '../electron/quota/claude-parse.ts'
 import { parseCodexUsage } from '../electron/quota/codex.ts'
-import { classifyQuotaError, QuotaDisplayError } from '../electron/quota/errors.ts'
+import { classifyQuotaError, httpErrorKind, QuotaDisplayError } from '../electron/quota/errors.ts'
 import { clampedUsage } from '../electron/quota/fields.ts'
 import { createQuotaService, nextQuotaCacheTtl } from '../electron/quota/service.ts'
 import type { QuotaErrorKind, QuotaProvider } from '#shared/types/quota.ts'
@@ -152,13 +152,11 @@ test('a failing provider keeps its previous windows marked stale and failures ex
   assert.equal(recovered.providers[0].windows[0].remainingPercent, 90)
 })
 
-test('quota error kinds are derived from the sanitized failure', () => {
-  const kind = (message: string) => classifyQuotaError(new QuotaDisplayError(message))
-  assert.equal(kind('No existing Codex CLI subscription session was found. Agent Pets never asks for credentials.'), 'not-signed-in')
-  assert.equal(kind('The existing Codex CLI session expired. Re-authenticate in Codex CLI.'), 'expired')
-  assert.equal(kind('Claude quota is rate limited. Wait a minute and retry.'), 'rate-limited')
-  assert.equal(kind('Request timed out. Try again.'), 'timeout')
-  assert.equal(kind('Codex usage request failed (500).'), 'unavailable')
+test('a quota failure keeps the kind it was thrown with, whatever its message says', () => {
+  assert.equal(classifyQuotaError(new QuotaDisplayError('expired', 'rate limited')), 'expired')
+  assert.equal(httpErrorKind(429), 'rate-limited')
+  assert.equal(httpErrorKind(500), 'unavailable')
+  assert.equal(classifyQuotaError(new Error('expired')), 'unavailable')
   const abort = new Error('x'); abort.name = 'AbortError'
   assert.equal(classifyQuotaError(abort), 'timeout')
 })

@@ -11,7 +11,7 @@ import {
   ConfigRefusedError,
   backupConfigAsync,
   configWriteTestSeam,
-  listBackups,
+  listBackupsAsync,
   withConfigConflictRetry,
   writeConfigSafelyAsync,
 } from '../electron/safe-config-write.ts'
@@ -123,7 +123,7 @@ test('changed on both attempts: refused with changed_during_write, external cont
     assert.equal(n, 2)
     assert.equal(fs.readFileSync(file, 'utf8'), latest, 'the external content is left as it was')
     assert.deepEqual(fs.readdirSync(dir), ['settings.json'], 'no temp file and no backup of unwritten content')
-    assert.deepEqual(listBackups(file), [])
+    assert.deepEqual(await listBackupsAsync(file), [])
   } finally { removeTempTree(dir) }
 })
 

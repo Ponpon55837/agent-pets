@@ -40,7 +40,7 @@ export interface WindowVisibility {
   dispose(): void
 }
 
-const NOT_FULLSCREEN: WindowsFullscreenState = { fullscreen: false, petDisplayFullscreen: false, panelDisplayFullscreen: false }
+const NOT_FULLSCREEN: WindowsFullscreenState = { petDisplayFullscreen: false, panelDisplayFullscreen: false }
 
 export function createWindowVisibility(deps: WindowVisibilityDeps): WindowVisibility {
   const { windows, platform } = deps

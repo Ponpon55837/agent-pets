@@ -1,3 +1,4 @@
+import { createPathPicker } from '../electron/ipc/path-picker.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
@@ -37,8 +38,11 @@ test('project pets IPC delegates through injected store and dialog dependencies'
     getPetWindow: () => petWindow,
     getStore: () => fakeService<ProjectRoutingStore>(store),
     availablePetIds: () => new Set(['sample-pet']),
-    isDialogOpen: () => false,
-    showOpenDialog: async () => ({ canceled: false, filePaths: ['test-project'] }),
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async () => ({ canceled: false, filePaths: ['test-project'] }),
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }),
     chooseProjectPetTitle: () => 'Choose project',
     chooseProjectPetHelp: () => 'Choose a project folder',
     logError: () => undefined,
@@ -76,8 +80,11 @@ test('project pets picker fails closed when a dialog is already open', async () 
     getPetWindow: () => null,
     getStore: () => fakeService<ProjectRoutingStore>({}),
     availablePetIds: () => new Set(),
-    isDialogOpen: () => true,
-    showOpenDialog: async () => { pickerCalls += 1; return { canceled: true, filePaths: [] } },
+    paths: createPathPicker({
+      isOpen: () => true,
+      showOpenDialog: async () => { pickerCalls += 1; return { canceled: true, filePaths: [] } },
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }),
     chooseProjectPetTitle: () => 'Choose project',
     chooseProjectPetHelp: () => 'Choose a project folder',
     logError: () => undefined,

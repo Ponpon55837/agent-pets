@@ -1,3 +1,4 @@
+import { createPathPicker } from '../electron/ipc/path-picker.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
@@ -24,8 +25,11 @@ test('project MCP IPC preserves setup, list, remove, and forget contracts throug
   registerIpc(ipcMain, ipcWindows, { projectMcp: createProjectMcpIpc({
     getPanelWindow: () => panelWindow,
     getPetWindow: () => null,
-    isDialogOpen: () => false,
-    showOpenDialog: async () => ({ canceled: false, filePaths: ['test-project'] }),
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async () => ({ canceled: false, filePaths: ['test-project'] }),
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }),
     ensurePresentationMcpScript: () => calls.push('ensure'),
     installOptions: () => ({ nodeExecutable: 'node', bridgePath: 'bridge-script' }),
     getRegistry: () => fakeService<ProjectMcpRegistryStore>(registry),

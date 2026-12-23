@@ -1,3 +1,4 @@
+import type { PermissionAuditRecord } from '../electron/permission-audit.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -7,7 +8,6 @@ import type { AddressInfo } from 'node:net'
 import { PermissionBroker } from '../electron/permission-broker.ts'
 import {
   createPermissionAdapterServer,
-  mapOpenCodeDecision,
   PermissionAdapterRelay,
   type PermissionAdapterSource,
 } from '../electron/permission-adapter-server.ts'
@@ -19,6 +19,7 @@ const TOKEN = 'a'.repeat(64)
 async function withServer(
   run: (context: {
     broker: PermissionBroker
+    audit: PermissionAuditRecord[]
     relay: PermissionAdapterRelay
     post: (path: string, body: unknown, token?: string) => Promise<Response>
     raw: (path: string, init: RequestInit) => Promise<Response>
@@ -26,7 +27,9 @@ async function withServer(
   options: { isSourceEnabled?: (source: PermissionAdapterSource) => boolean, now?: () => number } = {},
 ) {
   const relay = new PermissionAdapterRelay()
+  const audit: PermissionAuditRecord[] = []
   const broker = new PermissionBroker({
+    onAudit: record => { audit.push(record) },
     randomId: (() => {
       let id = 0
       return () => `generated-${++id}`
@@ -60,7 +63,7 @@ async function withServer(
   const raw = (path: string, init: RequestInit) => fetch(`http://127.0.0.1:${port}${path}`, init)
 
   try {
-    await run({ broker, relay, post, raw })
+    await run({ audit, broker, relay, post, raw })
   } finally {
     broker.shutdown()
     relay.shutdown()
@@ -159,7 +162,7 @@ test('request, decision, and acknowledgement complete exactly once', async () =>
 })
 
 test('duplicate create is idempotent and external Agent resolution cancels delivery', async () => {
-  await withServer(async ({ broker, post }) => {
+  await withServer(async ({ audit, broker, post }) => {
     const first = await post('/v1/permission/request', permission())
     const firstReceipt = await first.json() as { requestId: string }
     const duplicate = await post('/v1/permission/request', permission())
@@ -173,13 +176,8 @@ test('duplicate create is idempotent and external Agent resolution cancels deliv
     const resolved = await post('/v1/permission/resolved', permission())
     assert.equal(resolved.status, 204)
     assert.deepEqual(await deciding, { ok: false, error: 'conflict', status: 'cancelled' })
-    assert.equal(broker.getAuditRecords()[0]?.terminalReason, 'agent_resolved')
+    assert.equal(audit[0]?.terminalReason, 'agent_resolved')
   })
-})
-
-test('OpenCode decisions never map to permanent allow', () => {
-  assert.equal(mapOpenCodeDecision('allow_once'), 'once')
-  assert.equal(mapOpenCodeDecision('deny'), 'reject')
 })
 
 test('title and patterns both reach the broker view, redacted and bounded', async () => {
@@ -320,7 +318,7 @@ test('the same Claude request asked again after it finished becomes a new reques
 })
 
 test('resolved-session takes down only that Claude session, and a late decision poll gets 410', async () => {
-  await withServer(async ({ broker, post }) => {
+  await withServer(async ({ audit, broker, post }) => {
     await post('/v1/permission/request', claudePermission())
     await post('/v1/permission/request', claudePermission({ permissionId: 'd'.repeat(32), scope: 'agent-2' }))
     await post('/v1/permission/request', claudePermission({ instanceId: 'claude-other', sessionId: 'other', permissionId: 'e'.repeat(32) }))
@@ -336,7 +334,7 @@ test('resolved-session takes down only that Claude session, and a late decision 
     const left = broker.listRequests()
     assert.deepEqual(left.map(request => request.sessionId).sort(), ['other', 'ses-1'])
     assert.equal((await post('/v1/permission/decision', claudePermission())).status, 410)
-    assert.ok(broker.getAuditRecords().every(record => record.terminalReason === 'agent_resolved'))
+    assert.ok(audit.every(record => record.terminalReason === 'agent_resolved'))
   })
 })
 

@@ -4,10 +4,6 @@ export type DndPreset = '30m' | '1h' | 'tomorrow' | 'always'
 
 export const DND_MAX_DURATION_MS = 7 * DAY_MS
 
-export function isDndPreset(value: unknown): value is DndPreset {
-  return value === '30m' || value === '1h' || value === 'tomorrow' || value === 'always'
-}
-
 // null means until the user turns it off; `tomorrow` is the next local 09:00 strictly after `now`.
 export function resolveDndUntil(preset: DndPreset, now: number, resumeHour = 9): number | null {
   switch (preset) {

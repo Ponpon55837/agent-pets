@@ -1,3 +1,4 @@
+import { errorMessage } from '../error-message.ts'
 import type { AgentAdapterRegistry } from '../agent-adapter.ts'
 import { isAgentAdapterId } from '../agent-adapter.ts'
 import type { IpcGroupHandlers } from './register.ts'
@@ -32,7 +33,7 @@ export function createAdapterIpc(deps: AdapterIpcDependencies): IpcGroupHandlers
         const outcome = (error as { installOutcome?: InstallOutcome } | null)?.installOutcome
         return {
           ok: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
           ...(outcome ? { outcome } : {}),
         }
       }
@@ -46,7 +47,7 @@ export function createAdapterIpc(deps: AdapterIpcDependencies): IpcGroupHandlers
         const status = await deps.getAgentAdapterRegistry()?.uninstall(id)
         return status ? { ok: true, status } : { ok: false, error: 'Adapter unavailable' }
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, error: errorMessage(error) }
       }
     },
   }

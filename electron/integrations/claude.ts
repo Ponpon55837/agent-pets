@@ -68,45 +68,44 @@ export const claudeDesktopInstaller = {
   referencesHookScript: claudeDesktopPointsAtHookScript,
 } satisfies AgentInstaller
 
-export const CLAUDE_CODE_HOOK_EVENTS = [
-  'SessionStart',
-  'UserPromptSubmit',
-  'PreToolUse',
-  'PermissionRequest',
-  'PostToolUse',
-  'PostToolUseFailure',
-  'Notification',
-  'Stop',
-  'StopFailure',
-  'PreCompact',
-  'PostCompact',
-  'SessionEnd',
-] as const
-type ClaudeCodeHookEvent = (typeof CLAUDE_CODE_HOOK_EVENTS)[number]
+interface HookEventSpec {
+  /** 綁定工具的事件要寫 matcher。 */
+  tool?: true
+  /** 第一版之後才加的事件：舊安裝要靠啟動升級補上。 */
+  addedLater?: true
+  timeout?: number
+}
 
-// 第一版就安裝的事件；其餘都是之後才加的，舊安裝要靠啟動升級補上。
-const CLAUDE_CODE_ORIGINAL_EVENTS: ReadonlySet<ClaudeCodeHookEvent> = new Set<ClaudeCodeHookEvent>([
-  'SessionStart',
-  'UserPromptSubmit',
-  'PreToolUse',
-  'PostToolUse',
-  'Notification',
-  'Stop',
-  'SessionEnd',
-])
-const CLAUDE_CODE_TOOL_EVENTS: ReadonlySet<ClaudeCodeHookEvent> = new Set<ClaudeCodeHookEvent>(['PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure'])
 // Only PermissionRequest may wait (for a pet answer); every other event keeps Claude Code's default timeout.
-const CLAUDE_CODE_HOOK_TIMEOUTS: Readonly<Partial<Record<ClaudeCodeHookEvent, number>>> = { PermissionRequest: CLAUDE_PERMISSION_HOOK_TIMEOUT_SECONDS }
+const CLAUDE_CODE_HOOKS = {
+  SessionStart: {},
+  UserPromptSubmit: {},
+  PreToolUse: { tool: true },
+  PermissionRequest: { tool: true, addedLater: true, timeout: CLAUDE_PERMISSION_HOOK_TIMEOUT_SECONDS },
+  PostToolUse: { tool: true },
+  PostToolUseFailure: { tool: true, addedLater: true },
+  Notification: {},
+  Stop: {},
+  StopFailure: { addedLater: true },
+  PreCompact: { addedLater: true },
+  PostCompact: { addedLater: true },
+  SessionEnd: {},
+} as const satisfies Record<string, HookEventSpec>
+type ClaudeCodeHookEvent = keyof typeof CLAUDE_CODE_HOOKS
+
+const hookSpec = (event: ClaudeCodeHookEvent): HookEventSpec => CLAUDE_CODE_HOOKS[event]
+
+export const CLAUDE_CODE_HOOK_EVENTS = Object.keys(CLAUDE_CODE_HOOKS) as ClaudeCodeHookEvent[]
 
 function claudeCodeHooksJson(): AgentHooksFile<ClaudeCodeHookEvent> {
   const hook = hookScriptPath()
   const nodeBin = requireNodeBin()
   // matcher 放在 hooks 之後，維持既有 settings.json 的鍵順序。
   const entry = (event: ClaudeCodeHookEvent): HookMatcherEntry => {
-    const timeout = CLAUDE_CODE_HOOK_TIMEOUTS[event]
+    const { timeout, tool } = hookSpec(event)
     return {
       hooks: [{ type: 'command', command: nodeBin, args: [hook, 'claude'], ...(timeout ? { timeout } : {}) }],
-      ...(CLAUDE_CODE_TOOL_EVENTS.has(event) ? { matcher: '*' } : {}),
+      ...(tool ? { matcher: '*' } : {}),
     }
   }
 
@@ -120,14 +119,14 @@ async function installClaudeCode(): Promise<ConfigWriteResult[]> {
 }
 
 // 從安裝清單推導而非另外手寫：新增事件時不可能漏掉升級（StopFailure 曾因此從未補給舊安裝）。
-export const CLAUDE_CODE_UPGRADE_EVENTS: readonly ClaudeCodeHookEvent[] = CLAUDE_CODE_HOOK_EVENTS.filter(event => !CLAUDE_CODE_ORIGINAL_EVENTS.has(event))
+export const CLAUDE_CODE_UPGRADE_EVENTS: readonly ClaudeCodeHookEvent[] = CLAUDE_CODE_HOOK_EVENTS.filter(event => hookSpec(event).addedLater)
 
 // Handlers for the original events are never re-added: the user may have removed them on purpose.
 export async function upgradeClaudeCodeHooksUnlocked(): Promise<ConfigWriteResult | null> {
   return ensureAgentPetsHookEntries(claudeCodeSettingsPath(), CLAUDE_CODE_UPGRADE_EVENTS.map(event => ({
     event,
-    ...(CLAUDE_CODE_TOOL_EVENTS.has(event) ? { matcher: '*' } : {}),
-    ...(CLAUDE_CODE_HOOK_TIMEOUTS[event] ? { timeout: CLAUDE_CODE_HOOK_TIMEOUTS[event] } : {}),
+    ...(hookSpec(event).tool ? { matcher: '*' } : {}),
+    ...(hookSpec(event).timeout ? { timeout: hookSpec(event).timeout } : {}),
   })))
 }
 

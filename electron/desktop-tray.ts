@@ -1,3 +1,4 @@
+import { e2eFixtures } from './e2e-fixtures.ts'
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron'
 import type { DesktopPreferences, DesktopPreferencesPatch } from '#shared/types/desktop.ts'
 import type { PetWindowMode } from '#shared/types/pet-window.ts'
@@ -106,9 +107,7 @@ export class DesktopTrayController {
         quit: () => this.actions.quit(),
       },
     )
-    const e2e = (globalThis as typeof globalThis & {
-      __agentPetsE2E?: { trayMenuTemplate?: Electron.MenuItemConstructorOptions[] }
-    }).__agentPetsE2E
+    const e2e = e2eFixtures<{ trayMenuTemplate: Electron.MenuItemConstructorOptions[] }>()
     if (e2e) e2e.trayMenuTemplate = template
     this.tray.setContextMenu(Menu.buildFromTemplate(template))
   }

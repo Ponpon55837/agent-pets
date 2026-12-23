@@ -15,7 +15,7 @@ const ALLOWED_ENDPOINTS = new Set([
 async function readLimitedResponse(response: Response): Promise<string> {
   const declaredLength = Number(response.headers.get('content-length'))
   if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
-    throw new QuotaDisplayError('The quota service returned an unexpectedly large response.')
+    throw new QuotaDisplayError('unavailable', 'The quota service returned an unexpectedly large response.')
   }
   if (!response.body) return ''
 
@@ -28,7 +28,7 @@ async function readLimitedResponse(response: Response): Promise<string> {
     total += value.byteLength
     if (total > MAX_RESPONSE_BYTES) {
       await reader.cancel()
-      throw new QuotaDisplayError('The quota service returned an unexpectedly large response.')
+      throw new QuotaDisplayError('unavailable', 'The quota service returned an unexpectedly large response.')
     }
     chunks.push(value)
   }
@@ -46,7 +46,7 @@ export async function requestJson(
   init: RequestInit,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!ALLOWED_ENDPOINTS.has(url) || new URL(url).protocol !== 'https:') {
-    throw new QuotaDisplayError('Refused an untrusted quota endpoint.')
+    throw new QuotaDisplayError('unavailable', 'Refused an untrusted quota endpoint.')
   }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
@@ -62,7 +62,7 @@ export async function requestJson(
       try {
         body = asRecord(JSON.parse(text)) ?? {}
       } catch {
-        if (response.ok) throw new QuotaDisplayError('Usage response was not valid JSON.')
+        if (response.ok) throw new QuotaDisplayError('unavailable', 'Usage response was not valid JSON.')
       }
     }
     return { status: response.status, body }

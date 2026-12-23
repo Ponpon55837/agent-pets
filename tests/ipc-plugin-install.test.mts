@@ -1,3 +1,4 @@
+import { createPathPicker } from '../electron/ipc/path-picker.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { PluginBroker } from '../electron/plugin-broker.ts'
@@ -59,11 +60,14 @@ function fixture() {
     getRegistry: () => fakeService<PluginRegistry>(registry),
     getPreferencesStore: () => fakeService<PluginPreferencesStore>(preferences),
     getPanelWindow: () => panelWindow,
-    isDialogOpen: () => false,
-    showOpenDialog: async (_window, options) => {
-      calls.push(`dialog:${options.properties.join(',')}`)
-      return dialogResult
-    },
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async (_window, options) => {
+        calls.push(`dialog:${options.properties!.join(',')}`)
+        return dialogResult
+      },
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }),
     translate: key => key,
     // fs/promises 的 lstat 回傳完整 Stats，這裡只提供受測程式讀取的三個成員。
     fs: {

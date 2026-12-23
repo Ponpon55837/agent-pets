@@ -1,8 +1,9 @@
+import { createFixedWindow, type FixedWindow } from './fixed-window.ts'
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import * as path from 'node:path'
-import type { PermissionDecisionValue, PermissionRisk } from '#shared/types/permission.ts'
+import type { PermissionRisk } from '#shared/types/permission.ts'
 import { FAMILY_SOURCES, familySourceSet, type SourceOfFamily } from '#shared/types/agent.ts'
 import { isOpaqueId128 as isIdentifier } from '#shared/types/id-patterns.ts'
 import { LOCAL_WIRE_HEADERS, LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
@@ -179,7 +180,7 @@ export function createPermissionAdapterServer(options: PermissionAdapterServerOp
   const now = options.now ?? Date.now
   const randomId = options.randomId ?? randomUUID
   const records = new Map<string, ExternalRequestRecord>()
-  const createWindows = new Map<string, { startedAt: number; count: number }>()
+  const createWindows = new Map<string, FixedWindow>()
   const expectedToken = Buffer.from(options.token)
 
   return createServer(async (request, response) => {
@@ -203,7 +204,7 @@ export function createPermissionAdapterServer(options: PermissionAdapterServerOp
 
     const route = `${request.method ?? ''} ${request.url?.split('?')[0] ?? ''}`
     if (route === ROUTE_REQUEST) {
-      if (!consumeCreateBudget(createWindows, `host:${request.socket.remoteAddress ?? 'loopback'}`, now(), MAX_CREATE_REQUESTS_PER_MINUTE_PER_HOST)) {
+      if (!admitCreate(createWindows, `host:${request.socket.remoteAddress ?? 'loopback'}`, now(), MAX_CREATE_REQUESTS_PER_MINUTE_PER_HOST)) {
         sendJson(response, 429, { error: 'rate_limited' })
         return
       }
@@ -213,7 +214,7 @@ export function createPermissionAdapterServer(options: PermissionAdapterServerOp
         sendJson(response, 400, { error: 'invalid_request' })
         return
       }
-      if (!consumeCreateBudget(createWindows, `instance:${payload.source}:${payload.instanceId}`, now(), MAX_CREATE_REQUESTS_PER_MINUTE)) {
+      if (!admitCreate(createWindows, `instance:${payload.source}:${payload.instanceId}`, now(), MAX_CREATE_REQUESTS_PER_MINUTE)) {
         sendJson(response, 429, { error: 'rate_limited' })
         return
       }
@@ -543,27 +544,14 @@ function setSecurityHeaders(response: ServerResponse): void {
   for (const [name, value] of Object.entries(JSON_RESPONSE_HEADERS)) response.setHeader(name, value)
 }
 
-function consumeCreateBudget(
-  windows: Map<string, { startedAt: number; count: number }>,
-  key: string,
-  now: number,
-  limit: number,
-): boolean {
-  const current = windows.get(key)
-  if (!current || now - current.startedAt >= 60_000 || now < current.startedAt) {
+function admitCreate(windows: Map<string, FixedWindow>, key: string, now: number, limit: number): boolean {
+  let window = windows.get(key)
+  if (!window) {
     if (windows.size >= MAX_BUDGET_WINDOWS) {
-      for (const [existingKey, window] of windows) {
-        if (now - window.startedAt >= 60_000 || now < window.startedAt) windows.delete(existingKey)
-      }
+      for (const [existingKey, existing] of windows) if (existing.expired(now)) windows.delete(existingKey)
     }
-    windows.set(key, { startedAt: now, count: 1 })
-    return true
+    window = createFixedWindow(limit, 60_000)
+    windows.set(key, window)
   }
-  if (current.count >= limit) return false
-  current.count += 1
-  return true
-}
-
-export function mapOpenCodeDecision(decision: PermissionDecisionValue): 'once' | 'reject' {
-  return decision === 'allow_once' ? 'once' : 'reject'
+  return window.admit(now)
 }

@@ -1,5 +1,4 @@
-import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { loadKoffi } from './load-koffi.ts'
 import type { TypeObject } from 'koffi'
 
 export interface WindowsRect {
@@ -21,7 +20,6 @@ export interface WindowsFullscreenWindowSnapshot {
 }
 
 export interface WindowsFullscreenState {
-  fullscreen: boolean
   petDisplayFullscreen: boolean
   panelDisplayFullscreen: boolean
 }
@@ -40,7 +38,6 @@ export interface WindowsFullscreenDetector {
 }
 
 const EMPTY_STATE: WindowsFullscreenState = {
-  fullscreen: false,
   petDisplayFullscreen: false,
   panelDisplayFullscreen: false,
 }
@@ -176,13 +173,6 @@ export function isExternalFullscreenWindow(
   if ((style & WS_CHILD) !== 0) return false
   if ((style & WS_CAPTION) !== 0 || (style & WS_THICKFRAME) !== 0) return false
   return edgesMatch(snapshot.frameBounds, snapshot.monitorBounds)
-}
-
-function loadKoffi(): KoffiModule {
-  const runtimeRequire = createRequire(
-    typeof __filename === 'string' ? __filename : join(process.cwd(), 'package.json'),
-  )
-  return runtimeRequire('koffi') as KoffiModule
 }
 
 function createWin32Binding(koffi: KoffiModule): Win32Binding {
@@ -370,7 +360,6 @@ class NativeWindowsFullscreenDetector implements WindowsFullscreenDetector {
     if (isNullPointer(fullscreenMonitor)) return EMPTY_STATE
 
     return {
-      fullscreen: true,
       petDisplayFullscreen: this.targetIsOnMonitor(this.targets.pet, fullscreenMonitor),
       panelDisplayFullscreen: this.targetIsOnMonitor(this.targets.panel, fullscreenMonitor),
     }
@@ -439,8 +428,7 @@ class NativeWindowsFullscreenDetector implements WindowsFullscreenDetector {
   }
 
   private emitState(nextState: WindowsFullscreenState): void {
-    if (nextState.fullscreen === this.lastState.fullscreen
-      && nextState.petDisplayFullscreen === this.lastState.petDisplayFullscreen
+    if (nextState.petDisplayFullscreen === this.lastState.petDisplayFullscreen
       && nextState.panelDisplayFullscreen === this.lastState.panelDisplayFullscreen) return
     this.lastState = nextState
     try {

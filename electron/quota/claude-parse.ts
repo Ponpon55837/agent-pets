@@ -58,9 +58,7 @@ export function parseClaudeUsage(body: Record<string, unknown>): QuotaWindow[] {
       const model = asRecord(scope?.model)
       const displayName = nonEmptyString(model?.display_name)?.slice(0, MAX_DISPLAY_TEXT_LENGTH)
       if (!displayName || /(^|[-_ ])all[-_ ]models$/i.test(displayName)) continue
-      const label = ['sonnet', 'opus', 'designs', 'daily routines'].includes(displayName.toLowerCase())
-        ? displayName
-        : `${displayName} only`
+      const { label } = claudeScopeWindow(displayName)
       if (existingLabels.has(displayName.toLowerCase()) || existingLabels.has(label.toLowerCase())) continue
       const mapped = mapClaudeWindow(`limit-${index}`, label, limit)
       if (mapped) {
@@ -177,10 +175,10 @@ export function parseClaudeCliUsage(text: string, now = Date.now()): QuotaWindow
     })
   }
   if (windows.length === 0 && lines.some((line) => CLAUDE_SIGN_IN_LAPSED.test(line))) {
-    throw new QuotaDisplayError('The existing Claude Code session expired. Re-authenticate in Claude Code.')
+    throw new QuotaDisplayError('expired', 'The existing Claude Code session expired. Re-authenticate in Claude Code.')
   }
   if (windows.length === 0 && CLAUDE_COST_SUMMARY.test(lines.join('\n'))) {
-    throw new QuotaDisplayError(CLAUDE_NOT_SIGNED_IN)
+    throw new QuotaDisplayError('not-signed-in', CLAUDE_NOT_SIGNED_IN)
   }
   return windows
 }

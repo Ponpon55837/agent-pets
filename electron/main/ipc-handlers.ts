@@ -1,3 +1,4 @@
+import { createPathPicker } from '../ipc/path-picker.ts'
 import * as fs from 'fs'
 import * as path from 'path'
 import { app, shell, Menu } from 'electron'
@@ -55,6 +56,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
   const { windows, dialogs, preferences, placement, presence, geometry, permission, plugins, growth, history, petCatalog, desktopShell } = services
   const onboardingStore = new OnboardingStore(appUserDataPaths().onboarding)
   const activePetId = () => growth.progression()?.getActivePetId() ?? null
+  const paths = createPathPicker(dialogs)
   return {
     ...createPluginIpcHandlers(services),
     sessionJump: createSessionJumpIpc({
@@ -207,8 +209,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       getPetWindow: windows.pet,
       getStore: services.projectRouting.store,
       availablePetIds: petCatalog.availableIds,
-      isDialogOpen: dialogs.isOpen,
-      showOpenDialog: dialogs.showOpenDialog,
+      paths,
       chooseProjectPetTitle: () => t('chooseProjectPet'),
       chooseProjectPetHelp: () => t('chooseProjectPetHelp'),
       logError: (message, error) => console.error(message, error),
@@ -221,8 +222,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     projectMcp: createProjectMcpIpc({
       getPanelWindow: windows.panel,
       getPetWindow: windows.pet,
-      isDialogOpen: dialogs.isOpen,
-      showOpenDialog: dialogs.showOpenDialog,
+      paths,
       ensurePresentationMcpScript,
       installOptions: (write) => ({ nodeExecutable: write ? requireNodeBin() : resolveNodeBin(), bridgePath: presentationMcpScriptPath() }),
       getRegistry: () => services.projectMcpRegistry,
@@ -254,7 +254,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
     petAssets: createPetAssetIpc({
       getPanelWindow: windows.panel,
       getPetWindow: windows.pet,
-      showOpenDialog: dialogs.showOpenDialog,
+      paths,
       customPetsRoot: hookScriptDeployPath,
       safeJoin,
       sanitizePetId,

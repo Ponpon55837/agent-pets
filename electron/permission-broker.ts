@@ -9,7 +9,7 @@ import type {
 } from '#shared/types/permission.ts'
 import { PERMISSION_DEFAULT_TTL_SECONDS } from '#shared/types/permission.ts'
 import { isOpaqueId128 as isIdentifier } from '#shared/types/id-patterns.ts'
-import { MAX_AUDIT_RECORDS, type PermissionAuditRecord } from './permission-audit.ts'
+import type { PermissionAuditRecord } from './permission-audit.ts'
 import { redactSensitiveText } from './permission-redact.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 
@@ -35,7 +35,6 @@ export interface AdapterPermissionDecision {
   decision: PermissionDecisionValue
   decidedAt: number
   decidedBy: PermissionDecisionSource
-  brokerNonce: string
 }
 
 export interface PermissionAdapterPort {
@@ -115,7 +114,6 @@ interface InternalPermissionRequest {
   truncated: boolean
   responseHandle: unknown
   adapter: RegisteredAdapter
-  order: number
   finishedAt?: number
   deliveryAbort?: AbortController
 }
@@ -174,13 +172,11 @@ export class PermissionBroker {
   private readonly adapters = new Map<string, RegisteredAdapter>()
   private readonly requests = new Map<string, InternalPermissionRequest>()
   private readonly expiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  private readonly audit: PermissionAuditRecord[] = []
   private readonly now: () => number
   private readonly randomId: () => string
   private readonly onChanged?: () => void
   private readonly onAudit?: (record: Readonly<PermissionAuditRecord>) => void
   private readonly maxRequestRecords: number
-  private nextOrder = 0
 
   constructor(options: PermissionBrokerOptions = {}) {
     this.now = options.now ?? Date.now
@@ -219,17 +215,6 @@ export class PermissionBroker {
       permissionModes,
       respond: port.respond.bind(port),
     })
-  }
-
-  unregisterAdapter(adapterId: string): void {
-    if (!this.adapters.delete(adapterId)) return
-    let changed = false
-    for (const request of this.requests.values()) {
-      if (request.adapterId !== adapterId || isTerminal(request.status)) continue
-      this.finish(request, 'cancelled', 'adapter_disconnected')
-      changed = true
-    }
-    if (changed) this.emitChanged()
   }
 
   createRequest(adapterId: string, input: unknown): CreatePermissionResult {
@@ -323,7 +308,6 @@ export class PermissionBroker {
       truncated,
       responseHandle: candidate.responseHandle,
       adapter,
-      order: this.nextOrder++,
     }
     this.requests.set(request.requestId, request)
     this.scheduleExpiry(request)
@@ -386,7 +370,6 @@ export class PermissionBroker {
       decision,
       decidedAt: startedAt,
       decidedBy,
-      brokerNonce: this.randomId(),
     })
 
     let delivery: PermissionDeliveryResult
@@ -457,10 +440,6 @@ export class PermissionBroker {
     if (changed) this.emitChanged()
   }
 
-  getAuditRecords(): PermissionAuditRecord[] {
-    return this.audit.map((record) => ({ ...record }))
-  }
-
   private toView(
     request: InternalPermissionRequest,
     queuePosition: number,
@@ -523,10 +502,8 @@ export class PermissionBroker {
       action: request.action,
       risk: request.risk,
     }
-    this.audit.push(auditRecord)
-    if (this.audit.length > MAX_AUDIT_RECORDS) this.audit.shift()
     try {
-      this.onAudit?.(Object.freeze({ ...auditRecord }))
+      this.onAudit?.(Object.freeze(auditRecord))
     } catch {
       // Must not alter an already-terminal decision.
     }

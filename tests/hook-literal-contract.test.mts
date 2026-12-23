@@ -14,6 +14,7 @@ import {
   PRESENTATION_MIN_TTL_MS,
 } from '../electron/presentation-controller.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
+import { CLAUDE_CODE_HOOK_EVENTS } from '../electron/integrations/claude.ts'
 import { openCodePluginContent } from '../electron/integrations/opencode-plugin.ts'
 
 // integrations/*.mjs 與 OpenCode plugin 模板在 app 之外執行，不能 import TS，字面值靠這些測試同步。
@@ -23,7 +24,7 @@ const read = (relative: string) => readFileSync(new URL(`../${relative}`, import
 const hook = read('integrations/agent-hook.mjs')
 const mcp = read('integrations/presentation-mcp.mjs')
 const cmd = read('integrations/agent-hook.cmd')
-const claude = read('electron/integrations/claude.ts')
+
 const codex = read('electron/integrations/codex.ts')
 const hookScript = read('electron/integrations/hook-script.ts')
 const pluginTemplate = read('electron/integrations/opencode-plugin.ts')
@@ -80,7 +81,7 @@ function mappedStates(text: string, name: string): string[] {
 
 const claudeCases = cases(functionBody(hook, 'mapClaudeEvent'))
 const codexCases = cases(functionBody(hook, 'mapCodexEvent'))
-const installedClaude = quoted(constBlock(claude, 'CLAUDE_CODE_HOOK_EVENTS'))
+const installedClaude: readonly string[] = CLAUDE_CODE_HOOK_EVENTS
 const installedCodex = quoted(constBlock(codex, 'CODEX_HOOK_EVENTS'))
 
 test('the extractors find the literals they are meant to guard', () => {

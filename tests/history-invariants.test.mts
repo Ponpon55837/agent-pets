@@ -102,7 +102,7 @@ function operations(seed: number, count: number): Operation[] {
 
 function apply(store: HistoryStore, operation: Operation): void {
   if (operation.kind === 'event') store.recordEvent(operation.event, operation.petId, NOW)
-  else if (operation.kind === 'usage') store.recordTokenUsage(operation.record, undefined, NOW)
+  else if (operation.kind === 'usage') store.recordTokenUsage(operation.record, NOW)
   else store.recordTokenUsageBatch(operation.records, NOW)
 }
 

@@ -1,3 +1,4 @@
+import { e2eFixtures } from '../e2e-fixtures.ts'
 import { randomUUID } from 'node:crypto'
 import type { App, MessageBoxOptions, MessageBoxReturnValue, NativeTheme, SafeStorage, Session, Shell, WebContentsView } from 'electron'
 import type { TranslationKey, TranslationParams } from '#shared/i18n.ts'
@@ -443,9 +444,7 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
     },
     onClosed: deps.send.panelViewClosed,
     onBlockedRequest: () => {
-      const e2e = (globalThis as typeof globalThis & {
-        __agentPetsE2E?: { panelViewBlockedRequests?: number }
-      }).__agentPetsE2E
+      const e2e = e2eFixtures<{ panelViewBlockedRequests: number }>()
       if (e2e) e2e.panelViewBlockedRequests = (e2e.panelViewBlockedRequests ?? 0) + 1
     },
   })

@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { currentAgentConfigDirs } from '../agent-config-dirs.ts'
 import { writeFileAtomicSync } from '../storage/atomic-file-write.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
-import { failedProvider, QuotaDisplayError } from './errors.ts'
+import { failedProvider, httpErrorKind, QuotaDisplayError } from './errors.ts'
 import { clampedUsage, cleanPlan, coercedFiniteNumber, displayString, MAX_WINDOWS_PER_PROVIDER, nonEmptyString } from './fields.ts'
 import { CODEX_REFRESH_URL, CODEX_USAGE_URL, requestJson } from './http.ts'
 import type { QuotaProvider, QuotaWindow } from '#shared/types/quota.ts'
@@ -37,15 +37,15 @@ function loadCodexCredential(): {
   try {
     root = asRecord(JSON.parse(fs.readFileSync(filePath, 'utf8'))) ?? {}
   } catch {
-    throw new QuotaDisplayError('No existing Codex CLI subscription session was found. Agent Pets never asks for credentials.')
+    throw new QuotaDisplayError('not-signed-in', 'No existing Codex CLI subscription session was found. Agent Pets never asks for credentials.')
   }
   if (nonEmptyString(root.OPENAI_API_KEY)) {
-    throw new QuotaDisplayError('Codex CLI is using API-key mode; subscription quota requires an existing Codex CLI subscription session.')
+    throw new QuotaDisplayError('not-signed-in', 'Codex CLI is using API-key mode; subscription quota requires an existing Codex CLI subscription session.')
   }
   const tokens = asRecord(root.tokens)
   const accessToken = nonEmptyString(tokens?.access_token ?? tokens?.accessToken)
   if (!tokens || !accessToken) {
-    throw new QuotaDisplayError('The existing Codex CLI subscription session is unavailable. Agent Pets never asks for credentials.')
+    throw new QuotaDisplayError('not-signed-in', 'The existing Codex CLI subscription session is unavailable. Agent Pets never asks for credentials.')
   }
   return {
     filePath,
@@ -77,10 +77,10 @@ async function refreshCodexCredential(
     }),
   })
   if (status < 200 || status >= 300) {
-    throw new QuotaDisplayError('The existing Codex CLI session expired. Re-authenticate in Codex CLI.')
+    throw new QuotaDisplayError('expired', 'The existing Codex CLI session expired. Re-authenticate in Codex CLI.')
   }
   const accessToken = nonEmptyString(body.access_token ?? body.accessToken)
-  if (!accessToken) throw new QuotaDisplayError('Codex refresh response did not contain an access token.')
+  if (!accessToken) throw new QuotaDisplayError('unavailable', 'Codex refresh response did not contain an access token.')
 
   // Do not overwrite a login that changed while the refresh request was in flight.
   const current = loadCodexCredential()
@@ -163,11 +163,11 @@ async function fetchCodexQuota(now: () => number): Promise<QuotaProvider> {
     if (credential.accountId) headers['ChatGPT-Account-Id'] = credential.accountId
     const { status, body } = await requestJson(CODEX_USAGE_URL, { headers })
     if (status === 401 || status === 403) {
-      throw new QuotaDisplayError('The existing Codex CLI session expired. Re-authenticate in Codex CLI.')
+      throw new QuotaDisplayError('expired', 'The existing Codex CLI session expired. Re-authenticate in Codex CLI.')
     }
-    if (status < 200 || status >= 300) throw new QuotaDisplayError(`Codex usage request failed (${status}).`)
+    if (status < 200 || status >= 300) throw new QuotaDisplayError(httpErrorKind(status), `Codex usage request failed (${status}).`)
     const parsed = parseCodexUsage(body)
-    if (parsed.windows.length === 0) throw new QuotaDisplayError('Codex returned no quota windows.')
+    if (parsed.windows.length === 0) throw new QuotaDisplayError('unavailable', 'Codex returned no quota windows.')
     return { id: 'codex', name: 'Codex', ...parsed }
   } catch (error) {
     return failedProvider('codex', 'Codex', error, 'Could not load Codex usage.')

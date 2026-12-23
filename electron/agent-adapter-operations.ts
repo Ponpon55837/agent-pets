@@ -1,11 +1,9 @@
 import { isAbsolute } from 'node:path'
 import type { AdapterInstallTarget, InstallReport } from '#shared/types/agent-adapter.ts'
-import type { AgentAdapterId } from '#shared/types/agent.ts'
 import { reportFromWrites } from './install-outcome.ts'
-import { projectAdapterCapabilities, type AgentAdapterOperations, type AdapterInspection } from './agent-adapter.ts'
+import { check, projectAdapterCapabilities, type AgentAdapterOperations, type AdapterInspection, type InspectedAdapterId } from './agent-adapter.ts'
 import { configuredHookExecutableFromRoot, rootRunsHook } from './hook-config.ts'
 import { agentConfigEnvReady } from './agent-config-dirs.ts'
-import { LOCAL_WIRE_PATHS } from '#shared/types/local-wire.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { claudeCodeSettingsPath } from './integrations/claude.ts'
 import { codexConfigPath, codexHooksPath } from './integrations/codex.ts'
@@ -16,11 +14,6 @@ import { hookNodeExecutable, inspectNodeBin, prepareNodeForInstall } from './int
 import { openCodeCliPluginPath, openCodeDesktopPluginPath, openCodePluginIsCurrent } from './integrations/opencode.ts'
 import { hookScriptPath, hookWrapperPath } from './integrations/paths.ts'
 import { AGENT_INSTALLERS, agentConfigDirStatus, agentPresence, installIntegration, uninstallIntegration } from './integrations/registry.ts'
-
-// `code` is localized by the renderer; `message` is only a fallback for unknown codes.
-function check(id: string, status: 'pass' | 'warn' | 'fail', message: string) {
-  return { id, status, code: `${id}.${status}`, message }
-}
 
 async function readHookConfig(settingsPath: string, agent: string): Promise<{ configured: boolean, root: Record<string, unknown> | null }> {
   const raw = await readFileAsync(settingsPath)
@@ -144,22 +137,11 @@ export interface AgentAdapterOperationsOptions {
 export function createAgentAdapterOperations(options: AgentAdapterOperationsOptions = {}): AgentAdapterOperations {
   return {
     capabilities: (id, base) => projectAdapterCapabilities(id, base, options.claudePermissionRespondEnabled?.() === true),
-    async inspect(id: AgentAdapterId): Promise<AdapterInspection> {
+    async inspect(id: InspectedAdapterId): Promise<AdapterInspection> {
       switch (id) {
         case 'opencode': return inspectOpenCode()
         case 'codex': return inspectCodex()
         case 'claude-code': return inspectClaudeCode()
-        case 'generic-http':
-          return {
-            installed: true,
-            health: 'ready',
-            message: `The local ${LOCAL_WIRE_PATHS.events} ingress is available through the authenticated receiver.`,
-            checks: [
-              check('loopback', 'pass', 'The receiver binds to loopback only.'),
-              check('token', 'pass', 'Requests need the token created at install time.'),
-              check('permissions', 'pass', 'Generic HTTP is observe-only and cannot answer Permission.'),
-            ],
-          }
       }
     },
     ready: agentConfigEnvReady,

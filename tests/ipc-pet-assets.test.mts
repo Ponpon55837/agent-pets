@@ -1,3 +1,4 @@
+import { createPathPicker } from '../electron/ipc/path-picker.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
@@ -29,7 +30,11 @@ test('pet asset IPC uses injected paths, archive helpers, and renderer sender ch
   const deps: PetAssetIpcDependencies = {
     getPanelWindow: () => panelWindow,
     getPetWindow: () => null,
-    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    paths: createPathPicker({
+      isOpen: () => false,
+      showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    }),
     customPetsRoot: () => 'test-pets-root',
     safeJoin: (base, ...parts) => base.includes('..') || parts.some(part => part.includes('..'))
       ? null

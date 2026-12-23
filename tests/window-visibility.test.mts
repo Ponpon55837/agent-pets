@@ -46,7 +46,7 @@ function setup(platform: NodeJS.Platform) {
     },
     logError: message => { log.push(message) },
   })
-  const fullscreen = (pet: boolean, panel = false) => change({ fullscreen: pet || panel, petDisplayFullscreen: pet, panelDisplayFullscreen: panel })
+  const fullscreen = (pet: boolean, panel = false) => change({ petDisplayFullscreen: pet, panelDisplayFullscreen: panel })
   return { visibility, log, flags, visible, fullscreen }
 }
 

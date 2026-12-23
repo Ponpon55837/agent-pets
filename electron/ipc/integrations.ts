@@ -1,3 +1,4 @@
+import { errorMessage } from '../error-message.ts'
 import type { IntegrationTarget } from '../integrations/installer.ts'
 import { isAgentSource, type AgentSource } from '#shared/types/agent.ts'
 import type { IpcGroupHandlers } from './register.ts'
@@ -40,7 +41,7 @@ export function createIntegrationIpc(deps: IntegrationIpcDependencies): IpcGroup
         }, 2_500)
         return { ok: true, verifiedAt: Date.now() }
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, error: errorMessage(error) }
       }
     },
 
@@ -53,7 +54,7 @@ export function createIntegrationIpc(deps: IntegrationIpcDependencies): IpcGroup
         await deps.installIntegration(target as IntegrationTarget | undefined)
         return { ok: true }
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, error: errorMessage(error) }
       }
     },
 
@@ -67,7 +68,7 @@ export function createIntegrationIpc(deps: IntegrationIpcDependencies): IpcGroup
         await deps.uninstallIntegration(target as IntegrationTarget | 'all' | undefined)
         return { ok: true }
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        return { ok: false, error: errorMessage(error) }
       }
     },
   }

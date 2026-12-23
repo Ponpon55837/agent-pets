@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type {
   PresentationError,
   PresentationIntent,
-  PresentationIntentInput,
   PresentationIntentResult,
   PresentationMood,
   PresentationPetStatus,
@@ -42,13 +41,10 @@ interface PendingPresentation {
   intent: PresentationIntent
 }
 
-interface NormalizedInput {
-  kind: PresentationIntentInput['kind']
-  petId?: string
-  reaction?: PresentationReaction
-  message?: string
-  ttlMs: number
-}
+type NormalizedInput = { petId?: string; ttlMs: number } & (
+  | { kind: 'react'; reaction: PresentationReaction }
+  | { kind: 'say'; message: string }
+)
 
 export type PresentationValidationResult = {
   ok: true
@@ -213,44 +209,16 @@ export class PresentationController {
     if (!normalized.ok) return { accepted: false, error: normalized.error }
 
     const now = this.now()
-    let limiter = this.recentByClient.get(clientId)
-    if (!limiter) {
-      limiter = new SlidingWindowLimiter(PRESENTATION_RATE_WINDOW_MS, PRESENTATION_MAX_CLIENT_REQUESTS)
-    }
+    const limiter = this.recentByClient.get(clientId)
+      ?? new SlidingWindowLimiter(PRESENTATION_RATE_WINDOW_MS, PRESENTATION_MAX_CLIENT_REQUESTS)
     const rate = limiter.check(now, PRESENTATION_MAX_CLIENT_REQUESTS)
     if (!rate.allowed) {
-      this.recentByClient.set(clientId, limiter)
       return { accepted: false, error: 'rate_limited', retryAfterMs: rate.retryAfterMs }
     }
-    if (this.pending.size >= PRESENTATION_MAX_QUEUE_DEPTH) {
-      return { accepted: false, error: 'queue_full', queued: this.pending.size }
-    }
-
-    const intent: PresentationIntent = {
-      id: this.createId(),
-      kind: normalized.value.kind,
-      ...(normalized.value.petId ? { petId: normalized.value.petId } : {}),
-      ...(normalized.value.reaction ? { reaction: normalized.value.reaction } : {}),
-      ...(normalized.value.message ? { message: normalized.value.message } : {}),
-      createdAt: now,
-      expiresAt: now + normalized.value.ttlMs,
-    }
-    this.pending.set(intent.id, { clientId, intent })
+    if (this.isFull()) return this.queueFull()
     limiter.record(now)
     this.recentByClient.set(clientId, limiter)
-    try {
-      this.emitIntent(intent)
-    } catch {
-      this.pending.delete(intent.id)
-      return { accepted: false, error: 'not_found' }
-    }
-    this.scheduleCleanup()
-    return {
-      accepted: true,
-      id: intent.id,
-      queued: this.pending.size,
-      expiresAt: intent.expiresAt,
-    }
+    return this.enqueue(clientId, normalized.value, now)
   }
 
   submitPluginReaction(pluginId: string, input: unknown): PresentationIntentResult {
@@ -263,22 +231,27 @@ export class PresentationController {
       kind: 'react',
     })
     if (!normalized.ok) return { accepted: false, error: normalized.error }
-    if (normalized.value.kind !== 'react') return { accepted: false, error: 'invalid_request' }
-    if (this.pending.size >= PRESENTATION_MAX_QUEUE_DEPTH) {
-      return { accepted: false, error: 'queue_full', queued: this.pending.size }
-    }
+    if (this.isFull()) return this.queueFull()
+    return this.enqueue(`plugin-${pluginId}`, normalized.value, this.now(), 'plugin')
+  }
 
-    const now = this.now()
+  private isFull(): boolean {
+    return this.pending.size >= PRESENTATION_MAX_QUEUE_DEPTH
+  }
+
+  private queueFull(): PresentationIntentResult {
+    return { accepted: false, error: 'queue_full', queued: this.pending.size }
+  }
+
+  private enqueue(clientId: string, { ttlMs, ...content }: NormalizedInput, createdAt: number, source?: 'plugin'): PresentationIntentResult {
     const intent: PresentationIntent = {
       id: this.createId(),
-      kind: 'react',
-      source: 'plugin',
-      ...(normalized.value.petId ? { petId: normalized.value.petId } : {}),
-      ...(normalized.value.reaction ? { reaction: normalized.value.reaction } : {}),
-      createdAt: now,
-      expiresAt: now + normalized.value.ttlMs,
+      ...content,
+      ...(source ? { source } : {}),
+      createdAt,
+      expiresAt: createdAt + ttlMs,
     }
-    this.pending.set(intent.id, { clientId: `plugin-${pluginId}`, intent })
+    this.pending.set(intent.id, { clientId, intent })
     try {
       this.emitIntent(intent)
     } catch {
@@ -317,8 +290,7 @@ export class PresentationController {
     }
     for (const [clientId, limiter] of this.recentByClient) {
       limiter.prune(now)
-      if (limiter.size > 0) this.recentByClient.set(clientId, limiter)
-      else this.recentByClient.delete(clientId)
+      if (limiter.size === 0) this.recentByClient.delete(clientId)
     }
     this.scheduleCleanup()
   }

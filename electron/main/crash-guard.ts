@@ -1,3 +1,4 @@
+import { createFixedWindow } from '../fixed-window.ts'
 import { EventEmitter } from 'node:events'
 
 export type CrashLevel = 'error' | 'warn'
@@ -94,8 +95,7 @@ export function installCrashGuard(options: CrashGuardOptions): CrashGuard {
   const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS
 
   const signatures = new Map<string, number>()
-  let windowStartedAt = now()
-  let logsInWindow = 0
+  const logWindow = createFixedWindow(maxLogs, windowMs)
   let lastToastAt = Number.NEGATIVE_INFINITY
   let total = 0
   let suppressed = 0
@@ -127,17 +127,12 @@ export function installCrashGuard(options: CrashGuardOptions): CrashGuard {
         // The escalation prompt must never re-enter the handler.
       }
     }
-    if (current - windowStartedAt >= windowMs) {
-      windowStartedAt = current
-      logsInWindow = 0
-    }
     // Only log the first occurrence and then powers of two for a repeating error.
     const repeated = count > 1 && (count & (count - 1)) !== 0
-    if (repeated || logsInWindow >= maxLogs) {
+    if (repeated || !logWindow.admit(current)) {
       suppressed += 1
       return
     }
-    logsInWindow += 1
     try {
       options.log('error', `${kind}: ${message}${count > 1 ? ` (x${count})` : ''}`, stack)
     } catch {

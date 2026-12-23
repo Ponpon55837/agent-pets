@@ -1,3 +1,5 @@
+import { e2eFixtures } from '../e2e-fixtures.ts'
+import { createPathPicker } from '../ipc/path-picker.ts'
 import * as fs from 'node:fs'
 import { readUserPanelThemeImportFile, writeUserPanelThemeExportFile } from '../panel-theme-user-store.ts'
 import { deleteUserImage, prepareUserImage, readUserImageSource, storeUserImage } from '../panel-theme-images.ts'
@@ -29,6 +31,7 @@ type PluginGroups = 'pluginFeed' | 'pluginPanelView' | 'pluginSettings' | 'plugi
 export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandlers, PluginGroups> {
   const { windows, dialogs, presence, plugins, pluginCatalog: catalog } = services
   const { contexts } = plugins
+  const paths = createPathPicker(dialogs)
   return {
     pluginFeed: createPluginFeedIpc({
       getPluginFeedController: () => plugins.suite()?.feed ?? null,
@@ -106,10 +109,7 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       selectLatestVersion: (plugin, apiVersion) => selectLatestCompatiblePluginVersion(plugin, apiVersion, app.getVersion()),
       catalogFingerprintMatches,
       pendingInstalls: plugins.pendingInstalls,
-      issueReportBaseUrl: () => {
-        const e2e = (globalThis as typeof globalThis & { __agentPetsE2E?: { pluginIssueReportBaseUrl?: string } }).__agentPetsE2E
-        return typeof e2e?.pluginIssueReportBaseUrl === 'string' ? e2e.pluginIssueReportBaseUrl : DEFAULT_PLUGIN_ISSUE_REPORT_URL
-      },
+      issueReportBaseUrl: () => e2eFixtures<{ pluginIssueReportBaseUrl: string }>()?.pluginIssueReportBaseUrl ?? DEFAULT_PLUGIN_ISSUE_REPORT_URL,
       openExternal: url => shell.openExternal(url),
     }),
 
@@ -117,8 +117,7 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       getRegistry: () => plugins.suite()?.registry ?? null,
       getPreferencesStore: () => plugins.suite()?.preferences ?? null,
       getPanelWindow: windows.panel,
-      isDialogOpen: dialogs.isOpen,
-      showOpenDialog: dialogs.showOpenDialog,
+      paths,
       translate: key => t(key),
       fs: fs.promises,
       maxArchiveBytes: PLUGIN_ARCHIVE_SKIN_MAX_BYTES,
@@ -146,8 +145,7 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
       getState: () => plugins.suite()?.themes.getState() ?? emptyPanelThemeState(),
       publish: () => plugins.suite()?.themes.publish(),
       getPanelWindow: windows.panel,
-      isDialogOpen: dialogs.isOpen,
-      showOpenDialog: dialogs.showOpenDialog,
+      paths,
       translate: key => t(key),
       readUserImage: readUserImageSource,
       prepareUserImage,
@@ -160,9 +158,7 @@ export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandler
     userPanelTheme: createUserPanelThemeIpc({
       getRuntime: () => plugins.suite()?.themes ?? null,
       getPanelWindow: windows.panel,
-      isDialogOpen: dialogs.isOpen,
-      showOpenDialog: dialogs.showOpenDialog,
-      showSaveDialog: dialogs.showSaveDialog,
+      paths,
       translate: key => t(key),
       readImportFile: readUserPanelThemeImportFile,
       writeExportFile: writeUserPanelThemeExportFile,

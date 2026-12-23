@@ -5,17 +5,19 @@ import type { PanelThemeSourcePlugin } from '#shared/panel-theme/panel-themes.ts
 import type { PanelThemeStore } from '../panel-theme-store.ts'
 import { isPanelThemeRef, isPanelThemeUserImageOptions } from '../panel-theme-store.ts'
 import type { UserImagePrepared, UserImageReadError } from '../panel-theme-images.ts'
+import type { PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 
-type DialogOptions = {
-  title: string
-  filters: Array<{ name: string; extensions: string[] }>
-  properties: Array<'openFile'>
-}
-type FilePickerResult = { canceled: boolean; filePaths: string[] }
 type PreparedImage = Extract<UserImagePrepared, { ok: true }>
+
+const PICK_ERRORS = {
+  no_window: { ok: false, error: 'plugin_service_unavailable' },
+  busy: { ok: false, error: 'dialog_unavailable' },
+  failed: { ok: false, error: 'dialog_unavailable' },
+  cancelled: { ok: false, error: 'cancelled', cancelled: true },
+} as const
 
 export interface PanelThemeIpcDependencies {
   setPanelAppearance(appearance: { mode: PanelThemeMode; forcedColors: boolean }): void
@@ -25,8 +27,7 @@ export interface PanelThemeIpcDependencies {
   getState(): PanelThemeState
   publish(): void
   getPanelWindow(): BrowserWindow | null
-  isDialogOpen(): boolean
-  showOpenDialog(window: BrowserWindow, options: DialogOptions): Promise<FilePickerResult>
+  paths: PathPicker
   translate(key: 'design.panelTheme.image.dialogTitle' | 'design.panelTheme.image.fileFilter'): string
   readUserImage(filePath: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: UserImageReadError }>
   prepareUserImage(bytes: Uint8Array): UserImagePrepared
@@ -83,27 +84,18 @@ export function createPanelThemeIpc(deps: PanelThemeIpcDependencies): IpcGroupHa
 
     importPanelThemeUserImage: async (_context, ref, mode) => {
       const store = deps.getStore()
-      const panelWindow = deps.getPanelWindow()
-      if (!store || !panelWindow || panelWindow.isDestroyed()) return { ok: false, error: 'plugin_service_unavailable' }
+      if (!store) return { ok: false, error: 'plugin_service_unavailable' }
       if (!isPanelThemeRef(ref) || !isPanelThemeMode(mode)) return { ok: false, error: 'invalid_request' }
       const resolved = availableMode(deps.getSources(), ref, mode)
       if (!resolved) return { ok: false, error: 'theme_unavailable' }
       if (!resolved.userImage) return { ok: false, error: 'image_not_allowed' }
-      if (deps.isDialogOpen()) return { ok: false, error: 'dialog_unavailable' }
-      let selection: FilePickerResult
-      try {
-        selection = await deps.showOpenDialog(panelWindow, {
-          title: deps.translate('design.panelTheme.image.dialogTitle'),
-          filters: [{ name: deps.translate('design.panelTheme.image.fileFilter'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
-          properties: ['openFile'],
-        })
-      } catch {
-        return { ok: false, error: 'dialog_unavailable' }
-      }
-      if (selection.canceled || selection.filePaths.length === 0 || typeof selection.filePaths[0] !== 'string') {
-        return { ok: false, error: 'cancelled', cancelled: true }
-      }
-      const read = await deps.readUserImage(selection.filePaths[0])
+      const picked = await deps.paths.open(deps.getPanelWindow(), {
+        title: deps.translate('design.panelTheme.image.dialogTitle'),
+        filters: [{ name: deps.translate('design.panelTheme.image.fileFilter'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+        properties: ['openFile'],
+      })
+      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      const read = await deps.readUserImage(picked.path)
       if (!read.ok) return { ok: false, error: read.error }
       const prepared = deps.prepareUserImage(read.bytes)
       if (!prepared.ok) return { ok: false, error: prepared.error, ...(prepared.reason ? { reason: prepared.reason } : {}) }

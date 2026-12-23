@@ -1,3 +1,4 @@
+import { createFixedWindow } from '../fixed-window.ts'
 import type { LocalServerHealthSnapshot, LocalServerId } from '#shared/types/reliability.ts'
 import type { SessionSnapshotEntry } from '../main/session-snapshot.ts'
 import type { IpcGroupHandlers } from './register.ts'
@@ -19,14 +20,11 @@ const MAX_REPORTS_PER_MINUTE = 20
 const REPORT_KINDS = ['vue', 'unhandledrejection', 'error'] as const
 
 export function createReliabilityIpc(deps: ReliabilityIpcDependencies): IpcGroupHandlers<'reliability'> {
-  let reportWindowStart = 0
-  let reportsInWindow = 0
+  const reports = createFixedWindow(MAX_REPORTS_PER_MINUTE, 60_000)
 
   return {
     reportRendererError: ({ sender }, payload) => {
-      const now = Date.now()
-      if (now - reportWindowStart > 60_000) { reportWindowStart = now; reportsInWindow = 0 }
-      if (++reportsInWindow > MAX_REPORTS_PER_MINUTE) return
+      if (!reports.admit(Date.now())) return
       if (!payload || typeof payload !== 'object') return
       const { message, stack, kind } = payload as { message?: unknown; stack?: unknown; kind?: unknown }
       if (typeof message !== 'string') return

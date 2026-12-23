@@ -1,3 +1,4 @@
+import { e2eFixtures } from '../e2e-fixtures.ts'
 import { createPluginCatalogGateway, isPluginCatalogUrl, PLUGIN_CATALOG_ALLOWED_HOSTS, PLUGIN_CATALOG_MAX_PACKAGE_BYTES } from '../plugin-catalog.ts'
 import { buildPluginCatalogPanelItems, PluginCatalogAutoCheckSchedule } from '../plugin-catalog-updates.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
@@ -47,47 +48,39 @@ export function createPluginCatalogService(deps: PluginCatalogServiceDeps): Plug
   let timer: ReturnType<typeof setInterval> | null = null
   let cache: PluginCatalogCache | null = null
 
+  function catalogFixture(): Record<string, unknown> | null {
+    const e2e = e2eFixtures<{ catalogFixture: unknown }>()
+    if (!e2e) return null
+    if (!isRecord(e2e.catalogFixture)) throw new Error('Catalog fixture unavailable')
+    return e2e.catalogFixture
+  }
+
+  async function download(url: string, maxResponseBytes: number, subject: 'Catalog' | 'Package') {
+    const network = deps.plugins()?.network
+    if (!network) throw new Error('Plugin network unavailable')
+    const result = await network.fetch('agent-pets-catalog', url, undefined,
+      PLUGIN_CATALOG_ALLOWED_HOSTS, { maxResponseBytes, timeoutMs: 15_000, requestsPerMinute: 10 })
+    if (!result.ok) throw Object.assign(new Error(`${subject} unavailable`), { code: result.error })
+    const { status, body, isBase64Encoded } = result.value
+    if (status === 404 && subject === 'Catalog') throw Object.assign(new Error('Catalog not found'), { code: 'catalog_not_found' })
+    if (status < 200 || status >= 300) throw new Error(`${subject} unavailable`)
+    return isBase64Encoded ? decodeCatalogBase64(body) : Buffer.from(body, 'utf8')
+  }
+
   function gateway() {
     return createPluginCatalogGateway({
       fetchRegistry: async (url, maxBytes) => {
-        const e2eMode = Object.prototype.hasOwnProperty.call(globalThis, '__agentPetsE2E')
-        const e2e = (globalThis as typeof globalThis & { __agentPetsE2E?: unknown }).__agentPetsE2E
-        if (e2eMode) {
-          if (!isRecord(e2e)) throw new Error('Catalog fixture unavailable')
-          const fixture = e2e.catalogFixture
-          if (!isRecord(fixture) || fixture.registry === undefined) throw new Error('Catalog fixture unavailable')
-          return fixture.registry
-        }
-        const network = deps.plugins()?.network
-        if (!network) throw new Error('Plugin network unavailable')
-        const result = await network.fetch('agent-pets-catalog', url, undefined,
-          PLUGIN_CATALOG_ALLOWED_HOSTS, { maxResponseBytes: maxBytes, timeoutMs: 15_000, requestsPerMinute: 10 })
-        if (!result.ok) throw Object.assign(new Error('Catalog unavailable'), { code: result.error })
-        if (result.value.status === 404) throw Object.assign(new Error('Catalog not found'), { code: 'catalog_not_found' })
-        if (result.value.status < 200 || result.value.status >= 300) throw new Error('Catalog unavailable')
-        return result.value.isBase64Encoded
-          ? Buffer.from(decodeCatalogBase64(result.value.body)).toString('utf8')
-          : result.value.body
+        const fixture = catalogFixture()
+        if (!fixture) return Buffer.from(await download(url, maxBytes, 'Catalog')).toString('utf8')
+        if (fixture.registry === undefined) throw new Error('Catalog fixture unavailable')
+        return fixture.registry
       },
       downloadArchive: async (url, maxBytes) => {
-        const e2eMode = Object.prototype.hasOwnProperty.call(globalThis, '__agentPetsE2E')
-        const e2e = (globalThis as typeof globalThis & { __agentPetsE2E?: unknown }).__agentPetsE2E
-        if (e2eMode) {
-          if (!isRecord(e2e)) throw new Error('Catalog fixture unavailable')
-          const fixture = e2e.catalogFixture
-          const downloads = isRecord(fixture) && isRecord(fixture.downloads) ? fixture.downloads : null
-          if (!downloads || !Object.prototype.hasOwnProperty.call(downloads, url)) throw new Error('Catalog fixture download unavailable')
-          return decodeCatalogBase64(downloads[url])
-        }
-        const network = deps.plugins()?.network
-        if (!network) throw new Error('Plugin network unavailable')
-        const result = await network.fetch('agent-pets-catalog', url, undefined,
-          PLUGIN_CATALOG_ALLOWED_HOSTS, { maxResponseBytes: Math.min(maxBytes, PLUGIN_CATALOG_MAX_PACKAGE_BYTES), timeoutMs: 15_000, requestsPerMinute: 10 })
-        if (!result.ok) throw Object.assign(new Error('Package unavailable'), { code: result.error })
-        if (result.value.status < 200 || result.value.status >= 300) throw new Error('Package unavailable')
-        return result.value.isBase64Encoded
-          ? decodeCatalogBase64(result.value.body)
-          : Buffer.from(result.value.body, 'utf8')
+        const fixture = catalogFixture()
+        if (!fixture) return download(url, Math.min(maxBytes, PLUGIN_CATALOG_MAX_PACKAGE_BYTES), 'Package')
+        const downloads = isRecord(fixture.downloads) ? fixture.downloads : {}
+        if (!Object.hasOwn(downloads, url)) throw new Error('Catalog fixture download unavailable')
+        return decodeCatalogBase64(downloads[url])
       },
     })
   }

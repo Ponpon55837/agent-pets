@@ -1,3 +1,4 @@
+import { errorMessage } from '../error-message.ts'
 import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 import type { AdapterConfigDirStatus } from '#shared/types/agent-adapter.ts'
@@ -62,7 +63,7 @@ async function uninstallIntegrationUnlocked(target?: IntegrationTarget | 'all'):
   const failures: string[] = []
   for (const [name, installer] of INSTALLERS) {
     try { await uninstallOne(installer) } catch (error) {
-      failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`)
+      failures.push(`${name}: ${errorMessage(error)}`)
     }
   }
   if (target === 'all' && failures.length === 0) await cleanupDeployDirectory()

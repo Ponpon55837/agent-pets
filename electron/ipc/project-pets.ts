@@ -1,20 +1,17 @@
 import type { BrowserWindow } from 'electron'
 import type { ProjectRoutingStore } from '../project-routing.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
+import type { PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import { isProjectId } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
-
-type DirectoryDialogResult = { canceled: boolean; filePaths: string[] }
-type DirectoryDialogOptions = { title: string; message: string; properties: Array<'openDirectory' | 'createDirectory'> }
 
 export interface ProjectPetsIpcDependencies {
   getPanelWindow(): BrowserWindow | null
   getPetWindow(): BrowserWindow | null
   getStore(): ProjectRoutingStore | null
   availablePetIds(): Set<string> | Promise<Set<string>>
-  isDialogOpen(): boolean
-  showOpenDialog(window: BrowserWindow, options: DirectoryDialogOptions): Promise<DirectoryDialogResult>
+  paths: PathPicker
   chooseProjectPetTitle(): string
   chooseProjectPetHelp(): string
   logError(message: string, error: unknown): void
@@ -50,23 +47,15 @@ export function createProjectPetsIpc(deps: ProjectPetsIpcDependencies): IpcGroup
     pickProjectPet: async () => {
       const store = deps.getStore()
       if (!store) return { ok: false, error: 'unavailable' }
-      const owner = deps.getPanelWindow() ?? deps.getPetWindow()
-      if (!owner || owner.isDestroyed() || deps.isDialogOpen()) return { ok: false, error: 'unavailable' }
-
-      let result: DirectoryDialogResult
-      try {
-        result = await deps.showOpenDialog(owner, {
-          title: deps.chooseProjectPetTitle(),
-          message: deps.chooseProjectPetHelp(),
-          properties: ['openDirectory', 'createDirectory'],
-        })
-      } catch {
-        return { ok: false, error: 'unavailable' }
-      }
-      if (result.canceled || result.filePaths.length === 0) return { ok: false, error: 'cancelled' }
+      const picked = await deps.paths.open(deps.getPanelWindow() ?? deps.getPetWindow(), {
+        title: deps.chooseProjectPetTitle(),
+        message: deps.chooseProjectPetHelp(),
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (picked.status !== 'picked') return { ok: false, error: picked.status === 'cancelled' ? 'cancelled' : 'unavailable' }
 
       try {
-        const project = store.registerPath(result.filePaths[0]!, Date.now(), await deps.availablePetIds())
+        const project = store.registerPath(picked.path, Date.now(), await deps.availablePetIds())
         return project ? { ok: true, project } : { ok: false, error: 'invalid_project' }
       } catch (error) {
         deps.logError('Project pet registration failed', error)

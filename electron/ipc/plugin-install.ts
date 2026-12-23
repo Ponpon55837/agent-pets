@@ -9,23 +9,24 @@ import type { PluginPreferencesStore } from '../plugin-preferences.ts'
 import type { PendingPluginInstalls } from '../plugin-pending-installs.ts'
 import type { PluginRegistry } from '../plugin-registry.ts'
 import type { PluginSecretsStore } from '../plugin-secrets.ts'
+import type { PathPicker } from './path-picker.ts'
 import type { IpcGroupHandlers } from './register.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 
-type DialogOptions = {
-  title: string
-  filters?: Array<{ name: string; extensions: string[] }>
-  properties: Array<'openFile' | 'openDirectory'>
-}
-type FilePickerResult = { canceled: boolean; filePaths: string[] }
 type InstallFileSystem = Pick<typeof import('node:fs/promises'), 'lstat' | 'readFile'>
+
+const PICK_ERRORS = {
+  no_window: { ok: false, error: 'plugin_service_unavailable' },
+  busy: { ok: false, error: 'dialog_unavailable' },
+  failed: { ok: false, error: 'plugin_action_failed' },
+  cancelled: { ok: false, error: 'cancelled', cancelled: true },
+} as const
 
 export interface PluginInstallIpcDependencies {
   getRegistry(): PluginRegistry | null
   getPreferencesStore(): PluginPreferencesStore | null
   getPanelWindow(): BrowserWindow | null
-  isDialogOpen(): boolean
-  showOpenDialog(window: BrowserWindow, options: DialogOptions): Promise<FilePickerResult>
+  paths: PathPicker
   translate(key: 'pluginNativePickerTitle' | 'pluginDeveloperFolderPickerTitle'): string
   fs: InstallFileSystem
   maxArchiveBytes: number
@@ -49,27 +50,15 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
   return {
     selectPluginArchive: async () => {
       const registry = deps.getRegistry()
-      const panelWindow = deps.getPanelWindow()
-      if (!registry || !panelWindow || panelWindow.isDestroyed()) {
-        return { ok: false, error: 'plugin_service_unavailable' }
-      }
-      if (deps.isDialogOpen()) return { ok: false, error: 'dialog_unavailable' }
-      let selection: FilePickerResult
+      if (!registry) return { ok: false, error: 'plugin_service_unavailable' }
+      const picked = await deps.paths.open(deps.getPanelWindow(), {
+        title: deps.translate('pluginNativePickerTitle'),
+        filters: [{ name: 'Agent Pets Plugins', extensions: ['agentpet-plugin'] }],
+        properties: ['openFile'],
+      })
+      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      const archivePath = picked.path
       try {
-        selection = await deps.showOpenDialog(panelWindow, {
-          title: deps.translate('pluginNativePickerTitle'),
-          filters: [{ name: 'Agent Pets Plugins', extensions: ['agentpet-plugin'] }],
-          properties: ['openFile'],
-        })
-      } catch {
-        return { ok: false, error: 'plugin_action_failed' }
-      }
-      if (selection.canceled || selection.filePaths.length === 0) {
-        return { ok: false, error: 'cancelled', cancelled: true }
-      }
-      try {
-        const archivePath = selection.filePaths[0]
-        if (!archivePath) return { ok: false, error: 'invalid_archive' }
         const stat = await deps.fs.lstat(archivePath)
         if (!stat.isFile() || stat.isSymbolicLink()) return { ok: false, error: 'invalid_archive' }
         if (stat.size > deps.maxArchiveBytes) return { ok: false, error: 'archive_too_large' }
@@ -89,27 +78,15 @@ export function createPluginInstallIpc(deps: PluginInstallIpcDependencies): IpcG
     selectPluginFolder: async () => {
       const registry = deps.getRegistry()
       const preferences = deps.getPreferencesStore()
-      const panelWindow = deps.getPanelWindow()
-      if (!registry || !preferences || !panelWindow || panelWindow.isDestroyed()) {
-        return { ok: false, error: 'plugin_service_unavailable' }
-      }
+      if (!registry || !preferences) return { ok: false, error: 'plugin_service_unavailable' }
       if (preferences.get().developerMode !== true) return { ok: false, error: 'not_permitted' }
-      if (deps.isDialogOpen()) return { ok: false, error: 'dialog_unavailable' }
-      let selection: FilePickerResult
+      const picked = await deps.paths.open(deps.getPanelWindow(), {
+        title: deps.translate('pluginDeveloperFolderPickerTitle'),
+        properties: ['openDirectory'],
+      })
+      if (picked.status !== 'picked') return PICK_ERRORS[picked.status]
+      const sourceFolder = picked.path
       try {
-        selection = await deps.showOpenDialog(panelWindow, {
-          title: deps.translate('pluginDeveloperFolderPickerTitle'),
-          properties: ['openDirectory'],
-        })
-      } catch {
-        return { ok: false, error: 'plugin_action_failed' }
-      }
-      if (selection.canceled || selection.filePaths.length === 0) {
-        return { ok: false, error: 'cancelled', cancelled: true }
-      }
-      try {
-        const sourceFolder = selection.filePaths[0]
-        if (!sourceFolder) return { ok: false, error: 'invalid_archive' }
         const planned = await registry.planInstallDirectory(sourceFolder)
         if (!planned.ok) {
           return { ok: false, error: planned.error, ...(planned.diagnostic ? { diagnostic: planned.diagnostic } : {}) }

@@ -232,25 +232,18 @@ export function forEachCompletedSession(
   visit: (fact: AchievementCompletedSessionFact, projectKey: string) => void,
 ): void {
   const seen = new Set<string>()
-  const since = Math.max(0, Math.floor(sinceMs))
-  let afterAt = -1
+  // keyset 分頁；event_id 是非空主鍵，所以空字串排在同一毫秒的所有事件之前。
+  let afterAt = Math.max(0, Math.floor(sinceMs))
   let afterId = ''
+  const page = database.prepare(`
+    SELECT event_id, adapter_id, agent_id, session_id, project_id, pet_id, occurred_at
+    FROM events
+    WHERE state = 'success' AND session_id IS NOT NULL AND (occurred_at, event_id) > (?, ?)
+    ORDER BY occurred_at ASC, event_id ASC
+    LIMIT ?
+  `)
   for (;;) {
-    const rows = afterAt < 0
-      ? database.prepare(`
-          SELECT event_id, adapter_id, agent_id, session_id, project_id, pet_id, occurred_at
-          FROM events
-          WHERE state = 'success' AND session_id IS NOT NULL AND occurred_at >= ?
-          ORDER BY occurred_at ASC, event_id ASC
-          LIMIT ?
-        `).all(since, COMPLETED_SESSION_PAGE_ROWS)
-      : database.prepare(`
-          SELECT event_id, adapter_id, agent_id, session_id, project_id, pet_id, occurred_at
-          FROM events
-          WHERE state = 'success' AND session_id IS NOT NULL AND (occurred_at, event_id) > (?, ?)
-          ORDER BY occurred_at ASC, event_id ASC
-          LIMIT ?
-        `).all(afterAt, afterId, COMPLETED_SESSION_PAGE_ROWS)
+    const rows = page.all(afterAt, afterId, COMPLETED_SESSION_PAGE_ROWS)
     for (const row of rows) {
       const adapterId = safeText(row.adapter_id)
       const source = safeText(row.agent_id)

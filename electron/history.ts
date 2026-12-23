@@ -101,9 +101,8 @@ export class HistoryStore {
     return this.recorder.recordEvent(event, petId, receivedAt)
   }
 
-  recordTokenUsage(record: HistoryTokenUsageRecord, petId = DEFAULT_PET_ID, receivedAt = this.now()): boolean {
+  recordTokenUsage(record: HistoryTokenUsageRecord, receivedAt = this.now()): boolean {
     // Local logs describe the account, not the selected pet: a global bucket keeps token totals from dropping to zero on pet switch.
-    void petId
     return this.recorder.recordTokenUsage(record, receivedAt)
   }
 
