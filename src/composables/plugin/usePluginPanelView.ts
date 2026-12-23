@@ -1,12 +1,11 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import type { PluginPanelPlugin, PluginPanelViewClosedEvent } from '#shared/types/plugin.ts'
 import {
-  isCurrentPluginPanelViewClose,
   maximizedPluginPanelWindowSize,
   pluginPanelViewCloseError,
 } from '#src/utils/plugin-panel-view.ts'
 import { backend } from '#src/backend.ts'
-import { createLatestRequest } from '#src/utils/async-refresh.ts'
+import { createPluginNativeView } from '#src/composables/plugin/createPluginNativeView.ts'
 
 export interface PluginPanelViewDeps {
   pluginById(pluginId: string): PluginPanelPlugin | null
@@ -15,55 +14,22 @@ export interface PluginPanelViewDeps {
   setError(code: string): void
 }
 
-interface Bounds { x: number; y: number; width: number; height: number }
-
-function toBounds(rect: DOMRect): Bounds {
-  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
-}
-
 export function usePluginPanelView(deps: PluginPanelViewDeps) {
   const { pluginById, enabledGlobally, selectPlugin, setError } = deps
 
   const panelViewPluginId = ref('')
-  const panelViewOpenToken = ref(0)
   const panelViewFrame = ref<HTMLElement | null>(null)
   const panelViewContent = ref<HTMLElement | null>(null)
   const panelViewMaximized = ref(false)
   const panelViewError = ref('')
   const panelViewPlugin = computed(() => pluginById(panelViewPluginId.value))
-  const openRequest = createLatestRequest()
+  const view = createPluginNativeView({ frame: panelViewFrame, content: panelViewContent })
+  const { openToken: panelViewOpenToken, readBounds: readPluginPanelViewBounds, sendBounds: sendPluginPanelViewBounds } = view
   let panelViewReturnFocus: HTMLElement | null = null
-  let panelViewBoundsObserver: ResizeObserver | null = null
   let panelViewScrollContainer: HTMLElement | null = null
   let panelViewScrollTop: number | null = null
   let panelViewResizedWindow = false
   let removePanelClosedListener: (() => void) | null = null
-
-  function readPluginPanelViewBounds(): { frame: DOMRect; content: DOMRect } | null {
-    const frame = panelViewFrame.value?.getBoundingClientRect()
-    const content = panelViewContent.value?.getBoundingClientRect()
-    if (!frame || !content || frame.width < 1 || frame.height < 1 || content.width < 1 || content.height < 1) return null
-    return { frame, content }
-  }
-
-  function sendPluginPanelViewBounds(): void {
-    const openToken = panelViewOpenToken.value
-    const bounds = readPluginPanelViewBounds()
-    if (!openToken || !bounds) return
-    backend()?.setPluginPanelViewBounds(
-      openToken,
-      toBounds(bounds.frame),
-      toBounds(bounds.content),
-      { width: window.innerWidth, height: window.innerHeight },
-    )
-  }
-
-  function stopWatchingBounds(): void {
-    panelViewBoundsObserver?.disconnect()
-    panelViewBoundsObserver = null
-    window.removeEventListener('resize', sendPluginPanelViewBounds)
-    window.removeEventListener('scroll', sendPluginPanelViewBounds, true)
-  }
 
   // resizePanel 只送暫時的最小尺寸，不覆寫使用者調整的大小；插件頁已被主行程關閉時由主行程還原尺寸。
   async function restorePluginPanelViewMaximized(restoreWindowSize = false): Promise<void> {
@@ -118,51 +84,33 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
       setError('disabled')
       return
     }
-    const request = openRequest.next()
     if (!panelViewPluginId.value && document.activeElement instanceof HTMLElement) panelViewReturnFocus = document.activeElement
     panelViewError.value = ''
-    const previousOpenToken = panelViewOpenToken.value
-    panelViewOpenToken.value = 0
-    if (previousOpenToken) backend()?.closePluginPanelView(previousOpenToken)
+    const isCurrent = view.beginOpen()
     if (panelViewMaximized.value) await restorePluginPanelViewMaximized(true)
-    if (!openRequest.isCurrent(request)) return
+    if (!isCurrent()) return
     selectPlugin(pluginId)
     panelViewPluginId.value = pluginId
     await nextTick()
-    if (!openRequest.isCurrent(request)) return
+    if (!isCurrent()) return
     const bounds = readPluginPanelViewBounds()
     if (!bounds) {
       panelViewPluginId.value = ''
       setError('panel_unavailable')
       return
     }
-    try {
-      const result = await backend()?.openPluginPanelView(pluginId, toBounds(bounds.frame), toBounds(bounds.content))
-      if (!openRequest.isCurrent(request)) {
-        if (result?.ok) backend()?.closePluginPanelView(result.value.openToken)
-        return
-      }
-      if (!result?.ok) {
-        panelViewError.value = result && !result.ok ? result.error : 'plugin_service_unavailable'
-        return
-      }
-      panelViewOpenToken.value = result.value.openToken
-      await nextTick()
-      sendPluginPanelViewBounds()
-    } catch {
-      if (!openRequest.isCurrent(request)) return
-      panelViewError.value = 'plugin_service_unavailable'
-    }
+    const error = await view.openNative(pluginId, bounds, isCurrent)
+    if (error === null) return
+    if (error) panelViewError.value = error
+    else await view.sendBoundsAfterRender()
   }
 
   function closePluginPanelView(): void {
-    openRequest.invalidate()
+    view.invalidate()
     void restorePluginPanelViewMaximized(true)
-    const openToken = panelViewOpenToken.value
-    panelViewOpenToken.value = 0
     panelViewPluginId.value = ''
     panelViewError.value = ''
-    if (openToken) backend()?.closePluginPanelView(openToken)
+    view.closeNative()
     const returnTo = panelViewReturnFocus
     panelViewReturnFocus = null
     void nextTick(() => {
@@ -176,10 +124,8 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
   }
 
   function handlePluginPanelViewClosed(event: PluginPanelViewClosedEvent): void {
-    if (!isCurrentPluginPanelViewClose(event, panelViewPluginId.value, panelViewOpenToken.value)) return
-    openRequest.invalidate()
+    if (!view.acceptClosed(event, panelViewPluginId.value)) return
     void restorePluginPanelViewMaximized()
-    panelViewOpenToken.value = 0
     if (event.reason === 'hidden') {
       panelViewPluginId.value = ''
       return
@@ -189,17 +135,10 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
 
   watch(panelViewPluginId, async pluginId => {
     await restorePluginPanelViewMaximized()
-    stopWatchingBounds()
+    view.stopTracking()
     if (!pluginId) return
     await nextTick()
-    const frame = panelViewFrame.value
-    const content = panelViewContent.value
-    if (!frame || !content) return
-    panelViewBoundsObserver = new ResizeObserver(sendPluginPanelViewBounds)
-    panelViewBoundsObserver.observe(frame)
-    panelViewBoundsObserver.observe(content)
-    window.addEventListener('resize', sendPluginPanelViewBounds)
-    window.addEventListener('scroll', sendPluginPanelViewBounds, true)
+    view.startTracking()
     sendPluginPanelViewBounds()
   }, { flush: 'post' })
 
@@ -216,8 +155,8 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     window.removeEventListener('keydown', onPluginPanelViewKeydown, true)
     removePanelClosedListener?.()
     removePanelClosedListener = null
-    stopWatchingBounds()
-    openRequest.invalidate()
+    view.stopTracking()
+    view.invalidate()
     if (panelViewOpenToken.value) backend()?.closePluginPanelView(panelViewOpenToken.value)
   })
 
