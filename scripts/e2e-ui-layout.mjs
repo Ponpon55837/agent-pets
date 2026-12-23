@@ -272,7 +272,8 @@ async function checkCrashedPetPage() {
     const { webContents } = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'agent-pets://app/index.html')
     return new Promise(resolve => {
       webContents.once('render-process-gone', () => setTimeout(() => resolve(globalShortcut.isRegistered('CommandOrControl+Shift+Y')), 20))
-      webContents.forcefullyCrashRenderer()
+      // forcefullyCrashRenderer 會先寫核心傾印，在 CI 上可能超過 5 秒。
+      process.kill(webContents.getOSProcessId(), 'SIGKILL')
     })`)
   check('a crashed pet page keeps no global shortcut', kept === false)
 }
