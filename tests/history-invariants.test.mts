@@ -274,3 +274,23 @@ test('premise: a correction never lowers the stored quality or last-seen time of
   rebuild(store, database)
   assert.deepEqual(read(), ['estimated', NOW - 2000])
 })
+
+test('premise: idempotency needs a timestamp that is not ahead of the receive time', t => {
+  const { store, database } = open(t)
+  const future = base({ state: 'success', timestamp: NOW + 60_000 })
+  assert.equal(store.recordEvent(future, 'wolf', NOW), true)
+  assert.equal(store.recordEvent(future, 'wolf', NOW), false)
+  assert.equal(store.recordEvent(future, 'wolf', NOW + 1000), true)
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM events').get()!.n, 2)
+})
+
+test('premise: a batch correction with unchanged totals keeps the older last-seen time', t => {
+  const { store, database } = open(t)
+  const record = { adapterId: 'codex', agentId: 'codex', sessionId: 's', sourceEventId: 'a', occurredAt: NOW - 2000, input: 10, quality: 'exact' } as const
+  store.recordTokenUsageBatch([record])
+  store.recordTokenUsageBatch([{ ...record, occurredAt: NOW - 1000 }])
+  const lastAt = () => database.prepare('SELECT last_at FROM session_model_usage').get()!.last_at
+  assert.equal(lastAt(), NOW - 2000)
+  rebuild(store, database)
+  assert.equal(lastAt(), NOW - 1000)
+})
