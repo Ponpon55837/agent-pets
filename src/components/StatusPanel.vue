@@ -116,26 +116,16 @@ const panelPetSubtitle = computed(() => {
   return `${t('historyLevel', { level: store.progression.level })} · ${evolutionLabel(store.progression.evolutionStage)} · ${t('dayStreak', { days: store.progression.currentStreak })}`
 })
 
-const TICK_FAST_MS = 1000
-const TICK_SLOW_MS = 30_000
-const tickInterval = computed(() => store.permissionRequest ? TICK_FAST_MS : TICK_SLOW_MS)
-let tickTimerMs = 0
+// 只給以分鐘顯示的額度文字；權限倒數有自己的秒級時鐘。
+const TICK_MS = 30_000
 
 function syncTickTimer(): void {
-  if (document.hidden) {
-    if (tickTimer) clearInterval(tickTimer)
-    tickTimer = null
-    tickTimerMs = 0
-    return
-  }
-  if (tickTimer && tickTimerMs === tickInterval.value) return
   if (tickTimer) clearInterval(tickTimer)
+  tickTimer = null
+  if (document.hidden) return
   nowTick.value = Date.now()
-  tickTimerMs = tickInterval.value
-  tickTimer = setInterval(() => { nowTick.value = Date.now() }, tickTimerMs)
+  tickTimer = setInterval(() => { nowTick.value = Date.now() }, TICK_MS)
 }
-
-watch(tickInterval, syncTickTimer)
 
 function onGlobalKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented) return
@@ -308,7 +298,7 @@ onUnmounted(() => {
           @update:model-value="selectDashboardTab($event as DashboardTab)"
         />
       </div>
-      <StatusPanelSessions v-show="dashboardTab === 'sessions'" :active="dashboardTab === 'sessions'" :now-tick="nowTick" :plugin-event-source-statuses="pluginEventSourceStatuses" @manage-plugins="openPluginSettings" />
+      <StatusPanelSessions v-show="dashboardTab === 'sessions'" :now-tick="nowTick" :plugin-event-source-statuses="pluginEventSourceStatuses" @manage-plugins="openPluginSettings" />
       <StatusPanelUsage v-if="visitedTabs.has('usage')" v-show="dashboardTab === 'usage'" :active="dashboardTab === 'usage'" :now-tick="nowTick" />
       <StatusPanelHistory v-if="visitedTabs.has('history')" v-show="dashboardTab === 'history'" :active="dashboardTab === 'history'" />
       <PluginTabContent

@@ -77,9 +77,6 @@ const bubbleSelection = computed(() => {
     pluginFeed: pluginFeed ? {
       priority: pluginFeed.priority,
       controls: {
-        pluginsEnabled: true,
-        enabled: true,
-        muted: false,
         dnd: store.dndEnabled,
         visible: store.petWindowMode.mode === 'normal' && document.visibilityState === 'visible',
       },
