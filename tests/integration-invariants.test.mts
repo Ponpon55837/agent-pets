@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +11,7 @@ import { codexMcpClient } from '../electron/integrations/project-mcp/codex.ts'
 import { openCodeMcpClient } from '../electron/integrations/project-mcp/opencode.ts'
 import { AGENT_INSTALLERS, installIntegration, uninstallIntegration } from '../electron/integrations/registry.ts'
 import { configureSetupEnvironment } from '../electron/setup-environment.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 // 不變式：install 兩次 = 一次；uninstall(install(x)) 保留 x 中所有不屬於 Agent Pets 的內容。
 
@@ -42,34 +41,30 @@ function snapshot(root: string): Record<string, string> {
 }
 
 for (const target of Object.keys(AGENT_INSTALLERS) as IntegrationTarget[]) {
-  test(`${target}: installing twice equals once, and uninstall keeps what is not ours`, async () => {
+  test(`${target}: installing twice equals once, and uninstall keeps what is not ours`, async (t) => {
     for (const seed of SEEDS[target]) {
-      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-invariant-'))
+      const home = tempDirectory(t, 'agent-pets-invariant-')
       configureSetupEnvironment({
         agentConfigEnv: () => ({}), homeDir: () => home, appData: () => path.join(home, 'AppData'),
         userData: () => path.join(home, 'userData'), isPackaged: () => false,
         integrationsDir: () => integrations, nodePath: () => process.execPath,
       })
-      try {
-        for (const [name, content] of Object.entries(seed)) {
-          fs.mkdirSync(path.dirname(path.join(home, name)), { recursive: true })
-          fs.writeFileSync(path.join(home, name), content)
-        }
-        await installIntegration(target)
-        const once = snapshot(home)
-        const again = await installIntegration(target)
-        assert.ok(again.every(result => result.status === 'unchanged'))
-        assert.deepEqual(snapshot(home), once)
+      for (const [name, content] of Object.entries(seed)) {
+        fs.mkdirSync(path.dirname(path.join(home, name)), { recursive: true })
+        fs.writeFileSync(path.join(home, name), content)
+      }
+      await installIntegration(target)
+      const once = snapshot(home)
+      const again = await installIntegration(target)
+      assert.ok(again.every(result => result.status === 'unchanged'))
+      assert.deepEqual(snapshot(home), once)
 
-        await uninstallIntegration(target)
-        const after = snapshot(home)
-        for (const [name, content] of Object.entries(seed)) {
-          assert.ok(name in after, `${name} survives`)
-          if (name.endsWith('.json')) assert.deepEqual(JSON.parse(after[name]!), JSON.parse(content), name)
-          else assert.equal(after[name]!.trimEnd(), content.trimEnd(), name)
-        }
-      } finally {
-        removeTempTree(home)
+      await uninstallIntegration(target)
+      const after = snapshot(home)
+      for (const [name, content] of Object.entries(seed)) {
+        assert.ok(name in after, `${name} survives`)
+        if (name.endsWith('.json')) assert.deepEqual(JSON.parse(after[name]!), JSON.parse(content), name)
+        else assert.equal(after[name]!.trimEnd(), content.trimEnd(), name)
       }
     }
   })

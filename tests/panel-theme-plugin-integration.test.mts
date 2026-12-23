@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
 import test from 'node:test'
 import { strToU8, unzipSync, zipSync } from 'fflate'
@@ -13,11 +12,12 @@ import { parsePermissionUnit, permissionUnitsOfPlan } from '../src/utils/plugin-
 import { pluginCapabilities } from '../src/utils/plugin-capabilities.ts'
 import { SETTINGS_ENTRIES, searchSettings } from '../src/utils/settingsRegistry.ts'
 import { DARK_COLORS, LIGHT_COLORS, manifest, png, theme, webp, woff2 } from './support/panel-theme-fixtures.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
+import type { TestContext } from 'node:test'
 
-function withUserData(run: (directory: string, registry: PluginRegistry) => void | Promise<void>): Promise<void> {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-panel-theme-registry-'))
-  return Promise.resolve(run(directory, new PluginRegistry(directory))).finally(() => removeTempTree(directory))
+function userDataRegistry(t: TestContext): { directory: string; registry: PluginRegistry } {
+  const directory = tempDirectory(t, 'agent-pets-panel-theme-registry-')
+  return { directory, registry: new PluginRegistry(directory) }
 }
 
 function archive(rawManifest: unknown, files: Record<string, Uint8Array> = {}): Uint8Array {
@@ -50,56 +50,53 @@ test('manifest: workerless panel themes, themes + skins, themes + worker; permis
   assert.deepEqual(parsePluginManifest({ ...manifest([theme()]), contributes: { panelThemes: [theme()], panelThemez: [] } }), { ok: false, error: 'invalid_contributions' })
 })
 
-test('registry: .woff2 allowed, fonts must be referenced and magic-checked, images header-checked', async () => {
-  await withUserData((_directory, registry) => {
-    const good = { 'fonts/body.woff2': woff2(), 'bg/light.webp': webp(512, 256) }
-    const planned = registry.planInstall(archive(manifest([imageTheme()]), good))
-    assert.equal(planned.ok, true)
-    if (planned.ok) assert.deepEqual(planned.value.addedPermissions, ['contributes:panelThemeFonts', 'contributes:panelThemes:1'])
-    const fail = (files: Record<string, Uint8Array>, rawManifest: unknown = manifest([imageTheme()])) => registry.planInstall(archive(rawManifest, files))
-    assert.deepEqual(fail({ ...good, 'fonts/extra.woff2': woff2() }), { ok: false, error: 'invalid_panel_theme' })
-    assert.deepEqual(fail({ ...good, 'fonts/body.woff2': strToU8('OTTO....') }), { ok: false, error: 'invalid_panel_theme' })
-    assert.deepEqual(fail({ 'bg/light.webp': webp(512, 256) }), { ok: false, error: 'invalid_panel_theme' })
-    assert.deepEqual(fail({ ...good, 'bg/light.webp': webp(512, 512, { animated: true }) }), { ok: false, error: 'invalid_panel_theme' })
-    assert.deepEqual(fail({ ...good, 'bg/light.webp': webp(5000, 64) }), { ok: false, error: 'invalid_panel_theme' })
-    assert.deepEqual(fail({ ...good, 'bg/light.webp': png(512, 512, { exifOrientation: 6 }) }), { ok: false, error: 'invalid_panel_theme' })
-    assert.deepEqual(fail({ ...good, 'fonts/body.woff2': woff2(1024 * 1024 + 1) }), { ok: false, error: 'archive_too_large' })
-    assert.deepEqual(fail({ ...good, 'a.ttf': new Uint8Array(8) }), { ok: false, error: 'invalid_archive' })
-    assert.deepEqual(fail({ ...good, 'a.jpg': new Uint8Array(8) }), { ok: false, error: 'invalid_archive' })
-    const plain = { ...manifest([theme()]), entry: 'dist/main.js', contributes: { feed: true } }
-    assert.deepEqual(registry.planInstall(archive(plain, { 'dist/main.js': strToU8('1'), 'x.woff2': woff2() })), { ok: false, error: 'invalid_panel_theme' })
-    const invalid = registry.planInstall(archive(manifest([theme({ shape: { radiusSm: 40 } })])))
-    assert.deepEqual(invalid, { ok: false, error: 'invalid_panel_theme' })
-  })
+test('registry: .woff2 allowed, fonts must be referenced and magic-checked, images header-checked', async (t) => {
+  const { registry } = userDataRegistry(t)
+  const good = { 'fonts/body.woff2': woff2(), 'bg/light.webp': webp(512, 256) }
+  const planned = registry.planInstall(archive(manifest([imageTheme()]), good))
+  assert.equal(planned.ok, true)
+  if (planned.ok) assert.deepEqual(planned.value.addedPermissions, ['contributes:panelThemeFonts', 'contributes:panelThemes:1'])
+  const fail = (files: Record<string, Uint8Array>, rawManifest: unknown = manifest([imageTheme()])) => registry.planInstall(archive(rawManifest, files))
+  assert.deepEqual(fail({ ...good, 'fonts/extra.woff2': woff2() }), { ok: false, error: 'invalid_panel_theme' })
+  assert.deepEqual(fail({ ...good, 'fonts/body.woff2': strToU8('OTTO....') }), { ok: false, error: 'invalid_panel_theme' })
+  assert.deepEqual(fail({ 'bg/light.webp': webp(512, 256) }), { ok: false, error: 'invalid_panel_theme' })
+  assert.deepEqual(fail({ ...good, 'bg/light.webp': webp(512, 512, { animated: true }) }), { ok: false, error: 'invalid_panel_theme' })
+  assert.deepEqual(fail({ ...good, 'bg/light.webp': webp(5000, 64) }), { ok: false, error: 'invalid_panel_theme' })
+  assert.deepEqual(fail({ ...good, 'bg/light.webp': png(512, 512, { exifOrientation: 6 }) }), { ok: false, error: 'invalid_panel_theme' })
+  assert.deepEqual(fail({ ...good, 'fonts/body.woff2': woff2(1024 * 1024 + 1) }), { ok: false, error: 'archive_too_large' })
+  assert.deepEqual(fail({ ...good, 'a.ttf': new Uint8Array(8) }), { ok: false, error: 'invalid_archive' })
+  assert.deepEqual(fail({ ...good, 'a.jpg': new Uint8Array(8) }), { ok: false, error: 'invalid_archive' })
+  const plain = { ...manifest([theme()]), entry: 'dist/main.js', contributes: { feed: true } }
+  assert.deepEqual(registry.planInstall(archive(plain, { 'dist/main.js': strToU8('1'), 'x.woff2': woff2() })), { ok: false, error: 'invalid_panel_theme' })
+  const invalid = registry.planInstall(archive(manifest([theme({ shape: { radiusSm: 40 } })])))
+  assert.deepEqual(invalid, { ok: false, error: 'invalid_panel_theme' })
 })
 
-test('registry: asset packages get the 25 MiB total limit, others stay at 5 MiB', async () => {
-  await withUserData((_directory, registry) => {
-    const big = new Uint8Array(6 * 1024 * 1024)
-    big.set(webp(512, 256))
-    const files = { 'fonts/body.woff2': woff2(), 'bg/light.webp': big }
-    const result = registry.planInstall(archive(manifest([imageTheme()]), files))
-    assert.equal(result.ok, true)
-    const worker = { ...manifest([theme()]), entry: 'dist/main.js', contributes: { feed: true } }
-    assert.deepEqual(registry.planInstall(archive(worker, { 'dist/main.js': new Uint8Array(6 * 1024 * 1024) })), { ok: false, error: 'archive_too_large' })
-  })
+test('registry: asset packages get the 25 MiB total limit, others stay at 5 MiB', async (t) => {
+  const { registry } = userDataRegistry(t)
+  const big = new Uint8Array(6 * 1024 * 1024)
+  big.set(webp(512, 256))
+  const files = { 'fonts/body.woff2': woff2(), 'bg/light.webp': big }
+  const result = registry.planInstall(archive(manifest([imageTheme()]), files))
+  assert.equal(result.ok, true)
+  const worker = { ...manifest([theme()]), entry: 'dist/main.js', contributes: { feed: true } }
+  assert.deepEqual(registry.planInstall(archive(worker, { 'dist/main.js': new Uint8Array(6 * 1024 * 1024) })), { ok: false, error: 'archive_too_large' })
 })
 
-test('developer folder installs return a sanitised diagnostic for invalid themes', async () => {
-  await withUserData(async directory => {
-    const source = path.join(directory, 'source')
-    fs.mkdirSync(source)
-    fs.writeFileSync(path.join(source, 'plugin.json'), JSON.stringify(manifest([theme({ modes: { light: { colors: { ...LIGHT_COLORS, textMuted: '#9aa9ab' } } } })])))
-    const result = await new PluginRegistry(directory).planInstallDirectory(source)
-    assert.equal(result.ok, false)
-    if (!result.ok) {
-      assert.equal(result.error, 'invalid_panel_theme')
-      assert.match(result.diagnostic ?? '', /^aurora\.light\.colors\.textMuted: \d\.\d\d:1 < 4\.5:1 on (surface|surface2|bg)$/)
-    }
-  })
+test('developer folder installs return a sanitised diagnostic for invalid themes', async (t) => {
+  const { directory } = userDataRegistry(t)
+  const source = path.join(directory, 'source')
+  fs.mkdirSync(source)
+  fs.writeFileSync(path.join(source, 'plugin.json'), JSON.stringify(manifest([theme({ modes: { light: { colors: { ...LIGHT_COLORS, textMuted: '#9aa9ab' } } } })])))
+  const result = await new PluginRegistry(directory).planInstallDirectory(source)
+  assert.equal(result.ok, false)
+  if (!result.ok) {
+    assert.equal(result.error, 'invalid_panel_theme')
+    assert.match(result.diagnostic ?? '', /^aurora\.light\.colors\.textMuted: \d\.\d\d:1 < 4\.5:1 on (surface|surface2|bg)$/)
+  }
 })
 
-test('consent units: count-based panelThemes plus a medium-risk fonts line; adding themes or fonts needs re-consent', async () => {
+test('consent units: count-based panelThemes plus a medium-risk fonts line; adding themes or fonts needs re-consent', async (t) => {
   const plan = { contributes: parsePluginManifest(manifest([imageTheme(), theme({ id: 'two' })])) }
   assert.equal(plan.contributes.ok, true)
   if (!plan.contributes.ok) return
@@ -110,21 +107,20 @@ test('consent units: count-based panelThemes plus a medium-risk fonts line; addi
   assert.equal(parsePermissionUnit('contributes:panelThemes:x').known, false)
   assert.deepEqual(pluginCapabilities(plan.contributes.manifest), ['panelThemes'])
 
-  await withUserData((_directory, registry) => {
-    const first = registry.planInstall(archive(manifest([theme()])))
-    assert.ok(first.ok)
-    if (!first.ok) return
-    assert.equal(registry.install(first.value.token).ok, true)
-    const more = registry.planInstall(archive({ ...manifest([theme(), theme({ id: 'two' })]), version: '1.1.0' }))
-    assert.ok(more.ok)
-    if (more.ok) {
-      assert.equal(more.value.requiresReconsent, true)
-      assert.deepEqual(more.value.addedPermissions, ['contributes:panelThemes:2'])
-    }
-    const fonts = registry.planInstall(archive({ ...manifest([imageTheme()]), version: '1.2.0' }, { 'fonts/body.woff2': woff2(), 'bg/light.webp': webp(512, 256) }))
-    assert.ok(fonts.ok)
-    if (fonts.ok) assert.ok(fonts.value.addedPermissions.includes('contributes:panelThemeFonts'))
-  })
+  const { registry } = userDataRegistry(t)
+  const first = registry.planInstall(archive(manifest([theme()])))
+  assert.ok(first.ok)
+  if (!first.ok) return
+  assert.equal(registry.install(first.value.token).ok, true)
+  const more = registry.planInstall(archive({ ...manifest([theme(), theme({ id: 'two' })]), version: '1.1.0' }))
+  assert.ok(more.ok)
+  if (more.ok) {
+    assert.equal(more.value.requiresReconsent, true)
+    assert.deepEqual(more.value.addedPermissions, ['contributes:panelThemes:2'])
+  }
+  const fonts = registry.planInstall(archive({ ...manifest([imageTheme()]), version: '1.2.0' }, { 'fonts/body.woff2': woff2(), 'bg/light.webp': webp(512, 256) }))
+  assert.ok(fonts.ok)
+  if (fonts.ok) assert.ok(fonts.value.addedPermissions.includes('contributes:panelThemeFonts'))
 })
 
 test('catalog: minAppVersion parses, filters by the running app, and yields a "requires" item', () => {
@@ -182,19 +178,14 @@ test('every new locale key exists in both languages', () => {
   }
 })
 
-test('the workerless fixture validates and packs without dist/main.js', () => {
+test('the workerless fixture validates and packs without dist/main.js', (t) => {
   const fixture = JSON.parse(fs.readFileSync('tests/fixtures/plugins/ok-panel-theme/plugin.json', 'utf8')) as unknown
   const parsed = parsePluginManifest(fixture)
   assert.equal(parsed.ok, true)
-  const output = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-pack-')), 'theme.agentpet-plugin')
-  try {
-    execFileSync(process.execPath, ['scripts/pack-test-plugin.mjs', 'ok-panel-theme', output])
-    const files = Object.keys(unzipSync(fs.readFileSync(output))).sort()
-    assert.deepEqual(files, ['backgrounds/aurora-light.webp', 'fonts/fixture-stub.woff2', 'plugin.json'])
-    return withUserData((_directory, registry) => {
-      assert.equal(registry.planInstall(fs.readFileSync(output)).ok, true)
-    })
-  } finally {
-    removeTempTree(path.dirname(output))
-  }
+  const output = path.join(tempDirectory(t, 'agent-pets-pack-'), 'theme.agentpet-plugin')
+  execFileSync(process.execPath, ['scripts/pack-test-plugin.mjs', 'ok-panel-theme', output])
+  const files = Object.keys(unzipSync(fs.readFileSync(output))).sort()
+  assert.deepEqual(files, ['backgrounds/aurora-light.webp', 'fonts/fixture-stub.woff2', 'plugin.json'])
+  const { registry } = userDataRegistry(t)
+  assert.equal(registry.planInstall(fs.readFileSync(output)).ok, true)
 })

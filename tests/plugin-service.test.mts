@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { PluginInstancePreferences } from '#shared/types/plugin.ts'
@@ -8,7 +6,7 @@ import { createPluginService, type PluginService } from '../electron/main/plugin
 import type { PluginSuite } from '../electron/main/plugin-suite.ts'
 import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { pluginPreference, pluginPreferences, registryEntry, writePlugin } from './support/plugin-fixtures.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 import { fakeWindowPair } from './support/window-pair.mts'
 
 const ID = 'demo-one'
@@ -17,8 +15,7 @@ const FRAME = { x: 0, y: 0, width: 480, height: 600 }
 const CONTENT = { x: 0, y: 100, width: 480, height: 500 }
 
 function setup(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'plugin-service-'))
-  t.after(() => removeTempTree(root))
+  const root = tempDirectory(t, 'plugin-service-')
   writePlugin(root, ID, { contributes: { panelView: PANEL_VIEW } })
   const calls: string[] = []
   const state = { developerMode: false, plugins: { [ID]: pluginPreference() } as Record<string, PluginInstancePreferences>, panelVisible: true, token: 1, statusWritable: true }

@@ -1,20 +1,18 @@
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
-import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
 import { loadPets, createPetsIpc, type PetLoadItem, type PetsIpcDependencies } from '../electron/ipc/pets.ts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { registerIpc } from '../electron/ipc/register.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 import { fakeIpcSource, ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 
 function makeDeps(t: TestContext): { deps: PetsIpcDependencies; pluginRoot: string } {
-  const root = fs.mkdtempSync(path.join(tmpdir(), 'ipc-pets-'))
-  t.after(() => removeTempTree(root))
+  const root = tempDirectory(t, 'ipc-pets-')
   const write = (file: string, content: string | Buffer) => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, content)

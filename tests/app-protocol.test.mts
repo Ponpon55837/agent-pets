@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { createAppProtocolHandler } from '../electron/main/app-protocol.ts'
 import { contentTypeFor, readRegularFileWithin, safeJoin } from '../electron/regular-file.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)])
 const TOKEN = 'a'.repeat(32)
 
 function setup(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'app-protocol-'))
-  t.after(() => removeTempTree(root))
+  const root = tempDirectory(t, 'app-protocol-')
   for (const folder of ['app', 'custom/fox', 'preview']) mkdirSync(join(root, folder), { recursive: true })
   writeFileSync(join(root, 'secret.txt'), 'secret')
   writeFileSync(join(root, 'app/index.html'), '<html>')

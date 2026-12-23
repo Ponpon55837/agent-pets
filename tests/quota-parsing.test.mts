@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { getQuotaUsage } from '../electron/quota.ts'
@@ -9,7 +8,7 @@ import { parseCodexUsage } from '../electron/quota/codex.ts'
 import { createQuotaService } from '../electron/quota/service.ts'
 import { QUOTA_SOURCES } from '../electron/quota/sources.ts'
 import type { QuotaProvider } from '#shared/types/quota.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 const CODEX_REFRESH_URL = 'https://auth.openai.com/oauth/token'
@@ -127,7 +126,7 @@ function isolateEnvironment(t: TestContext, responder: (request: RecordedRequest
   claudeHome: string
   requests: RecordedRequest[]
 } {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-quota-'))
+  const root = tempDirectory(t, 'agent-pets-quota-')
   const codexHome = path.join(root, 'codex')
   const claudeHome = path.join(root, 'claude')
   fs.mkdirSync(codexHome)
@@ -155,14 +154,10 @@ function isolateEnvironment(t: TestContext, responder: (request: RecordedRequest
     requests.push(request)
     return responder(request)
   }) as typeof fetch
-  t.after(() => {
-    globalThis.fetch = originalFetch
-    for (const [name, value] of saved) {
+  t.after(() => { globalThis.fetch = originalFetch; for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]
       else process.env[name] = value
-    }
-    removeTempTree(root)
-  })
+    } })
   return { root, codexHome, claudeHome, requests }
 }
 

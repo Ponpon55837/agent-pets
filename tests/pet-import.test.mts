@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { zipSync, type Zippable } from 'fflate'
@@ -9,7 +8,7 @@ import { sanitizePetId } from '../electron/pet-id.ts'
 import { parsePetZip, parseUntrustedJson, type ParsedPetKit, type ParsePetZipOptions } from '../electron/pet-import/kit.ts'
 import { PET_IMPORT_STAGING_DIRNAME, PetImportStaging } from '../electron/pet-import/staging.ts'
 import { linkDirectory } from './support/fs-capabilities.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { removeTempTree, tempDirectory } from './support/temp-dir.mts'
 
 const text = (value: string) => new TextEncoder().encode(value)
 
@@ -129,12 +128,6 @@ test('prefers the declared spritesheet next to pet.json', () => {
   assert.equal(pet.ok && pet.pet.atlas.version, 2)
 })
 
-function tempRoot(t: { after(fn: () => void): void }): string {
-  const root = mkdtempSync(join(tmpdir(), 'agent-pets-import-'))
-  t.after(() => removeTempTree(root))
-  return root
-}
-
 function staging(root: string, builtIn: string[] = []): PetImportStaging {
   return new PetImportStaging({ root, sanitizePetId: OPTIONS.sanitizePetId, builtinPetIds: async () => builtIn, ttlMs: 60_000 })
 }
@@ -149,7 +142,7 @@ function stagingEntries(root: string): string[] {
 }
 
 test('stages privately, previews, and installs atomically with the detected version', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const importer = staging(root)
   const preview = await importer.stage(parsed({ id: 'fox', displayName: 'Fox' }))
   assert.match(preview.token, /^[0-9a-f]{32}$/)
@@ -177,7 +170,7 @@ test('stages privately, previews, and installs atomically with the detected vers
 })
 
 test('a duplicate id is never overwritten silently: replace or keep both', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const importer = staging(root)
   const first = await importer.stage(parsed({ id: 'fox', displayName: 'Fox' }, { 'a.png': V1 }))
   assert.equal((await importer.commit(first.token, 'install', first.expectedState)).ok, true)
@@ -199,7 +192,7 @@ test('a duplicate id is never overwritten silently: replace or keep both', async
 })
 
 test('built-in ids can only be kept beside', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const importer = staging(root, ['aang-airbender'])
   const preview = await importer.stage(parsed({ id: 'aang-airbender', displayName: 'Aang' }))
   assert.equal(preview.conflict?.builtIn, true)
@@ -209,7 +202,7 @@ test('built-in ids can only be kept beside', async t => {
 })
 
 test('a destination that changes after the preview is re-checked (TOCTOU) and re-prompted', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const importer = staging(root)
   const preview = await importer.stage(parsed({ id: 'owl' }))
   mkdirSync(join(root, 'custom', 'owl'), { recursive: true })
@@ -231,7 +224,7 @@ test('a destination that changes after the preview is re-checked (TOCTOU) and re
 })
 
 test('a failed replace restores the previous pet and leaves no partial folders', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   let calls = 0
   const importer = new PetImportStaging({
     root,
@@ -255,7 +248,7 @@ test('a failed replace restores the previous pet and leaves no partial folders',
 })
 
 test('if rolling back a failed replace also fails, the backup survives and is restored later', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   let calls = 0
   const options = { root, sanitizePetId, builtinPetIds: async () => [] as string[] }
   const importer = new PetImportStaging({
@@ -293,7 +286,7 @@ test('pet ids that are not portable folder names are rejected', () => {
 })
 
 test('a staged directory that vanished fails cleanly', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const importer = staging(root)
   const preview = await importer.stage(parsed({ id: 'gnat' }))
   removeTempTree(importer.previewDirectory(preview.token)!)
@@ -302,7 +295,7 @@ test('a staged directory that vanished fails cleanly', async t => {
 })
 
 test('cancel and a new import discard staged files', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const importer = staging(root)
   const first = await importer.stage(parsed({ id: 'a' }))
   const second = await importer.stage(parsed({ id: 'b' }))
@@ -314,7 +307,7 @@ test('cancel and a new import discard staged files', async t => {
 })
 
 test('startup recovery restores interrupted replaces and removes only our own stale entries', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const stagingRoot = join(root, PET_IMPORT_STAGING_DIRNAME)
   const hex = 'a'.repeat(32)
   mkdirSync(join(stagingRoot, `stage-${hex}`), { recursive: true })
@@ -341,7 +334,7 @@ test('startup recovery restores interrupted replaces and removes only our own st
 })
 
 test('a symlinked staging root is refused', async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-import-')
   const elsewhere = join(root, 'elsewhere')
   mkdirSync(elsewhere)
   linkDirectory(elsewhere, join(root, PET_IMPORT_STAGING_DIRNAME))

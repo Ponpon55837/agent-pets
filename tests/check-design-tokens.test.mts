@@ -1,13 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { analyze, PLUGIN_SHARED_TOKENS, shouldFail, summarize } from '../scripts/check-design-tokens.mjs'
+import type { TestContext } from 'node:test'
+import { tempDirectory } from './support/temp-dir.mts'
 
-function fixture(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), 'design-guard-'))
+function fixture(t: TestContext, files: Record<string, string>) {
+  const root = tempDirectory(t, 'design-guard-')
   for (const dir of ['shared', 'src']) mkdirSync(join(root, dir))
   for (const [rel, text] of Object.entries(files)) {
     const full = join(root, rel)
@@ -19,8 +20,8 @@ function fixture(files: Record<string, string>) {
 
 const tokens = ':root {\n  --accent: #8b9cf7;\n  --used: 1px;\n  --dead: 2px;\n}'
 
-test('flags undefined vars, bare colours, tiny fonts, literal blur and glyph icons', () => {
-  const root = fixture({
+test('flags undefined vars, bare colours, tiny fonts, literal blur and glyph icons', (t) => {
+  const root = fixture(t, {
     'shared/styles/tokens.css': tokens,
     'src/a.css': '.a { color: var(--accent); background: var(--nope); border-color: #fff; box-shadow: rgba(0,0,0,.2); font-size: 10px; backdrop-filter: blur(6px); margin: var(--used); }',
     'src/B.vue': '<template><button>×</button></template>\n<style scoped>.b { color: var(--accent, red); }</style>',
@@ -33,8 +34,8 @@ test('flags undefined vars, bare colours, tiny fonts, literal blur and glyph ico
   assert.ok(info.rawControls.length >= 1)
 })
 
-test('tokens.css itself may contain literals; clean sources produce no findings', () => {
-  const root = fixture({
+test('tokens.css itself may contain literals; clean sources produce no findings', (t) => {
+  const root = fixture(t, {
     'shared/styles/tokens.css': tokens,
     'src/ok.css': '.ok { color: var(--accent); font-size: 12px; }',
   })
@@ -49,8 +50,8 @@ test('report-only by default, --strict fails on findings', () => {
   assert.match(lax.stdout, /design-token report:/)
 })
 
-test('raw-color inventories literal colours by surface outside the theme palette source', () => {
-  const root = fixture({
+test('raw-color inventories literal colours by surface outside the theme palette source', (t) => {
+  const root = fixture(t, {
     'shared/styles/tokens.css': ':root {\n  --builtin-organic-bg: #f5ead8;\n  --pet-bubble-text: #fff;\n  --surface-panel: rgba(0, 0, 0, 0.5);\n  --gap: 4px;\n}',
     'src/components/ui/Button.vue': '<template><b /></template>\n<style scoped>\n.b:hover { background: color-mix(in srgb, var(--accent) 88%, black); white-space: nowrap; }\n</style>',
     'src/components/DesktopPet.css': '.badge { color: white; border: 1px solid transparent; }',
@@ -69,20 +70,20 @@ test('raw-color inventories literal colours by surface outside the theme palette
   assert.equal(summarize(result).rawColors, 6)
   assert.equal(shouldFail(result, { strict: true }), result.findings.length > 0)
   assert.equal(shouldFail(result, { rawColorsFail: true }), true)
-  const clean = analyze(fixture({ 'shared/styles/tokens.css': ':root {\n  --builtin-organic-bg: #f5ead8;\n}', 'src/a.css': '.a { color: var(--builtin-organic-bg); }' }))
+  const clean = analyze(fixture(t, { 'shared/styles/tokens.css': ':root {\n  --builtin-organic-bg: #f5ead8;\n}', 'src/a.css': '.a { color: var(--builtin-organic-bg); }' }))
   assert.equal(shouldFail(clean, { strict: true, rawColorsFail: true }), false)
 })
 
-test('raw-color reads whole declarations, so multi-line values and their start line are reported', () => {
-  const root = fixture({
+test('raw-color reads whole declarations, so multi-line values and their start line are reported', (t) => {
+  const root = fixture(t, {
     'shared/styles/tokens.css': ':root {\n  --shadow-panel:\n    0 18px 40px rgba(0, 0, 0, 0.4),\n    inset 0 1px 0 var(--x);\n  --icon: url("data:image/svg+xml;utf8,<svg/>");\n}',
   })
   const rows = analyze(root).info.rawColors.map((entry: { token: string; line: number; value: string }) => `${entry.token}|${entry.line}|${entry.value}`)
   assert.deepEqual(rows, ['--shadow-panel|2|0 18px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 var(--x)'])
 })
 
-test('spacing, transition and easing literals: token-equal values fail, one-off values are only inventoried', () => {
-  const root = fixture({
+test('spacing, transition and easing literals: token-equal values fail, one-off values are only inventoried', (t) => {
+  const root = fixture(t, {
     'shared/styles/tokens.css': ':root {\n  --pet-scale: 1;\n  --space-0-5: 2px;\n  --space-1: 4px;\n  --space-2: 8px;\n  --transition-fast: 0.15s ease;\n  --ease-pop: cubic-bezier(0.2, 1.4, 0.4, 1);\n}',
     'src/a.css': [
       '.a { padding: 2px 8px; gap: 3px; margin: -4px 0 0; }',
@@ -109,8 +110,8 @@ test('spacing, transition and easing literals: token-equal values fail, one-off 
   assert.equal(shouldFail({ findings: [], info }, { strict: true }), false, 'raw-spacing / raw-motion never fail --strict')
 })
 
-test('raw-control ignores script and comments, and accepts a control with a stated reason', () => {
-  const root = fixture({
+test('raw-control ignores script and comments, and accepts a control with a stated reason', (t) => {
+  const root = fixture(t, {
     'shared/styles/tokens.css': ':root {\n  --a: 1px;\n}',
     'src/components/A.vue': [
       '<script setup lang="ts">',
@@ -131,8 +132,8 @@ test('raw-control ignores script and comments, and accepts a control with a stat
   assert.equal(summarize(analyze(root)).rawControlsAccepted, 1)
 })
 
-test('tokens promised to plugin pages are never reported as unused', () => {
-  const root = fixture({ 'shared/styles/tokens.css': ':root {\n  --font-xl: 18px;\n  --dead: 1px;\n}' })
+test('tokens promised to plugin pages are never reported as unused', (t) => {
+  const root = fixture(t, { 'shared/styles/tokens.css': ':root {\n  --font-xl: 18px;\n  --dead: 1px;\n}' })
   assert.deepEqual(analyze(root).info.unused, ['--dead'])
 })
 

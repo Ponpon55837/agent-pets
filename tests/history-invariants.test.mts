@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { HistoryStore } from '../electron/history.ts'
@@ -9,7 +7,7 @@ import { EventQueue, type HistoryQueuedEvent } from '../electron/history/queue.t
 import type { SqliteStore } from '../electron/storage/sqlite.ts'
 import type { AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
 import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.UTC(2026, 7, 13, 12)
@@ -18,12 +16,12 @@ const STATES: AgentState[] = ['thinking', 'tool-running', 'tool-running', 'waiti
 const SEEDS = [1, 42, 2026]
 
 function open(t: { after(fn: () => void): void }, now: () => number = () => NOW) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-invariants-'))
+  const directory = tempDirectory(t, 'agent-pets-invariants-')
   const store = new HistoryStore(path.join(directory, 'history.sqlite'), {
     now,
     localDate: timestamp => new Date(timestamp).toISOString().slice(0, 10),
   })
-  t.after(() => { store.close(); removeTempTree(directory) })
+  t.after(() => store.close())
   return { store, database: (store as unknown as { database: SqliteStore }).database }
 }
 

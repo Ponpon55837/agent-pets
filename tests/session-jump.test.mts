@@ -11,18 +11,12 @@ import { activateMacBundle } from '../electron/mac-app-activator.ts'
 import { isShellSafePath, isUsableProjectPath, verifyProjectDirectory } from '../electron/project-directory.ts'
 import { takeSessionJumpContext, withSessionJumpContext } from '../electron/session-jump-context.ts'
 import { SessionJumpService, type SessionJumpDependencies } from '../electron/session-jump.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const realFs = {
   realpath: (target: string) => fs.promises.realpath(target),
   stat: (target: string) => fs.promises.stat(target),
   exists: async (target: string) => fs.promises.lstat(target).then(() => true, () => false),
-}
-
-function tempRoot(t: { after(fn: () => void): void }): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-jump-'))
-  t.after(() => removeTempTree(root))
-  return root
 }
 
 function harness(overrides: Partial<SessionJumpDependencies> = {}) {
@@ -89,7 +83,7 @@ test('switch to app is unsupported off macOS and Windows and follows both toggle
 })
 
 test('show folder only reveals an existing, non-bundle directory (resolved through links)', { skip: process.platform === 'win32' }, async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-jump-')
   const project = path.join(root, 'my-app')
   fs.mkdirSync(project)
   const file = path.join(root, 'run.command')
@@ -125,7 +119,7 @@ test('show folder only reveals an existing, non-bundle directory (resolved throu
 })
 
 test('a document package folder is only revealed, never handed to its app', { skip: process.platform === 'win32' }, async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-jump-')
   const xcodeproj = path.join(root, 'x.xcodeproj')
   fs.mkdirSync(xcodeproj)
   const { service, calls } = harness()
@@ -171,7 +165,7 @@ test('a relative, control-character or UNC path is never used', async () => {
 })
 
 test('copy path copies the reported path of an existing directory and keeps it across path-less events', { skip: process.platform === 'win32' }, async t => {
-  const root = tempRoot(t)
+  const root = tempDirectory(t, 'agent-pets-jump-')
   const project = path.join(root, 'my-app')
   fs.mkdirSync(project)
   const { service, calls } = harness()

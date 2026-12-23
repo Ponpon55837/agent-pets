@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { PluginInstancePreferences } from '#shared/types/plugin.ts'
 import { createPluginContexts } from '../electron/main/plugin-contexts.ts'
 import type { PluginRegistryEntry } from '../electron/plugin-registry.ts'
 import { pluginPreference, pluginPreferences, registryEntry, writePlugin } from './support/plugin-fixtures.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const SKIN = { id: 'red', displayName: { 'zh-TW': '紅', 'en-US': 'Red' }, spritesheet: 'red.png', kind: 'animal' }
 
 function setup(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'plugin-contexts-'))
-  t.after(() => removeTempTree(root))
+  const root = tempDirectory(t, 'plugin-contexts-')
   const state = { entries: [] as PluginRegistryEntry[], pluginsEnabled: true, plugins: {} as Record<string, PluginInstancePreferences>, maxEnabled: 5, ready: true, dnd: false }
   const reports: string[] = []
   const contexts = createPluginContexts({

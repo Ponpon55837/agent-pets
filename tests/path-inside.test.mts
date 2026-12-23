@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import test from 'node:test'
 import { createUsageScanCache, filesUnder } from '../electron/local-usage/walk.ts'
 import { relativeInside } from '../electron/path-inside.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 test('containment is decided by path segments, not by a leading ".."', () => {
   for (const [root, target, expected] of [
@@ -18,8 +17,7 @@ test('containment is decided by path segments, not by a leading ".."', () => {
 })
 
 test('usage files are found in every directory name the system allows', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-walk-'))
-  t.after(() => removeTempTree(root))
+  const root = tempDirectory(t, 'agent-pets-walk-')
   const names = process.platform === 'win32' ? ['ok', '..foo'] : ['ok', '..foo', 'a:b']
   for (const name of names) {
     fs.mkdirSync(path.join(root, name))

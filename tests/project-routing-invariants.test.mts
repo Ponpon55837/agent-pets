@@ -1,18 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { ProjectRoutingStore } from '../electron/project-routing.ts'
 import { dumpDatabase, seededRandom } from './support/seeded.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const DEFAULT = 'aang-airbender'
 const PETS = [DEFAULT, 'wolf', 'plugin:skin-pack:winter-fox']
 
 for (const seed of [21, 22]) {
-  test(`random project routing operations (seed ${seed}) route by binding only and replay without effect`, () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-routing-invariants-'))
+  test(`random project routing operations (seed ${seed}) route by binding only and replay without effect`, (t) => {
+    const directory = tempDirectory(t, 'agent-pets-routing-invariants-')
     const workspaces = ['one', 'two', 'three'].map(name => path.join(directory, name))
     for (const workspace of workspaces) fs.mkdirSync(workspace)
     const filePath = path.join(directory, 'project-routing.sqlite')
@@ -54,7 +53,6 @@ for (const seed of [21, 22]) {
       assert.equal(new Set(identities.values()).size, identities.size)
     } finally {
       store.close()
-      removeTempTree(directory)
     }
   })
 }

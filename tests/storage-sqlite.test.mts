@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { SqliteStore, type SchemaStep, type SqliteStoreOptions } from '../electron/storage/sqlite.ts'
 import { HistoryStore } from '../electron/history.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 function openStore(t: TestContext, options: SqliteStoreOptions = {}) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-storage-'))
+  const directory = tempDirectory(t, 'agent-pets-storage-')
   const file = path.join(directory, 'nested', 'store.sqlite')
   const opened: SqliteStore[] = []
   const open = () => {
@@ -16,7 +15,7 @@ function openStore(t: TestContext, options: SqliteStoreOptions = {}) {
     opened.push(store)
     return store
   }
-  t.after(() => { for (const store of opened) store.close(); removeTempTree(directory) })
+  t.after(() => { for (const store of opened) store.close(); })
   return { file, open }
 }
 
@@ -114,10 +113,10 @@ test('a step another connection applied after this one opened is not applied twi
 })
 
 test('history batch commits nested writes once and rolls back as a unit', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-batch-'))
+  const directory = tempDirectory(t, 'agent-pets-batch-')
   const now = Date.UTC(2026, 7, 13, 1, 0, 0)
   const store = new HistoryStore(path.join(directory, 'history.sqlite'), { now: () => now })
-  t.after(() => { store.close(); removeTempTree(directory) })
+  t.after(() => store.close())
 
   const usage = (id: string) => ({
     adapterId: 'codex',

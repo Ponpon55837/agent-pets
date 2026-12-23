@@ -1,22 +1,19 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { analyzeImports, applyEdits, canonicalSpecifier, findCycles, mayImport, references } from '../scripts/check-imports.mjs'
+import type { TestContext } from 'node:test'
+import { tempDirectory } from './support/temp-dir.mts'
 
-function analyze(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), 'check-imports-'))
-  try {
-    for (const [file, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, file)), { recursive: true })
-      writeFileSync(join(root, file), text)
-    }
-    return analyzeImports(root, Object.keys(files).filter(file => !file.endsWith('.css')))
-  } finally {
-    rmSync(root, { recursive: true, force: true })
+function analyze(t: TestContext, files: Record<string, string>) {
+  const root = tempDirectory(t, 'check-imports-')
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), text)
   }
+  return analyzeImports(root, Object.keys(files).filter(file => !file.endsWith('.css')))
 }
 
 test('layers only depend on shared, and shared depends on nothing', () => {
@@ -52,8 +49,8 @@ test('findCycles reports strongly connected files and nothing else', () => {
   assert.deepEqual(findCycles(graph), [['b', 'c'], ['e']])
 })
 
-test('analyzeImports reports direction, missing files, impure shared code and spelling', () => {
-  const { problems, edits } = analyze({
+test('analyzeImports reports direction, missing files, impure shared code and spelling', (t) => {
+  const { problems, edits } = analyze(t, {
     'shared/pure.ts': "import fs from 'node:fs'\nimport './gone.ts'\n",
     'shared/tokens.css': '',
     'electron/main.ts': "import '../src/view.ts'\nimport '../shared/pure'\nimport css from '#shared/tokens.css?raw'\n",
@@ -67,26 +64,18 @@ test('analyzeImports reports direction, missing files, impure shared code and sp
   assert.deepEqual(edits.map(({ specifier, expected }) => [specifier, expected]), [['../shared/pure', '#shared/pure.ts']])
 })
 
-test('rewriting keeps query suffixes and replaces specifiers written with escapes', () => {
-  const root = mkdtempSync(join(tmpdir(), 'check-imports-'))
-  try {
-    mkdirSync(join(root, 'shared'))
-    mkdirSync(join(root, 'electron'))
-    writeFileSync(join(root, 'shared/a.ts'), '')
-    writeFileSync(join(root, 'electron/x.ts'), "import a from '../sh\\x61red/a.ts?raw'\nexport * as b from '../shared/a'\n")
-    applyEdits(root, analyzeImports(root, ['electron/x.ts']).edits)
-    assert.equal(readFileSync(join(root, 'electron/x.ts'), 'utf8'), "import a from '#shared/a.ts?raw'\nexport * as b from '#shared/a.ts'\n")
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+test('rewriting keeps query suffixes and replaces specifiers written with escapes', (t) => {
+  const root = tempDirectory(t, 'check-imports-')
+  mkdirSync(join(root, 'shared'))
+  mkdirSync(join(root, 'electron'))
+  writeFileSync(join(root, 'shared/a.ts'), '')
+  writeFileSync(join(root, 'electron/x.ts'), "import a from '../sh\\x61red/a.ts?raw'\nexport * as b from '../shared/a'\n")
+  applyEdits(root, analyzeImports(root, ['electron/x.ts']).edits)
+  assert.equal(readFileSync(join(root, 'electron/x.ts'), 'utf8'), "import a from '#shared/a.ts?raw'\nexport * as b from '#shared/a.ts'\n")
 })
 
-test('the command still checks when started through a symlinked path', { skip: process.platform === 'win32' }, () => {
-  const root = mkdtempSync(join(tmpdir(), 'check-imports-'))
-  try {
-    symlinkSync(process.cwd(), join(root, 'repo'))
-    assert.match(execFileSync(process.execPath, [join(root, 'repo/scripts/check-imports.mjs')], { encoding: 'utf8' }), /import check passed/)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+test('the command still checks when started through a symlinked path', { skip: process.platform === 'win32' }, (t) => {
+  const root = tempDirectory(t, 'check-imports-')
+  symlinkSync(process.cwd(), join(root, 'repo'))
+  assert.match(execFileSync(process.execPath, [join(root, 'repo/scripts/check-imports.mjs')], { encoding: 'utf8' }), /import check passed/)
 })

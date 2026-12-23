@@ -1,14 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ProgressionStore } from '../electron/progression.ts'
 import type { AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
 import { levelForTotalXp } from '#shared/types/progression.ts'
 import { dateOffset } from '#shared/utils/local-date.ts'
 import { dumpDatabase, queryDatabase, seededRandom } from './support/seeded.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
+import type { TestContext } from 'node:test'
 
 const HOUR = 60 * 60 * 1000
 const BASE = Date.UTC(2026, 0, 1, 0)
@@ -35,15 +34,14 @@ function randomEvents(seed: number, count: number, ordered: boolean): { event: A
   })
 }
 
-function withStore(work: (store: ProgressionStore, path: string) => void): void {
-  const directory = mkdtempSync(join(tmpdir(), 'agent-pets-progression-invariants-'))
+function withStore(t: TestContext, work: (store: ProgressionStore, path: string) => void): void {
+  const directory = tempDirectory(t, 'agent-pets-progression-invariants-')
   const path = join(directory, 'progression.sqlite')
   const store = new ProgressionStore(path, { now: () => BASE, localDate })
   try {
     work(store, path)
   } finally {
     store.close()
-    removeTempTree(directory)
   }
 }
 
@@ -68,8 +66,8 @@ function streaksFrom(dates: string[]): { current: number; longest: number } {
 }
 
 for (const [seed, ordered] of [[1, true], [2, true], [3, false], [4, false]] as const) {
-  test(`random ${ordered ? 'ordered' : 'shuffled'} events (seed ${seed}) keep XP, level and streak invariants`, () => {
-    withStore((store, path) => {
+  test(`random ${ordered ? 'ordered' : 'shuffled'} events (seed ${seed}) keep XP, level and streak invariants`, (t) => {
+    withStore(t, (store, path) => {
       const history: { event: AgentStatusEvent; petId: string }[] = []
       const levels = new Map<string, number>()
       const completedDates = new Map<string, string[]>()

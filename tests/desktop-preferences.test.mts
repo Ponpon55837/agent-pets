@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
@@ -9,7 +8,7 @@ import {
   resolveLoginItemExecutable,
 } from '../electron/desktop-preferences.ts'
 import type { DesktopVisibilityCapabilities } from '#shared/types/desktop-visibility.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const TEST_VISIBILITY_CAPABILITIES: DesktopVisibilityCapabilities = {
   captureExclusion: { supported: true, mode: 'system' },
@@ -17,8 +16,7 @@ const TEST_VISIBILITY_CAPABILITIES: DesktopVisibilityCapabilities = {
 }
 
 function tempPreferencesFile(t: test.TestContext): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-preferences-'))
-  t.after(() => removeTempTree(directory))
+  const directory = tempDirectory(t, 'agent-pets-preferences-')
   return path.join(directory, 'desktop-preferences.json')
 }
 
@@ -173,8 +171,7 @@ test('clears visibility toggles when a native capability becomes unavailable', (
 })
 
 test('uses only the original regular portable executable for Windows startup', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-portable-'))
-  t.after(() => removeTempTree(directory))
+  const directory = tempDirectory(t, 'agent-pets-portable-')
   const portablePath = path.join(directory, 'AgentPets.exe')
   fs.writeFileSync(portablePath, 'test launcher')
 
@@ -190,8 +187,7 @@ test('uses only the original regular portable executable for Windows startup', (
 })
 
 test('NSIS installs (no portable variable) register the installed exe for Windows startup', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-nsis-'))
-  t.after(() => removeTempTree(directory))
+  const directory = tempDirectory(t, 'agent-pets-nsis-')
   const installed = path.join(directory, 'Agent Pets.exe')
   fs.writeFileSync(installed, 'installed app')
 
