@@ -2,6 +2,7 @@
 import { AGENT_STATE_POLICY, AGENT_STATES, type AgentState, type AgentStateHistoryOutcome, type AgentStatusEvent, isIntegrationTestEvent, isRunningState } from '#shared/types/agent.ts'
 import { HISTORY_TERMINAL_STATES, type HistoryTokenQuality, type HistoryTokenUsageRecord } from '#shared/types/history.ts'
 import { isOpaqueId256, isProjectId } from '#shared/types/id-patterns.ts'
+import { sessionScopes } from '#shared/utils/session-key.ts'
 import { MAX_SESSION_ID_LENGTH } from '../event-normalizer.ts'
 import { MAX_ACTIVE_GAP_MS } from '../progression/rules.ts'
 import type { DailyFact, DailyKey, TokenFact } from './aggregates.ts'
@@ -9,7 +10,7 @@ import {
   LOCAL_USAGE_PET_ID,
   digest,
   eventTokenUsage,
-  historySessionHash,
+  historySessionPk,
   isHeartbeatEvent,
   mergeTokenQuality,
   safeCount,
@@ -69,8 +70,8 @@ export interface NormalizedEvent {
   agentId: string
   externalId: string
   projectId: string
-  sessionIdHash: string
-  sessionPk: string
+  /** sessions 列可能的鍵，見 sessionScopes。 */
+  sessionPks: readonly string[]
   occurredAt: number
   receivedAt: number
   state: AgentState
@@ -98,8 +99,6 @@ export function normalizeEvent(
   const projectId = isProjectId(event.projectId)
     ? event.projectId
     : event.project ? digest(event.project) : ''
-  // A CLI may reuse a session ID in different workspaces; the project ID keeps their aggregates isolated (empty ID preserves the legacy key).
-  const sessionIdHash = historySessionHash(adapterId, agentId, externalId, projectId)
   const occurredAt = Number.isFinite(event.timestamp) ? Math.min(event.timestamp, receivedAt) : receivedAt
   const state = event.state
   const usage = eventTokenUsage(event)
@@ -110,8 +109,7 @@ export function normalizeEvent(
     agentId,
     externalId,
     projectId,
-    sessionIdHash,
-    sessionPk: `${adapterId}:${agentId}:${sessionIdHash}`,
+    sessionPks: sessionScopes(externalId, projectId, '').map(scope => historySessionPk(adapterId, agentId, externalId, scope)),
     occurredAt,
     receivedAt: Number.isFinite(receivedAt) ? receivedAt : now(),
     state,
