@@ -13,7 +13,7 @@ import { permissionHint, permissionLabel } from '#src/utils/plugin-permission-co
 import { resourceBoundText, resourceInputValue } from '#src/utils/plugin-resource-limits.ts'
 import { createSerialQueue } from '#src/composables/plugin/plugin-state-sync.ts'
 import { createBusyScopes, createPluginPanelFeedback, pluginScope } from '#src/composables/plugin/panel-deps.ts'
-import { createQueuedRefresh } from '#src/utils/async-refresh.ts'
+import { createQueuedRefresh, followBackend } from '#src/utils/async-refresh.ts'
 import { usePluginNotify } from '#src/composables/plugin/usePluginNotify.ts'
 import { usePluginSettingsEditor } from '#src/composables/plugin/usePluginSettingsEditor.ts'
 import { usePluginPanelView } from '#src/composables/plugin/usePluginPanelView.ts'
@@ -284,10 +284,16 @@ onMounted(() => {
     if (detailRequest) openPluginDetail(detailRequest.pluginId, detailRequest.section)
   })
   void loadPetOptions()
-  void backend()?.getPluginBadges?.().then(badges => { liveBadges.value = badges }).catch(() => {})
-  removeBadgesListener = backend()?.onPluginBadgesChanged?.(badges => { liveBadges.value = badges }) ?? null
-  void backend()?.getPluginEventSourceStatuses?.().then(statuses => { eventSourceStatuses.value = statuses }).catch(() => {})
-  removeEventSourceListener = backend()?.onPluginEventSourceChanged?.(statuses => { eventSourceStatuses.value = statuses }) ?? null
+  removeBadgesListener = followBackend<PluginBadgeView[]>({
+    subscribe: apply => backend()?.onPluginBadgesChanged?.(apply),
+    load: () => backend()?.getPluginBadges?.(),
+    apply: badges => { liveBadges.value = badges },
+  })
+  removeEventSourceListener = followBackend<PluginEventSourceStatusView[]>({
+    subscribe: apply => backend()?.onPluginEventSourceChanged?.(apply),
+    load: () => backend()?.getPluginEventSourceStatuses?.(),
+    apply: statuses => { eventSourceStatuses.value = statuses },
+  })
 })
 
 onUnmounted(() => {

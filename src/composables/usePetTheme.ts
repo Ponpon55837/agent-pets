@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { backend } from '#src/backend.ts'
 import { resolvedPetTheme } from '#src/composables/useTheme.ts'
 import type { PetThemeState } from '#shared/types/panel-theme.ts'
+import { followBackend } from '#src/utils/async-refresh.ts'
 import { diffPanelThemeProperties, petThemeTargetProperties } from '#src/utils/panel-theme-css.ts'
 
 export function usePetTheme() {
@@ -43,8 +44,11 @@ export function usePetTheme() {
     readMedia()
     queries?.forced.addEventListener('change', readMedia)
     queries?.contrast.addEventListener('change', readMedia)
-    unsubscribe = backend()?.onPetStatusThemeChanged?.(next => { state.value = next }) ?? null
-    void backend()?.getPetStatusTheme?.().then(next => { state.value = next }).catch(() => {})
+    unsubscribe = followBackend<PetThemeState | null>({
+      subscribe: apply => backend()?.onPetStatusThemeChanged?.(apply),
+      load: () => backend()?.getPetStatusTheme?.(),
+      apply: next => { state.value = next },
+    })
   })
 
   onBeforeUnmount(() => {

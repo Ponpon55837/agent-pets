@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { backend } from '#src/backend.ts'
 import { locale } from '#src/i18n.ts'
+import { followBackend } from '#src/utils/async-refresh.ts'
 import { resolvePluginIconUrl } from '#src/utils/plugin-icon.ts'
 import {
   pluginTabBadgeText,
@@ -114,10 +115,12 @@ export function usePluginTabs() {
     void refresh()
     const api = backend()
     const off1 = api?.onPluginNotificationsChanged?.(() => { void refreshNotifications() })
-    const off2 = api?.onPluginBadgesChanged?.(badges => { liveBadges.value = badges })
     if (off1) cleanups.push(off1)
-    if (off2) cleanups.push(off2)
-    void api?.getPluginBadges?.().then(badges => { liveBadges.value = badges }).catch(() => {})
+    cleanups.push(followBackend<PluginBadgeView[]>({
+      subscribe: apply => api?.onPluginBadgesChanged?.(apply),
+      load: () => api?.getPluginBadges?.(),
+      apply: badges => { liveBadges.value = badges },
+    }))
     window.addEventListener('focus', onFocus)
   })
 

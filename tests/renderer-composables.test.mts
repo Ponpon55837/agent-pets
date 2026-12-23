@@ -138,6 +138,17 @@ test('panel host requests show plugin settings before naming the plugin', async 
   unmount()
 })
 
+test('a pushed event source list is not overwritten by the slower initial read', async () => {
+  let answer!: (value: unknown) => void
+  const fake = fakeBackend({ getPluginEventSourceStatuses: () => new Promise(resolve => { answer = resolve }) })
+  const { result, unmount } = mount(() => usePanelHostRequests(() => {}))
+  fake.emit('onPluginEventSourceChanged', ['pushed'])
+  answer(['stale'])
+  await flush()
+  assert.deepEqual(result.pluginEventSourceStatuses.value, ['pushed'])
+  unmount()
+})
+
 test('a session detail answer for a previous selection is dropped', async () => {
   const pending = new Map<string, (value: unknown) => void>()
   fakeBackend({ getHistorySessionDetail: id => new Promise(resolve => pending.set(id as string, resolve)) })

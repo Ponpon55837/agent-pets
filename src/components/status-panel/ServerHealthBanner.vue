@@ -2,9 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { backend } from '#src/backend.ts'
 import { t } from '#src/i18n.ts'
+import { followBackend } from '#src/utils/async-refresh.ts'
 import Button from '#src/components/ui/Button.vue'
 import Icon from '#src/components/ui/Icon.vue'
-import type { LocalServerHealth } from '#shared/types/reliability.ts'
+import type { LocalServerHealth, LocalServerHealthSnapshot } from '#shared/types/reliability.ts'
 
 const servers = ref<LocalServerHealth[]>([])
 let dispose: (() => void) | null = null
@@ -27,8 +28,11 @@ function retry() {
 }
 
 onMounted(() => {
-  void backend()?.getServerHealth?.().then(snapshot => { servers.value = snapshot.servers }).catch(() => {})
-  dispose = backend()?.onServerHealthChanged?.(snapshot => { servers.value = snapshot.servers }) ?? null
+  dispose = followBackend<LocalServerHealthSnapshot>({
+    subscribe: apply => backend()?.onServerHealthChanged?.(apply),
+    load: () => backend()?.getServerHealth?.(),
+    apply: snapshot => { servers.value = snapshot.servers },
+  })
 })
 onUnmounted(() => dispose?.())
 </script>
