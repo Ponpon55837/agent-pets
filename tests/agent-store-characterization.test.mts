@@ -107,7 +107,7 @@ const EXPECTED_ACTIONS = [
   'handlePanelOpened', 'handlePluginFeedItem', 'handlePluginSkinsChanged', 'handlePresentationIntent',
   'handleProgressionAwarded', 'initializeAchievements', 'initializeDesktopPreferences',
   'initializePermissionRequests', 'initializePetWindowMode', 'initializeProgression', 'loadPets', 'markPetInteraction', 'onCue',
-  'openLoginItemsSettings', 'openPluginFeedLink', 'openProjectMcpPanel', 'openSettings', 'openSetupWizard', 'patPet',
+  'openLoginItemsSettings', 'openPanel', 'openPluginFeedLink', 'openProjectMcpPanel', 'openSettings', 'openSetupWizard', 'patPet',
   'pauseToast', 'quotaForecast', 'refreshProjectPets', 'refreshQuota', 'removePet', 'removeProjectPet', 'removeSession', 'renamePet',
   'resetMood', 'restoreSessionSnapshot', 'resumeToast', 'runSessionJump', 'sessionByKey',
   'setAchievementsEnabled', 'setAchievementsSnapshot', 'setActivityBubbleEnabled', 'setAmbientEnabled',

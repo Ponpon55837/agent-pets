@@ -147,6 +147,7 @@
   "showPetContextMenu": ["send","pet-context-menu","pet"],
   "startDrag": ["send","pet-drag-start","pet"],
   "testIntegration": ["invoke","test-integration","panel"],
+  "openPanel": ["send","panel-open","pet"],
   "togglePanel": ["send","panel-toggle","pet"],
   "uninstallAdapter": ["invoke","adapter-uninstall","panel"],
   "uninstallIntegrations": ["invoke","uninstall-integrations","panel"],

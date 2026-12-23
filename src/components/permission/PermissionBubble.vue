@@ -176,7 +176,7 @@ watch(() => request.value?.requestId, (id) => {
       <Button class="permission-button deny" @mousedown.stop @click.stop="store.dismissPermissionOutcome()">
         {{ t('permission.dismiss') }}
       </Button>
-      <Button class="permission-button allow" @mousedown.stop @click.stop="store.togglePanel()">
+      <Button class="permission-button allow" @mousedown.stop @click.stop="store.openPanel()">
         {{ t('permission.viewInPanel') }}
       </Button>
     </div>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { t } from '#src/i18n.ts'
+import { locale, t } from '#src/i18n.ts'
+import type { TranslationKey } from '#shared/i18n.ts'
+import { hostDataNames, joinNames } from '#shared/utils/plugin-host-data.ts'
 import Button from '#src/components/ui/Button.vue'
 import Checkbox from '#src/components/ui/Checkbox.vue'
 import Chip from '#src/components/ui/Chip.vue'
@@ -40,13 +42,14 @@ const title = computed(() => {
     default: return t('plugins.sheetInstallTitle', { name })
   }
 })
-const reasonKeys: Record<InstallAcknowledgementReason, 'plugins.ackReasonKeyChanged' | 'plugins.ackReasonRemoved' | 'plugins.ackReasonNetwork' | 'plugins.ackReasonSecrets' | 'plugins.ackReasonTerminate'> = {
+const reasonKeys = {
   'signature-key-changed': 'plugins.ackReasonKeyChanged',
   'signature-removed': 'plugins.ackReasonRemoved',
   'added-network': 'plugins.ackReasonNetwork',
   'added-secrets': 'plugins.ackReasonSecrets',
   'added-terminate': 'plugins.ackReasonTerminate',
-}
+  'data-egress': 'plugins.ackReasonEgress',
+} as const satisfies Record<InstallAcknowledgementReason, TranslationKey>
 const groupKeys = { network: 'plugins.groupNetwork', data: 'plugins.groupData', display: 'plugins.groupDisplay' } as const
 const riskKeys = { high: 'plugins.riskHigh', medium: 'plugins.riskMedium', low: 'plugins.riskLow' } as const
 const riskTone = { high: 'danger', medium: 'warn', low: 'neutral' } as const
@@ -55,6 +58,15 @@ const riskIcon = { high: 'warning', medium: 'info', low: undefined } as const
 function groupLabel(group: PermissionGroupView): string {
   return t(groupKeys[group.id])
 }
+
+const egressParams = computed(() => {
+  const egress = plan.value?.dataEgress
+  if (!egress) return undefined
+  return {
+    data: hostDataNames(egress.data, t, locale.value),
+    hosts: joinNames([...egress.hosts, ...egress.anySite ? [t('plugins.egressAnySite')] : []], locale.value),
+  }
+})
 
 function cancel(): void {
   plan.value = null
@@ -180,7 +192,7 @@ useDialogA11y({
             <section v-if="needsAcknowledgement" class="block ack" :aria-label="t('plugins.ackHeading')">
               <h3 class="block-title">{{ t('plugins.ackHeading') }}</h3>
               <ul class="ack-reasons">
-                <li v-for="reason in reasons" :key="reason">{{ t(reasonKeys[reason]) }}</li>
+                <li v-for="reason in reasons" :key="reason">{{ t(reasonKeys[reason], egressParams) }}</li>
               </ul>
               <Checkbox v-model="acknowledged" :label="t('plugins.ackLabel')" />
             </section>
