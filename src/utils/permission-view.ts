@@ -80,10 +80,6 @@ export function classifyDecideResponse(
 /** Buttons stay inert this long after a request appears, so a click aimed at the previous one cannot land on it. */
 export const PERMISSION_CLICK_GUARD_MS = 300
 
-export function isPermissionClickArmed(shownAt: number, now: number): boolean {
-  return now - shownAt >= PERMISSION_CLICK_GUARD_MS
-}
-
 export interface PermissionQueueGroup {
   first: PermissionRequestView
   requestIds: string[]

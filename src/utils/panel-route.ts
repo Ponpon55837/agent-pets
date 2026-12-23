@@ -31,10 +31,6 @@ export function panelSizeKey(state: PanelRouteState): PanelSizeKey {
   return state.overlay ?? state.view
 }
 
-export function panelSizeFor(state: PanelRouteState): PanelSize {
-  return PANEL_SIZES[panelSizeKey(state)]
-}
-
 export type PanelResizeRequest = { release: true } | (PanelSize & { release?: undefined })
 
 export function panelResizeRequest(previous: PanelRouteState, next: PanelRouteState): PanelResizeRequest | null {
