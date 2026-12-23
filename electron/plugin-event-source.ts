@@ -19,7 +19,6 @@ export const PLUGIN_EVENT_SOURCE_RATE_GLOBAL = 120
 export const PLUGIN_EVENT_SOURCE_MAX_SESSIONS_PER_PLUGIN = 20
 export const PLUGIN_EVENT_SOURCE_MAX_SESSIONS_GLOBAL = 100
 export const PLUGIN_EVENT_SOURCE_MAX_EVENT_BYTES = 2 * 1024
-export const PLUGIN_EVENT_SOURCE_MAX_SESSION_ID_BYTES = 64
 export const PLUGIN_EVENT_SOURCE_MAX_DISPLAY_NAME_CODE_POINTS = 80
 export const PLUGIN_EVENT_SOURCE_ACTIVE_TTL_MS = 2 * 60_000
 export const PLUGIN_EVENT_SOURCE_TERMINAL_TTL_MS = 30_000
@@ -126,7 +125,6 @@ export class PluginEventSourceController {
     try { eventBytes = Buffer.byteLength(JSON.stringify(rawEvent), 'utf8') } catch { return { ok: false, error: 'invalid_request' } }
     if (eventBytes > PLUGIN_EVENT_SOURCE_MAX_EVENT_BYTES
       || typeof rawEvent.sessionId !== 'string' || !SESSION_ID.test(rawEvent.sessionId)
-      || Buffer.byteLength(rawEvent.sessionId, 'utf8') > PLUGIN_EVENT_SOURCE_MAX_SESSION_ID_BYTES
       || typeof rawEvent.state !== 'string' || !EVENT_STATES.has(rawEvent.state as PluginEventSourceState)) {
       return { ok: false, error: 'invalid_request' }
     }
@@ -134,9 +132,9 @@ export class PluginEventSourceController {
     const context = enabledContext(this.getContext, pluginId)
     if (!context) return { ok: false, error: 'disabled' }
     const family = normalizePluginEventSourceFamily(context.family)
-    if (!family
-      || !normalizeSafeLocalizedText(context.pluginName)
-      || !normalizeSafeLocalizedText(context.displayName)) return { ok: false, error: 'not_permitted' }
+    const pluginName = normalizeSafeLocalizedText(context.pluginName)
+    const displayName = normalizeSafeLocalizedText(context.displayName)
+    if (!family || !pluginName || !displayName) return { ok: false, error: 'not_permitted' }
 
     const now = this.safeNow()
     if (now === null) return { ok: false, error: 'disabled' }
@@ -146,8 +144,6 @@ export class PluginEventSourceController {
     const sessionId = rawEvent.sessionId
     const state = rawEvent.state as PluginEventSourceState
     const key = createSessionKey(pluginId, family, sessionId)
-    const current = this.entries.get(key)
-    if (current && now - current.createdAt >= PLUGIN_EVENT_SOURCE_MAX_SESSION_LIFETIME_MS) this.removeEntry(key)
     const existing = this.entries.get(key)
     if (existing && TERMINAL_STATES.has(existing.state)) return { ok: false, error: 'invalid_request' }
     if (!existing && (this.usedSessionIds.get(key) ?? -1) > now) return { ok: false, error: 'invalid_request' }
@@ -166,8 +162,8 @@ export class PluginEventSourceController {
         key: ++this.sequence,
         pluginId,
         sessionId,
-        pluginName: normalizeSafeLocalizedText(context.pluginName)!,
-        displayName: normalizeSafeLocalizedText(context.displayName)!,
+        pluginName,
+        displayName,
         family,
         state,
         createdAt: now,
