@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   groupPermissionUnits, installAcknowledgementReasons, parsePermissionUnit, permissionUnitsOfPlan, shouldFocusCancelOnInstall,
 } from '../src/utils/plugin-permissions.ts'
-import { nextTrapIndex } from '../src/utils/focus-trap.ts'
+import { nextTrapIndex } from '../src/composables/useDialogA11y.ts'
 import type { PluginLocalizedText, PluginSkinContribution } from '#shared/types/plugin.ts'
 
 const text: PluginLocalizedText = { 'zh-TW': 'x', 'en-US': 'x' }
