@@ -1,5 +1,5 @@
 import { app, BrowserWindow, MessageChannelMain, session } from 'electron'
-import { pluginNoEgressProxy, PLUGIN_WEBRTC_IP_HANDLING_POLICY } from './plugin-session-egress.ts'
+import { isolatePluginContents, PLUGIN_WEB_PREFERENCES, PluginSessionIsolation } from './plugin-isolation.ts'
 import type { MessagePortMain } from 'electron'
 import { PLUGIN_IPC } from '#shared/ipc/plugin-contract.ts'
 import { createPluginHostProtocolHandler } from './plugin-protocol.ts'
@@ -29,8 +29,7 @@ export interface PluginHostControllerOptions {
 
 const PING_INTERVAL_MS = 10_000
 const MEMORY_POLL_INTERVAL_MS = 30_000
-const configuredPluginSessions = new WeakSet<object>()
-const isolatedPluginSessions = new WeakMap<object, Promise<void>>()
+const HOST_PARTITION = 'plugin-host'
 
 export class PluginHostWindowController {
   private readonly onRpc: PluginHostControllerOptions['onRpc']
@@ -42,6 +41,7 @@ export class PluginHostWindowController {
   private readonly pluginRootForToken: PluginHostControllerOptions['pluginRootForToken']
   private readonly messageGuard: PluginHostControllerOptions['messageGuard']
   private readonly workers: PluginWorkerLifecycle
+  private readonly sessions = new PluginSessionIsolation()
   private readonly memoryMonitor = new PluginHostMemoryMonitor()
   private hostWindow: BrowserWindow | null = null
   private hostPort: MessagePortMain | null = null
@@ -118,25 +118,10 @@ export class PluginHostWindowController {
   }
 
   private createHost(): void {
-    const pluginSession = session.fromPartition('plugin-host')
-    const isolation = isolatedPluginSessions.get(pluginSession) ?? pluginNoEgressProxy().then(proxy => pluginSession.setProxy(proxy))
-    isolatedPluginSessions.set(pluginSession, isolation)
-    isolation.catch(() => isolatedPluginSessions.delete(pluginSession))
-    if (!configuredPluginSessions.has(pluginSession)) {
-      const handlePluginRequest = createPluginHostProtocolHandler({
-        pluginRootForToken: this.pluginRootForToken,
-        hostAssets: pluginHostAssets,
-      })
-      pluginSession.protocol.handle('agent-pets', request => handlePluginRequest(request))
-      configuredPluginSessions.add(pluginSession)
-    }
-    pluginSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
-    pluginSession.setPermissionCheckHandler(() => false)
-    pluginSession.on('will-download', event => event.preventDefault())
-    pluginSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
-      callback({ cancel: !isPluginHostRequestAllowed(details.url) })
+    const isolated = this.sessions.isolate(HOST_PARTITION, partition => session.fromPartition(partition), {
+      serve: createPluginHostProtocolHandler({ pluginRootForToken: this.pluginRootForToken, hostAssets: pluginHostAssets }),
+      allows: isPluginHostRequestAllowed,
     })
-
     const window = new BrowserWindow({
       show: false,
       width: 1,
@@ -146,23 +131,15 @@ export class PluginHostWindowController {
       skipTaskbar: true,
       webPreferences: {
         preload: join(__dirname, 'plugin-host-preload.js'),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webviewTag: false,
-        webSecurity: true,
-        partition: 'plugin-host',
+        ...PLUGIN_WEB_PREFERENCES,
+        partition: HOST_PARTITION,
         devTools: !app.isPackaged,
       },
     })
     this.hostWindow = window
     this.closingIntentionally = false
     this.memoryMonitor.reset()
-    window.webContents.setWebRTCIPHandlingPolicy(PLUGIN_WEBRTC_IP_HANDLING_POLICY)
-    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    window.webContents.on('will-navigate', event => event.preventDefault())
-    window.webContents.on('will-redirect', event => event.preventDefault())
-    window.webContents.on('will-attach-webview', event => event.preventDefault())
+    isolatePluginContents(window.webContents)
     window.webContents.once('did-finish-load', () => this.attachHostPort(window))
     window.webContents.on('did-start-loading', () => {
       if (this.hostWindow !== window) return
@@ -185,7 +162,7 @@ export class PluginHostWindowController {
       this.closingIntentionally = false
     })
     this.startTimers()
-    void isolation
+    void isolated
       .then(() => this.hostWindow === window ? window.loadURL('agent-pets://plugin/_host/index.html') : undefined)
       .catch(() => this.handleHostCrash(window))
   }

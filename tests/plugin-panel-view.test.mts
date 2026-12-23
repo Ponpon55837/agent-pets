@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { CancelableEvent } from '../electron/plugin-isolation.ts'
 import { pluginNoEgressProxy } from '../electron/plugin-session-egress.ts'
 import {
   PluginPanelViewController,
@@ -7,7 +8,6 @@ import {
   PLUGIN_PANEL_PARTITION_PREFIX,
   isPluginPanelResourceAllowed,
   type PluginPanelNativeView,
-  type PluginPanelViewCancelableEvent,
   type PluginPanelViewSession,
   type PluginPanelViewWebContents,
   type PluginPanelViewWebPreferences,
@@ -41,14 +41,14 @@ function fakeController(options: {
   let permissionRequest: ((contents: unknown, permission: string, callback: (allowed: boolean) => void) => void) | null = null
   let permissionCheck: ((...args: unknown[]) => boolean) | null = null
   let beforeRequest: ((details: { url: string; method?: string }, callback: (decision: { cancel: boolean }) => void) => void) | null = null
-  let willDownload: ((event: PluginPanelViewCancelableEvent) => void) | null = null
+  let willDownload: ((event: CancelableEvent) => void) | null = null
   let openHandler: (() => { action: 'deny' }) | null = null
   const proxyConfigs: unknown[] = []
   const webrtcPolicies: string[] = []
   let removeCount = 0
   const views: Array<{
     view: PluginPanelNativeView
-    listeners: Map<string, (event?: PluginPanelViewCancelableEvent) => void>
+    listeners: Map<string, (event?: CancelableEvent) => void>
     destroyed: boolean
     loadedUrl: string
     bounds: Array<{ x: number; y: number; width: number; height: number }>
@@ -101,7 +101,7 @@ function fakeController(options: {
       const contents: PluginPanelViewWebContents = {
         setWebRTCIPHandlingPolicy: policy => { webrtcPolicies.push(policy) },
         setWindowOpenHandler: handler => { openHandler = handler },
-        on: (event, listener) => { state.listeners.set(event, listener) },
+        on: (event: string, listener: (event: CancelableEvent) => void) => { state.listeners.set(event, listener as (event?: CancelableEvent) => void) },
         loadURL: async url => {
           state.loadedUrl = url
           await options.loadURL?.(url, views.indexOf(state))
@@ -117,7 +117,7 @@ function fakeController(options: {
       }
       const state = {
         view,
-        listeners: new Map<string, (event?: PluginPanelViewCancelableEvent) => void>(),
+        listeners: new Map<string, (event?: CancelableEvent) => void>(),
         destroyed: false,
         loadedUrl: '',
         bounds: [] as Array<{ x: number; y: number; width: number; height: number }>,

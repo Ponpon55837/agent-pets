@@ -1,5 +1,5 @@
 import { createPluginPanelProtocolHandler } from './plugin-protocol.ts'
-import { pluginNoEgressProxy, PLUGIN_WEBRTC_IP_HANDLING_POLICY } from './plugin-session-egress.ts'
+import { isolatePluginContents, PLUGIN_WEB_PREFERENCES, PluginSessionIsolation } from './plugin-isolation.ts'
 import type { PluginPanelResult, PluginPanelViewCloseReason } from '#shared/types/plugin.ts'
 import { dispatchPluginUiMessage } from './plugin-ui-messages.ts'
 import { PLUGIN_IPC } from '#shared/ipc/plugin-contract.ts'
@@ -8,7 +8,6 @@ import { layoutPluginPanelView, type PluginPanelInsets, type PluginPanelSize } f
 import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import { PluginPanelOpenSequence } from './plugin-panel/open-sequence.ts'
-import { PluginPartitionSetup } from './plugin-panel/partition-setup.ts'
 import {
   checkPanelApiCall, errorResult, isPanelEntry, isPluginPanelResourceAllowed, isPluginStorageDirectory, isValidBounds, pluginPanelPartition,
 } from './plugin-panel/policy.ts'
@@ -32,7 +31,7 @@ interface ActivePanelView {
 
 export class PluginPanelViewController {
   private readonly options: PluginPanelViewControllerOptions
-  private readonly partitions = new PluginPartitionSetup()
+  private readonly sessions = new PluginSessionIsolation()
   private readonly sequence = new PluginPanelOpenSequence()
   private readonly activeTokens = new Map<string, string>()
   private active: ActivePanelView | null = null
@@ -58,7 +57,7 @@ export class PluginPanelViewController {
     const pluginId = descriptor.pluginId
     const partition = pluginPanelPartition(pluginId, descriptor.storageDirectory)
     try {
-      await this.partitions.run(partition, markRegistered => this.configureSession(partition, pluginId, markRegistered))
+      await this.isolateSession(partition, pluginId)
     } catch {
       return errorResult('disabled')
     }
@@ -77,11 +76,7 @@ export class PluginPanelViewController {
       view = this.options.createView({
         webPreferences: {
           preload: this.options.preloadPath,
-          sandbox: true,
-          contextIsolation: true,
-          nodeIntegration: false,
-          webviewTag: false,
-          webSecurity: true,
+          ...PLUGIN_WEB_PREFERENCES,
           partition,
           devTools: false,
         },
@@ -265,37 +260,25 @@ export class PluginPanelViewController {
     }, timeoutMs)
   }
 
-  private async configureSession(partition: string, pluginId: string, markRegistered: () => void): Promise<void> {
-    const pluginSession = this.options.createSession(partition)
-    await pluginSession.setProxy(await pluginNoEgressProxy())
-    markRegistered()
-    const protocolHandler = createPluginPanelProtocolHandler({
-      pluginRootForToken: this.options.pluginRootForToken,
-      tokensCss: this.options.tokensCss,
-    })
-    const protocolResult = pluginSession.protocol.handle('agent-pets', request => protocolHandler(request))
-    if (protocolResult && typeof (protocolResult as Promise<void>).catch === 'function') {
-      void (protocolResult as Promise<void>).catch(() => {})
-    }
-    pluginSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-    pluginSession.setPermissionCheckHandler(() => false)
-    pluginSession.on('will-download', event => event.preventDefault())
-    pluginSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
-      const blocked = !isPluginPanelResourceAllowed(details.url, this.activeTokens.get(pluginId) ?? null, details.method ?? 'GET')
-      if (blocked) {
-        try { this.options.onBlockedRequest?.(details.url) } catch {}
-      }
-      callback({ cancel: blocked })
+  private isolateSession(partition: string, pluginId: string): Promise<void> {
+    return this.sessions.isolate(partition, this.options.createSession, {
+      serve: createPluginPanelProtocolHandler({
+        pluginRootForToken: this.options.pluginRootForToken,
+        tokensCss: this.options.tokensCss,
+      }),
+      allows: (url, method) => {
+        const allowed = isPluginPanelResourceAllowed(url, this.activeTokens.get(pluginId) ?? null, method)
+        if (!allowed) {
+          try { this.options.onBlockedRequest?.(url) } catch {}
+        }
+        return allowed
+      },
     })
   }
 
   private configureWebContents(active: ActivePanelView): void {
     const contents = active.view.webContents
-    contents.setWebRTCIPHandlingPolicy(PLUGIN_WEBRTC_IP_HANDLING_POLICY)
-    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    for (const eventName of ['will-navigate', 'will-redirect', 'will-attach-webview'] as const) {
-      contents.on(eventName, event => event?.preventDefault())
-    }
+    isolatePluginContents(contents)
     contents.on('render-process-gone', () => {
       if (this.active === active) this.close('renderer_crashed', active.openToken)
     })

@@ -1,5 +1,4 @@
-import type { PluginProtocolRequestLike } from '../plugin-protocol.ts'
-import type { PluginNoEgressProxy, PLUGIN_WEBRTC_IP_HANDLING_POLICY } from '../plugin-session-egress.ts'
+import type { PluginSession, PluginWebContents } from '../plugin-isolation.ts'
 import type { PluginPanelViewClosedEvent } from '#shared/types/plugin.ts'
 import type { PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import type { PluginUiMessageGuard } from '../plugin-ui-messages.ts'
@@ -25,30 +24,10 @@ export interface PluginPanelViewWebPreferences {
   devTools: false
 }
 
-export interface PluginPanelViewCancelableEvent {
-  preventDefault: () => void
-}
+export type PluginPanelViewSession = PluginSession
 
-export interface PluginPanelViewSession {
-  protocol: {
-    handle: (scheme: string, handler: (request: PluginProtocolRequestLike) => Response | Promise<Response>) => void | Promise<void>
-  }
-  webRequest: {
-    onBeforeRequest: (
-      filter: { urls: string[] },
-      listener: (details: { url: string; method?: string }, callback: (decision: { cancel: boolean }) => void) => void,
-    ) => void
-  }
-  setPermissionRequestHandler: (handler: (contents: unknown, permission: string, callback: (allowed: boolean) => void) => void) => void
-  setPermissionCheckHandler: (handler: (...args: unknown[]) => boolean) => void
-  setProxy: (config: PluginNoEgressProxy) => Promise<void>
-  on: (event: 'will-download', listener: (event: PluginPanelViewCancelableEvent) => void) => void
-}
-
-export interface PluginPanelViewWebContents {
-  setWebRTCIPHandlingPolicy: (policy: typeof PLUGIN_WEBRTC_IP_HANDLING_POLICY) => void
-  setWindowOpenHandler: (handler: () => { action: 'deny' }) => void
-  on: (event: string, listener: (event?: PluginPanelViewCancelableEvent) => void) => void
+export interface PluginPanelViewWebContents extends PluginWebContents {
+  on: PluginWebContents['on'] & ((event: 'render-process-gone' | 'destroyed', listener: () => void) => void)
   loadURL: (url: string) => Promise<void>
   send: (channel: string, ...args: unknown[]) => void
   destroy: () => void

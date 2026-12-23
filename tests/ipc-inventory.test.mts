@@ -54,22 +54,13 @@ test('renderer windows and plugin views explicitly retain Electron security defa
   for (const setting of [/webSecurity:\s*true/, /contextIsolation:\s*true/, /sandbox:\s*true/, /nodeIntegration:\s*false/]) assert.match(windowsSource, setting)
   assert.match(windowsSource, /secureRendererWindow\(window, deps\.page\.isTrustedUrl\)/)
 
-  assert.match(hostSource, /webSecurity:\s*true/)
-  assert.match(hostSource, /contextIsolation:\s*true/)
-  assert.match(hostSource, /sandbox:\s*true/)
-  assert.match(hostSource, /nodeIntegration:\s*false/)
-  assert.match(hostSource, /setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/)
-  assert.match(hostSource, /will-navigate/)
-  assert.match(hostSource, /will-redirect/)
-  assert.match(hostSource, /will-attach-webview/)
-
-  assert.match(panelViewSource, /webSecurity:\s*true/)
-  assert.match(panelViewSource, /setPermissionRequestHandler\([^\n]+callback\(false\)/)
-  assert.match(panelViewSource, /setPermissionCheckHandler\(\(\) => false\)/)
-  assert.match(panelViewSource, /will-download/)
-  assert.match(panelViewSource, /will-navigate/)
-  assert.match(panelViewSource, /will-redirect/)
-  assert.match(panelViewSource, /will-attach-webview/)
+  // 插件頁面的限制只有一份（行為測試在 plugin-isolation.test.mts）；兩個入口都必須套用，而且不能在之後蓋掉。
+  for (const source of [hostSource, panelViewSource]) {
+    assert.match(source, /\.\.\.PLUGIN_WEB_PREFERENCES,\n\s+partition/)
+    assert.match(source, /isolatePluginContents\(/)
+    assert.match(source, /this\.sessions\.isolate\(/)
+    assert.doesNotMatch(source, /webSecurity|contextIsolation|sandbox:|nodeIntegration|webviewTag|setPermission|setWindowOpenHandler|setProxy/)
+  }
 })
 
 test('plugin panel views keep a transparent native background so plugins can round their own corners', () => {
@@ -81,16 +72,10 @@ test('every non-default Electron session rejects permission requests and checks'
   const networkSessionStart = pluginSuiteSource.indexOf("session.fromPartition('plugin-network')")
   assert.notEqual(networkSessionStart, -1)
   const networkSession = pluginSuiteSource.slice(networkSessionStart, networkSessionStart + 1_200)
-  assert.match(networkSession, /setPermissionRequestHandler\([^\n]+callback\(false\)/)
-  assert.match(networkSession, /setPermissionCheckHandler\(\(\) => false\)/)
-
-  assert.match(hostSource, /pluginSession\.setPermissionRequestHandler\([^\n]+callback\(false\)/)
-  assert.match(hostSource, /pluginSession\.setPermissionCheckHandler\(\(\) => false\)/)
-  for (const source of [hostSource, panelViewSource]) {
-    assert.match(source, /pluginNoEgressProxy\(\)/)
-    assert.match(source, /setProxy\((await pluginNoEgressProxy\(\)|proxy)\)/)
-    assert.match(source, /setWebRTCIPHandlingPolicy\(PLUGIN_WEBRTC_IP_HANDLING_POLICY\)/)
-  }
+  assert.match(networkSession, /denySessionPermissions\(session\)/)
+  // 新增的分割區要來這裡登記，才不會漏掉限制。
+  const partitions = electronSources.filter(({ text }) => /fromPartition\(/.test(text)).map(({ file }) => file).sort()
+  assert.deepEqual(partitions, ['main/plugin-suite.ts', 'plugin-host-window.ts'])
   assert.match(mainSource, /defaultSession\.setPermissionCheckHandler\(\(\) => false\)/)
   assert.match(mainSource, /defaultSession\.setPermissionRequestHandler\([\s\S]{0,150}callback\(false\)/)
 })

@@ -29,6 +29,7 @@ import { PluginUiMessageGuard } from '../plugin-ui-messages.ts'
 import { createProcessControl } from '../port-inventory-process-control.ts'
 import { createPortInventory } from '../port-inventory.ts'
 import type { PresentationController } from '../presentation-controller.ts'
+import { denySessionPermissions } from '../plugin-isolation.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
 import { PanelThemeRuntime } from './panel-theme-runtime.ts'
 import type { PluginContexts } from './plugin-contexts.ts'
@@ -102,8 +103,7 @@ export interface PluginSuiteDeps {
 
 function createNetworkSession(deps: PluginSuiteDeps): Session {
   const session = deps.electron.session.fromPartition('plugin-network')
-  session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
-  session.setPermissionCheckHandler(() => false)
+  denySessionPermissions(session)
   session.webRequest.onBeforeSendHeaders((details, callback) => {
     callback({ requestHeaders: filterPluginRequestHeaders(details.requestHeaders) })
   })
