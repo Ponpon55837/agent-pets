@@ -18,7 +18,7 @@ import { OnboardingStore } from '../onboarding-state.ts'
 import { appUserDataPaths } from './app-user-data.ts'
 import { relaunchApp } from '../relaunch.ts'
 import { logMain } from '../diagnostics/main-log.ts'
-import { isValidPetId, createPluginSkinPetId, DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
+import { createPluginSkinPetId } from '#shared/utils/pet-id.ts'
 import { MAX_PET_IMAGE_BYTES, MAX_PET_JSON_BYTES, MAX_PET_UNCOMPRESSED_BYTES, MAX_PET_ZIP_BYTES, MAX_PET_ZIP_ENTRIES } from '../pet-file-limits.ts'
 import { sanitizePetId } from '../pet-id.ts'
 import { readRegularFileWithin, safeJoin } from '../regular-file.ts'
@@ -52,7 +52,6 @@ const MACOS_LOGIN_ITEMS_SETTINGS_URL = 'x-apple.systempreferences:com.apple.Logi
 export function createIpcHandlers(services: MainServices, options: { exit(code: number): void }): IpcHandlers {
   const { windows, dialogs, preferences, placement, presence, geometry, permission, plugins, growth, history, petCatalog, desktopShell } = services
   const onboardingStore = new OnboardingStore(appUserDataPaths().onboarding)
-  const activePetId = () => growth.progression()?.getActivePetId() ?? null
   const paths = createPathPicker(dialogs, () => windows.panel() ?? windows.pet())
   return {
     ...createPluginIpcHandlers(services),
@@ -136,12 +135,7 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
 
     appUpdate: createAppUpdateIpc(services.appUpdate),
 
-    progression: createProgressionIpc({
-      isProgressionPetId: (value): value is string => isValidPetId(value, 128),
-      setActiveProgressionPet: growth.setActivePet,
-      getProgressionStore: growth.progression,
-      getAchievementStore: growth.achievements,
-    }),
+    progression: createProgressionIpc({ growth }),
 
     growthMaintenance: createGrowthMaintenanceIpc({
       resetGrowth: growth.resetGrowth,
@@ -170,24 +164,16 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
       getPanelWindow: windows.panel,
       getHistoryStore: history.store,
       refreshLocalUsage: history.refreshLocalUsage,
-      currentHistorySummary: (projectId, rangeDays) => history.summary(activePetId() ?? DEFAULT_PET_ID, projectId, rangeDays),
+      currentHistorySummary: (projectId, rangeDays) => history.summary(growth.activePetId(), projectId, rangeDays),
       broadcastHistoryUpdated: services.historyBroadcast.updated,
       onHistoryCleared: () => pruneCorruptCopies(appUserDataPaths().history, 0),
       documentsPath: () => app.getPath('documents'),
-      joinPath: path.join,
       showSaveDialog: dialogs.showSaveDialog,
       writeJsonAtomic,
       writeTextFile: (filePath, text) => fs.writeFileSync(filePath, text, { encoding: 'utf8', mode: 0o600 }),
       revealPath: filePath => shell.showItemInFolder(filePath),
-      growthExport: petId => {
-        const progression = growth.progression()?.getSnapshot(petId)
-        const achievements = growth.achievements()?.getSnapshot(petId, progression).achievements ?? []
-        return {
-          progression: progression ?? null,
-          achievements: achievements.filter(item => item.unlocked).map(item => ({ id: item.id, unlockedAt: item.unlockedAt ?? null })),
-        }
-      },
-      activePetId,
+      growthExport: growth.exportSnapshot,
+      activePetId: growth.activePetId,
     }),
 
     integrations: createIntegrationIpc({

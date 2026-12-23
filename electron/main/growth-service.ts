@@ -4,9 +4,9 @@ import { createProgressionChangeGate, createVisibleSender } from '../ipc/progres
 import { IPC } from '#shared/ipc/contract.ts'
 import { broadcast, emit } from '../ipc/emit.ts'
 import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
-import type { AchievementUnlock } from '#shared/types/achievement.ts'
+import type { AchievementSnapshot, AchievementUnlock } from '#shared/types/achievement.ts'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
-import type { ProgressionAwardEvent, ProgressionEventResult, ProgressionSnapshot } from '#shared/types/progression.ts'
+import type { ProgressionAwardEvent, ProgressionEventResult, ProgressionInsights, ProgressionSnapshot } from '#shared/types/progression.ts'
 import type { GrowthResetResult } from '#shared/types/growth-maintenance.ts'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { DAY_MS } from '#shared/utils/time.ts'
@@ -46,17 +46,18 @@ export interface GrowthService {
   handleEvent(event: AgentStatusEvent): void
   activePetId(): string
   setActivePet(petId: string): ProgressionSnapshot | null
+  /** 省略寵物時取目前啟用的；儲存不可用時為 null。 */
+  insights(petId?: string): ProgressionInsights | null
+  achievementSnapshot(petId?: string): AchievementSnapshot | null
+  /** 歷史匯出裡的成長區段：只含已解鎖的成就。 */
+  exportSnapshot(petId: string): { progression: ProgressionSnapshot | null; achievements: Array<{ id: string; unlockedAt: number | null }> }
   syncLocalTokenUsage(records: readonly HistoryTokenUsageRecord[], retentionDays: number): void
   evaluateLocalTokens(): void
   reconcileFromHistory(): void
   resetGrowth(): GrowthResetResult
-  broadcastProgression(snapshot?: ProgressionSnapshot): void
-  broadcastProgressionIfChanged(snapshot: ProgressionSnapshot): void
-  broadcastProgressionAwards(result: ProgressionEventResult): void
-  broadcastAchievements(petId?: string): void
-  broadcastAchievementUnlock(unlock: AchievementUnlock): void
+  broadcastProgression(): void
+  broadcastAchievements(): void
   resyncProgression(window: GrowthWindow): void
-  logAchievementDiagnostic(label: string, error: unknown, extra?: unknown): void
   /** 釋放順序：progression close → 重試計時器 → achievement close。 */
   dispose(): void
 }
@@ -116,12 +117,24 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
     broadcast(deps.getWindows(), IPC.progression.onProgressionAwarded, payload)
   }
 
+  function achievementSnapshot(petId = activePetId()): AchievementSnapshot | null {
+    return achievementStore?.getSnapshot(petId, progressionStore?.getSnapshot(petId)) ?? null
+  }
+
+  function insights(petId = activePetId()): ProgressionInsights | null {
+    return progressionStore?.getInsights(petId) ?? null
+  }
+
+  function exportSnapshot(petId: string): ReturnType<GrowthService['exportSnapshot']> {
+    const achievements = achievementSnapshot(petId)?.achievements ?? []
+    return {
+      progression: progressionStore?.getSnapshot(petId) ?? null,
+      achievements: achievements.filter(item => item.unlocked).map(item => ({ id: item.id, unlockedAt: item.unlockedAt ?? null })),
+    }
+  }
+
   function broadcastAchievements(petId?: string): void {
-    const targetPet = petId ?? activePetId()
-    const snapshot = achievementStore?.getSnapshot(
-      targetPet,
-      progressionStore?.getSnapshot(targetPet),
-    )
+    const snapshot = achievementSnapshot(petId)
     if (!snapshot) return
     broadcast(deps.getWindows(), IPC.progression.onAchievementsUpdated, snapshot)
   }
@@ -323,17 +336,16 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
     handleEvent,
     activePetId,
     setActivePet,
+    insights,
+    achievementSnapshot,
+    exportSnapshot,
     syncLocalTokenUsage,
     evaluateLocalTokens,
     reconcileFromHistory,
     resetGrowth,
     broadcastProgression,
-    broadcastProgressionIfChanged,
-    broadcastProgressionAwards,
-    broadcastAchievements,
-    broadcastAchievementUnlock,
+    broadcastAchievements: () => broadcastAchievements(),
     resyncProgression,
-    logAchievementDiagnostic,
     dispose,
   }
 }

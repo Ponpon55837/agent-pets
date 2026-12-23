@@ -1,3 +1,4 @@
+import * as path from 'node:path'
 import type { BrowserWindow } from 'electron'
 import type { HistoryStore } from '../history.ts'
 import type { HistoryExportFormat, HistorySummary } from '#shared/types/history.ts'
@@ -5,7 +6,6 @@ import { t } from '../i18n.ts'
 import { historyDaysToCsv, historyExportFileName } from '../history/export-files.ts'
 import { isHistorySessionId, normalizeSessionQuery } from '../history/session-query.ts'
 import type { IpcGroupHandlers } from './register.ts'
-import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { isProjectId } from '#shared/types/id-patterns.ts'
 
 type HistoryExportDialogOptions = {
@@ -22,15 +22,14 @@ export interface HistoryIpcDependencies {
   refreshLocalUsage(): Promise<void>
   currentHistorySummary(projectId?: string, rangeDays?: number): HistorySummary | null
   broadcastHistoryUpdated(): void
-  onHistoryCleared?(): void
+  onHistoryCleared(): void
   documentsPath(): string
-  joinPath(...parts: string[]): string
   showSaveDialog(window: BrowserWindow | null, options: HistoryExportDialogOptions): Promise<{ canceled: boolean; filePath?: string }>
   writeJsonAtomic(filePath: string, value: unknown): void
-  activePetId(): string | null
+  activePetId(): string
   writeTextFile(filePath: string, text: string): void
   revealPath(filePath: string): void
-  growthExport?(petId: string): unknown
+  growthExport(petId: string): unknown
 }
 
 export function createHistoryIpc(deps: HistoryIpcDependencies): IpcGroupHandlers<'history'> {
@@ -62,7 +61,7 @@ export function createHistoryIpc(deps: HistoryIpcDependencies): IpcGroupHandlers
       const historyStore = deps.getHistoryStore()
       if (!historyStore) return { items: [], nextCursor: null }
       try {
-        return historyStore.listSessions(deps.activePetId() ?? DEFAULT_PET_ID, normalizeSessionQuery(query, Date.now()))
+        return historyStore.listSessions(deps.activePetId(), normalizeSessionQuery(query, Date.now()))
       } catch {
         return { items: [], nextCursor: null }
       }
@@ -72,7 +71,7 @@ export function createHistoryIpc(deps: HistoryIpcDependencies): IpcGroupHandlers
       const historyStore = deps.getHistoryStore()
       if (!historyStore || !isHistorySessionId(sessionId)) return null
       try {
-        return historyStore.getSessionDetail(deps.activePetId() ?? DEFAULT_PET_ID, sessionId)
+        return historyStore.getSessionDetail(deps.activePetId(), sessionId)
       } catch {
         return null
       }
@@ -83,7 +82,7 @@ export function createHistoryIpc(deps: HistoryIpcDependencies): IpcGroupHandlers
       if (!historyStore) return { ok: false, error: 'unavailable' }
       try {
         historyStore.clear()
-        deps.onHistoryCleared?.()
+        deps.onHistoryCleared()
         deps.broadcastHistoryUpdated()
         return { ok: true }
       } catch {
@@ -105,12 +104,12 @@ export function createHistoryIpc(deps: HistoryIpcDependencies): IpcGroupHandlers
         deps.refreshLocalUsage().catch(() => undefined),
         new Promise(resolve => setTimeout(resolve, EXPORT_SCAN_WAIT_MS)),
       ])
-      const petId = deps.activePetId() ?? DEFAULT_PET_ID
-      const exported = historyStore.getExport(petId, projectId, rangeDays, deps.growthExport?.(petId))
+      const petId = deps.activePetId()
+      const exported = historyStore.getExport(petId, projectId, rangeDays, deps.growthExport(petId))
       const defaultName = historyExportFileName(format, rangeDays, exported.summary.localDate, projectId)
       const saveOptions = {
         title: t('growth.exportTitle'),
-        defaultPath: deps.joinPath(deps.documentsPath(), defaultName),
+        defaultPath: path.join(deps.documentsPath(), defaultName),
         filters: format === 'csv'
           ? [{ name: 'CSV', extensions: ['csv'] }]
           : [{ name: 'JSON', extensions: ['json'] }],

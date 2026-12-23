@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
 import { createProgressionIpc } from '../electron/ipc/progression.ts'
+import { createGrowthService } from '../electron/main/growth-service.ts'
+import type { ProgressionStore } from '../electron/progression.ts'
 import type { AchievementStore } from '../electron/achievements.ts'
 import type { AchievementSnapshot } from '#shared/types/achievement.ts'
 import type { ProgressionInsights, ProgressionSnapshot } from '#shared/types/progression.ts'
@@ -26,12 +28,29 @@ test('progression IPC registration delegates validation and pet-scoped snapshots
   const { ipcMain, handlers } = createFakeIpcMain()
   const selectedPets: string[] = []
   const achievementSnapshots: string[] = []
-  registerIpc(ipcMain, ipcWindows, { progression: createProgressionIpc({
-    isProgressionPetId: (value): value is string => typeof value === 'string' && value.startsWith('pet-'),
-    setActiveProgressionPet: petId => { selectedPets.push(petId); return progressionSnapshot(petId) },
-    getProgressionStore: () => ({ getActivePetId: () => 'pet-active', getInsights: progressionInsights, getSnapshot: progressionSnapshot }),
-    getAchievementStore: () => fakeService<AchievementStore>({ getSnapshot: (petId: string) => { achievementSnapshots.push(petId); return achievementSnapshot(petId) } }),
-  }) })
+  const growth = createGrowthService({
+    history: () => null,
+    notifyUnlock: () => {},
+    getWindows: () => [],
+    openProgressionStore: () => fakeService<ProgressionStore>({
+      getActivePetId: () => 'pet-active',
+      getInsights: progressionInsights,
+      getSnapshot: progressionSnapshot,
+      setActivePet: (petId: string) => { selectedPets.push(petId); return progressionSnapshot(petId) },
+    }),
+    openAchievementStore: () => fakeService<AchievementStore>({
+      getSnapshot: (petId: string) => { achievementSnapshots.push(petId); return achievementSnapshot(petId) },
+      getGrowthResetAt: () => 0,
+    }),
+    achievementsEnabled: () => false,
+    logError: () => {},
+    logMain: () => {},
+  })
+  growth.startProgression()
+  growth.startAchievements()
+  selectedPets.length = 0
+  achievementSnapshots.length = 0
+  registerIpc(ipcMain, ipcWindows, { progression: createProgressionIpc({ growth }) })
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)
 
   assert.deepEqual([...handlers.keys()], [
@@ -41,13 +60,14 @@ test('progression IPC registration delegates validation and pet-scoped snapshots
     IPC.progression.initializeAchievements.channel,
   ])
   assert.deepEqual(await invoke(IPC.progression.initializeProgression.channel), progressionSnapshot('aang-airbender'))
-  assert.equal(await invoke(IPC.progression.initializeProgression.channel, 'not-a-pet'), null)
+  assert.equal(await invoke(IPC.progression.initializeProgression.channel, 'not a pet'), null)
   assert.deepEqual(await invoke(IPC.progression.setProgressionPet.channel, 'pet-next'), progressionSnapshot('pet-next'))
   assert.deepEqual(await invoke(IPC.progression.getProgressionInsights.channel), progressionInsights('pet-active'))
   assert.deepEqual(await invoke(IPC.progression.getProgressionInsights.channel, 'pet-other'), progressionInsights('pet-other'))
-  assert.equal(await invoke(IPC.progression.getProgressionInsights.channel, 'bad'), null)
+  assert.equal(await invoke(IPC.progression.getProgressionInsights.channel, '../bad'), null)
   assert.deepEqual(await invoke(IPC.progression.initializeAchievements.channel), achievementSnapshot('pet-active'))
-  assert.deepEqual(await invoke(IPC.progression.initializeAchievements.channel, 'invalid'), null)
+  assert.deepEqual(await invoke(IPC.progression.initializeAchievements.channel, 'in valid'), null)
   assert.deepEqual(selectedPets, ['aang-airbender', 'pet-next'])
-  assert.deepEqual(achievementSnapshots, ['pet-active'])
+  // setActivePet 也會推播成就，所以每次選寵物各查一次。
+  assert.deepEqual(achievementSnapshots, ['aang-airbender', 'pet-next', 'pet-active'])
 })
