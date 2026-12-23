@@ -47,7 +47,7 @@ const MACOS_LOGIN_ITEMS_SETTINGS_URL = 'x-apple.systempreferences:com.apple.Logi
 
 /** 把服務接到契約表；漏掉任何一個成員都無法編譯。 */
 export function createIpcHandlers(services: MainServices, options: { exit(code: number): void }): IpcHandlers {
-  const { windows, dialogs, preferences, placement, presence, geometry, permission, plugins, growth, history, petCatalog, desktopShell } = services
+  const { windows, dialogs, preferences, placement, presence, geometry, permission, plugins, growth, history, petCatalog } = services
   const onboardingStore = new OnboardingStore(appUserDataPaths().onboarding)
   const paths = createPathPicker(dialogs, () => windows.panel() ?? windows.pet())
   return {
