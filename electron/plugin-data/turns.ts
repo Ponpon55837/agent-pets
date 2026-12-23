@@ -27,7 +27,7 @@ export interface TurnEnd {
 
 /** 先結束、再開始；兩個欄位都沒有代表只延續進行中的回合。 */
 interface TurnRule {
-  readonly close?: PluginTurnOutcome | 'discard'
+  readonly close?: PluginTurnOutcome
   /** 沒有進行中的回合也記一列。 */
   readonly closeUnseen?: true
   /** 沒有進行中的回合也重新起算 GRACE。 */
@@ -49,19 +49,19 @@ const RULE_BY_STATE: ReadonlyMap<AgentState, TurnRule> = new Map<AgentState, Tur
   ['waiting-input', {}],
 ])
 
-const RULE_BY_EVENT: ReadonlyMap<string, TurnRule | 'ignore'> = new Map<string, TurnRule | 'ignore'>([
+// 自動壓縮會在回合中觸發 SessionStart；閒置時也可能壓縮。兩者都不開始也不結束回合。
+const RULE_BY_EVENT: ReadonlyMap<string, TurnRule> = new Map<string, TurnRule>([
   ['UserPromptSubmit/thinking', { close: 'interrupted', open: 'always' }],
-  // 自動壓縮會在回合中觸發 SessionStart。
-  ['SessionStart/idle', 'ignore'],
-  // idle 只來自手動壓縮：壓縮不是回合。
-  ['PostCompact/idle', { close: 'discard' }],
+  ['SessionStart/idle', {}],
+  ['PreCompact/thinking', {}],
+  ['PostCompact/thinking', {}],
+  ['PostCompact/idle', {}],
 ])
 
 interface SessionTurns {
   agent: PluginTurn['agent']
   /** 進行中的回合；startSeen 為 false 時 openedAt 只是第一次看到它的時間。 */
   turn: { openedAt: number, startSeen: boolean } | null
-  state: AgentState
   lastAt: number
   graceFrom: number
   /** 確知它目前沒在跑，所以下一個進行中事件就是開始。 */
@@ -93,7 +93,6 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
     const session = sessions.get(key) ?? {
       agent: event.adapterId === 'generic-http' ? 'other' : familyOfSource(event.source) ?? 'other',
       turn: null,
-      state: event.state,
       lastAt: event.timestamp,
       graceFrom: Number.NEGATIVE_INFINITY,
       // 靜默超過任何狀態的期限，等於沒有回合在跑。
@@ -106,14 +105,10 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
 
   function evict(): void {
     if (sessions.size <= TURN_SESSION_LIMIT) return
-    for (const [key, session] of sessions) {
-      if (session.turn) continue
-      sessions.delete(key)
-      return
-    }
-    sessions.delete(sessions.keys().next().value!)
-    // 丟掉的回合還在跑，它的下一個事件不能被當成新的開始。
-    listeningSince = now()
+    const [key, oldest] = sessions.entries().next().value!
+    sessions.delete(key)
+    // 丟掉的回合可能還在跑，它的下一個事件不能被當成新的開始。
+    if (oldest.turn) listeningSince = now()
   }
 
   function addRow(session: SessionTurns, outcome: PluginTurnOutcome, endedAt: number): void {
@@ -123,8 +118,8 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
     if (rows.length > PLUGIN_TURN_LIMIT) rows.shift()
   }
 
-  function finish(session: SessionTurns, outcome: PluginTurnOutcome | 'discard', endedAt: number): void {
-    if (outcome !== 'discard') addRow(session, outcome, endedAt)
+  function finish(session: SessionTurns, outcome: PluginTurnOutcome, endedAt: number): void {
+    addRow(session, outcome, endedAt)
     session.turn = null
     session.atRest = true
   }
@@ -134,7 +129,8 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
     const inGrace = Math.abs(receivedAt - session.graceFrom) <= TURN_GRACE_MS
     if (rule.close) {
       const counted = session.turn !== null || (rule.closeUnseen && !inGrace)
-      if (counted) finish(session, rule.close, at)
+      // 新提示代表上一回合早就停了，只知道最後一次看到它動是什麼時候。
+      if (counted) finish(session, rule.close, rule.open ? session.lastAt : at)
       if (counted || rule.restartGrace) session.graceFrom = receivedAt
       session.atRest = true
     }
@@ -152,22 +148,14 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
     record(event) {
       if (isIntegrationTestEvent(event) || event.sessionId === 'unknown') return
       const rule = RULE_BY_EVENT.get(`${event.originalEvent}/${event.state}`) ?? RULE_BY_STATE.get(event.state)
-      const known = sessions.get(keyOf(event))
+      if (!rule) return
       const previousSeq = latestSeq
-      if (known?.turn && event.timestamp - known.lastAt > AGENT_STATE_POLICY[known.state].quiet.afterMs) {
-        finish(known, 'interrupted', known.lastAt)
-        known.graceFrom = known.lastAt
-        known.atRest = false
-      }
-      if (rule && rule !== 'ignore') {
-        const session = sessionFor(event)
-        // 時鐘往回調時不倒退，同一個 session 的回合才不會重疊。
-        const at = Math.max(session.lastAt, event.timestamp)
-        apply(session, rule, at, event.timestamp)
-        session.state = event.state
-        session.lastAt = at
-        evict()
-      }
+      const session = sessionFor(event)
+      // 時鐘往回調時不倒退，同一個 session 的回合才不會重疊。
+      const at = Math.max(session.lastAt, event.timestamp)
+      apply(session, rule, at, event.timestamp)
+      session.lastAt = at
+      evict()
       notifyIfAdded(previousSeq)
     },
     end(target, { reason, endedAt }) {

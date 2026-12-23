@@ -3,6 +3,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { PLUGIN_HOST_WORKER_SOURCE } from '../electron/plugin-host-assets.ts'
 import { createPluginPanelPublicApi } from '../electron/plugin-panel-view-bridge.ts'
+import { invalid } from './support/invalid.mts'
 
 type Listen = (listener: (...values: unknown[]) => void) => () => void
 interface Api {
@@ -50,8 +51,8 @@ test('worker listeners get only their topic and nothing but the fact that it cha
 test('subscribing without the permission or without a function fails at once', async () => {
   const { api } = await worker(['usage'])
   assert.throws(() => api.quota.onChange(() => {}), { code: 'not_permitted' })
-  assert.throws(() => api.usage.onChange('x' as never), { code: 'invalid_request' })
-  assert.throws(() => api.locale.onDidChange(null as never), { code: 'invalid_request' })
+  assert.throws(() => api.usage.onChange(invalid('x')), { code: 'invalid_request' })
+  assert.throws(() => api.locale.onDidChange(invalid(null)), { code: 'invalid_request' })
 })
 
 test('an omitted cursor is sent as no argument', async () => {

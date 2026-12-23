@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AGENT_STATE_POLICY, INTEGRATION_TEST_EVENT, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
+import { INTEGRATION_TEST_EVENT, type AgentState, type AgentStatusEvent } from '#shared/types/agent.ts'
 import { PLUGIN_TURN_LIMIT, type PluginTurn, type PluginTurnResult } from '#shared/types/plugin-data.ts'
 import { createTurnLedger, TURN_GRACE_MS, TURN_SESSION_LIMIT, type TurnLedger } from '../electron/plugin-data/turns.ts'
 import { TURN_END_EVENT } from '../electron/main/turn-end-watcher.ts'
@@ -78,7 +78,11 @@ test('Claude: automatic compaction stays inside the turn; manual compaction is n
   h.send(51, 'idle', 'PostCompact')
   h.send(52, 'thinking', 'PreCompact')
   h.send(60, 'idle', TURN_END_EVENT)
-  assert.deepEqual(h.turns(), [['success', 0, 30]])
+  h.send(70, 'thinking', 'PreCompact')
+  h.send(71, 'thinking', 'PostCompact')
+  h.send(80, 'thinking', 'UserPromptSubmit')
+  h.send(90, 'success', 'Stop')
+  assert.deepEqual(h.turns(), [['success', 0, 30], ['success', 80, 90]], 'nor is compaction while idle')
 })
 
 test('SessionEnd interrupts a running turn, and later stragglers do not reopen or duplicate it', () => {
@@ -114,7 +118,7 @@ test('a new prompt always starts a turn, even right after the last one or over a
   h.send(6, 'thinking', 'UserPromptSubmit')
   h.send(9, 'thinking', 'UserPromptSubmit')
   h.send(12, 'success', 'Stop')
-  assert.deepEqual(h.turns(), [['success', 0, 3], ['success', 4, 5], ['interrupted', 6, 9], ['success', 9, 12]])
+  assert.deepEqual(h.turns(), [['success', 0, 3], ['success', 4, 5], ['interrupted', 6, 6], ['success', 9, 12]])
 })
 
 test('OpenCode: idle is the normal end, and an error followed by idle is one failed turn', () => {
@@ -167,22 +171,20 @@ test('waiting for input neither starts nor ends a turn', () => {
   assert.deepEqual(h.turns(), [['success', 20, 870]])
 })
 
-test('a turn that was silent past the limit of its state is interrupted at its last event', () => {
+test('however long a tool or a permission takes, it stays one turn; a turn that never ended stops at its last event', () => {
   for (const state of ['thinking', 'tool-running', 'waiting-permission', 'waiting-input'] as const) {
-    const limit = AGENT_STATE_POLICY[state].quiet.afterMs / SECOND
-    const kept = harness()
-    kept.send(0, 'thinking', 'UserPromptSubmit')
-    kept.send(1, state)
-    kept.send(1 + limit, 'success', 'Stop')
-    assert.deepEqual(kept.turns(), [['success', 0, 1 + limit]], state)
-
-    const late = harness()
-    late.send(0, 'thinking', 'UserPromptSubmit')
-    late.send(1, state)
-    late.send(1 + limit + 1, 'tool-running', 'PreToolUse')
-    late.send(1 + limit + 2, 'success', 'Stop')
-    assert.deepEqual(late.turns(), [['interrupted', 0, 1], ['success', null, 1 + limit + 2]], state)
+    const h = harness()
+    h.send(0, 'thinking', 'UserPromptSubmit')
+    h.send(1, state)
+    h.send(9_000, 'thinking', 'PostToolUse')
+    h.send(9_001, 'success', 'Stop')
+    assert.deepEqual(h.turns(), [['success', 0, 9_001]], state)
   }
+  const killed = harness()
+  killed.send(0, 'thinking', 'UserPromptSubmit')
+  killed.send(5, 'tool-running', 'PreToolUse')
+  killed.send(90_000, 'thinking', 'UserPromptSubmit')
+  assert.deepEqual(killed.turns(), [['interrupted', 0, 5]])
 })
 
 test('a start counts as seen only when the session was known to be at rest just before', () => {
@@ -252,7 +254,7 @@ test('list treats the cursor as untrusted and pages from it', () => {
   assert.notEqual(all(harness().ledger).epoch, epoch)
 })
 
-test('only the newest rows and a bounded number of sessions are kept, running turns last', () => {
+test('only the newest rows and a bounded number of the most recent sessions are kept', () => {
   const h = harness()
   for (let index = 0; index < PLUGIN_TURN_LIMIT + 5; index += 1) h.send(index * 10, 'success', 'Stop')
   const result = all(h.ledger)
@@ -278,11 +280,11 @@ test('only the newest rows and a bounded number of sessions are kept, running tu
   used.send(2, 'success', 'Stop')
   assert.equal(used.turns().length, 1, 'a session that was just used is not the one to forget')
 
-  const running = harness()
-  running.send(0, 'thinking', 'UserPromptSubmit')
-  fill(running, TURN_SESSION_LIMIT * 2, 'idle')
-  running.send(2, 'success', 'Stop')
-  assert.deepEqual(running.turns(), [['success', 0, 2]])
+  const abandoned = harness()
+  fill(abandoned, TURN_SESSION_LIMIT, 'thinking', 'UserPromptSubmit')
+  abandoned.send(10, 'success', 'Stop')
+  abandoned.send(11, 'success', 'Stop')
+  assert.equal(abandoned.turns().length, 1, 'turns that never ended do not push out the session in use')
 
   const crowded = harness()
   crowded.send(-3_600, 'thinking', 'UserPromptSubmit', { sessionId: 'other' })

@@ -168,3 +168,11 @@ test('without plugin services the snapshot is unavailable, and clear forgets eve
   h.state.ready = false
   assert.deepEqual(await h.contexts.panelSnapshot(), { ok: false, error: 'plugin_service_unavailable' })
 })
+
+test('a worker is told exactly the data topics its manifest declares', async t => {
+  const h = setup(t)
+  h.install('demo-one', { permissions: { turns: true, usage: true, storage: true } })
+  h.install('demo-two')
+  await h.contexts.refresh()
+  assert.deepEqual(h.contexts.hostDescriptors().map(({ id, dataTopics }) => [id, dataTopics]), [['demo-one', ['usage', 'turns']], ['demo-two', []]])
+})

@@ -3,6 +3,8 @@ import { IPC } from '#shared/ipc/contract.ts'
 import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
 import { readPluginQuota } from '../plugin-data/quota.ts'
 import { createPluginDataSignals } from '../plugin-data/signals.ts'
+import { createTurnLedger } from '../plugin-data/turns.ts'
+import { createPluginUsageReader } from '../plugin-data/usage.ts'
 import { quotaService } from '../quota.ts'
 import { createQuotaReadings } from '../quota/readings.ts'
 import { join, resolve } from 'node:path'
@@ -343,10 +345,12 @@ export function createMainServices(options: MainServicesOptions) {
     logError,
   })
   const pluginSignals = createPluginDataSignals(topic => plugins.suite()?.announceData(topic))
+  const turns = createTurnLedger({ now: Date.now, onChanged: () => pluginSignals.changed('turns') })
+  const usage = createPluginUsageReader({ history: () => history.store(), logError })
   const readPluginData: Record<PluginDataTopic, (query: unknown) => unknown> = {
-    usage: () => ({ ok: false, error: 'host_unavailable' }),
+    usage: usage.query,
     quota: () => readPluginQuota({ latest: quotaService.latest, read: quota.read, now: Date.now }),
-    turns: () => ({ ok: false, error: 'host_unavailable' }),
+    turns: turns.list,
   }
 
   const plugins = createPluginService({
@@ -429,7 +433,13 @@ export function createMainServices(options: MainServicesOptions) {
     projectRouting: projectRouting.store,
     pruneProgression: () => growth.progression()?.pruneStaleActivity(),
     databasePath: () => paths().history,
-    openStore: databasePath => new HistoryStore(databasePath),
+    openStore: databasePath => {
+      const onUsageChanged = () => pluginSignals.changed('usage')
+      const store = new HistoryStore(databasePath, { onUsageChanged })
+      // 開庫前讀不到用量；重試或復原成功後要讓插件重讀。
+      onUsageChanged()
+      return store
+    },
     createLocalUsageReader: readerOptions => new LocalUsageReader(readerOptions),
     homeDir: () => app.getPath('home'),
     configDirs: () => {
@@ -468,12 +478,14 @@ export function createMainServices(options: MainServicesOptions) {
       hasTranscript: familyHasTranscript,
       locate: locateTranscript,
       probe: probeTranscript,
+      onTurnEnd: turns.end,
     },
     normalize: normalizeEvent,
     consumers: [
       { name: 'Session jump', handle: event => sessionJump.record(event, takeSessionJumpContext(event)) },
       { name: 'Desktop notification', handle: desktopShell.handleEvent },
       { name: 'Growth', handle: growth.handleEvent },
+      { name: 'Plugin turns', handle: turns.record },
       // Same-turn events share one SQLite commit; the broadcast is coalesced too.
       { name: 'History', handle: event => history.store()?.queueEvent(event, event.routedPetId ?? growth.activePetId(), historyBroadcast.updated) },
     ],
