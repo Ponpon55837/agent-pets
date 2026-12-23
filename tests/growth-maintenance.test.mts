@@ -13,7 +13,7 @@ import {
   createGrowthMaintenanceIpc,
 } from '../electron/ipc/growth-maintenance.ts'
 import { createDbMaintenanceService } from '../electron/main/db-maintenance-service.ts'
-import { createGrowthService, type GrowthState } from '../electron/main/growth-service.ts'
+import { createGrowthService } from '../electron/main/growth-service.ts'
 import { ProgressionStore } from '../electron/progression.ts'
 import { SqliteBusyError, sqliteFootprintBytes } from '../electron/storage/sqlite.ts'
 import { GROWTH_RESET_TOKEN_TTL_MS, type GrowthResetResult } from '#shared/types/growth-maintenance.ts'
@@ -57,22 +57,15 @@ function harness(t: { after(fn: () => void): void }, options: { now?: () => numb
   return { directory, paths, progression, achievements, history, now, setNow: (v: number) => { clock = v }, tick: (ms: number) => { clock += ms } }
 }
 
-function growthOf(h: ReturnType<typeof harness>, sent: Array<[string, unknown]> = [], logged: string[] = []) {
-  const state = {
-    progressionStore: h.progression,
-    achievementStore: h.achievements,
-    achievementStoreRetryTimer: null,
-    achievementStoreRetryAttempt: 0,
-    historyStore: h.history,
-    desktopNotifications: null,
-  } as unknown as GrowthState
+function growthOf(h: ReturnType<typeof harness>, sent: Array<[string, unknown]> = [], logged: string[] = [], withAchievements = true) {
   const window = {
     isDestroyed: () => false,
     isVisible: () => true,
     webContents: { send: (channel: string, payload?: unknown) => { sent.push([channel, payload]) } },
   }
   const service = createGrowthService({
-    state,
+    history: () => h.history,
+    notifyUnlock: () => undefined,
     getWindows: () => [window, window],
     openProgressionStore: () => h.progression,
     openAchievementStore: () => h.achievements,
@@ -81,7 +74,10 @@ function growthOf(h: ReturnType<typeof harness>, sent: Array<[string, unknown]> 
     logMain: (_level, _channel, message) => { logged.push(message) },
     now: h.now,
   })
-  return { service, state }
+  service.startProgression()
+  if (withAchievements) service.startAchievements()
+  sent.length = 0
+  return { service }
 }
 
 function seed(h: ReturnType<typeof harness>, sessions = 3): void {
@@ -165,8 +161,7 @@ test('growth service reset reports failure, changes nothing, and broadcasts only
 test('growth service reset is unavailable when a store is missing and touches nothing', t => {
   const h = harness(t)
   seed(h)
-  const { service, state } = growthOf(h)
-  ;(state as { achievementStore: unknown }).achievementStore = null
+  const { service } = growthOf(h, [], [], false)
   assert.deepEqual(service.resetGrowth(), { ok: false, error: 'unavailable' })
   assert.ok(h.progression.getSnapshot('pet-a').totalXp > 0)
 })

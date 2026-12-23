@@ -6,8 +6,9 @@ import { IPC } from '#shared/ipc/contract.ts'
 import { ipcInventoryRows, renderIpcInventory } from '../scripts/generate-ipc-inventory.mjs'
 
 const mainSource = readFileSync(path.resolve('electron/main.ts'), 'utf8')
-const runtimeSource = readFileSync(path.resolve('electron/main/runtime.ts'), 'utf8')
-const pluginRuntimeSource = readFileSync(path.resolve('electron/main/plugin-runtime.ts'), 'utf8')
+const windowsSource = readFileSync(path.resolve('electron/main/desktop-windows.ts'), 'utf8')
+const servicesSource = readFileSync(path.resolve('electron/main/services.ts'), 'utf8')
+const pluginSuiteSource = readFileSync(path.resolve('electron/main/plugin-suite.ts'), 'utf8')
 const hostSource = readFileSync(path.resolve('electron/plugin-host-window.ts'), 'utf8')
 const panelViewSource = readFileSync(path.resolve('electron/plugin-panel-view.ts'), 'utf8')
 const pluginUiPreloadSource = readFileSync(path.resolve('electron/plugin-ui-preload.ts'), 'utf8')
@@ -46,13 +47,12 @@ test('growth reset and database maintenance IPC are panel-only', () => {
 
 test('renderer windows and plugin views explicitly retain Electron security defaults', () => {
   assert.ok(mainSource.split('\n').length < 1_200)
-  assert.equal((runtimeSource.match(/new BrowserWindow\(/g) ?? []).length, 2)
-  assert.equal((runtimeSource.match(/webSecurity:\s*true/g) ?? []).length, 2)
-  assert.equal((runtimeSource.match(/contextIsolation:\s*true/g) ?? []).length, 2)
-  assert.equal((runtimeSource.match(/sandbox:\s*true/g) ?? []).length, 2)
-  assert.equal((runtimeSource.match(/nodeIntegration:\s*false/g) ?? []).length, 2)
-  assert.match(runtimeSource, /secureRendererWindow\(mainState\.petWindow\)/)
-  assert.match(runtimeSource, /secureRendererWindow\(mainState\.panelWindow\)/)
+  // 寵物與面板共用同一份安全設定（行為測試在 desktop-windows.test.mts）。
+  const creators = electronSources.filter(({ text }) => /new BrowserWindow\(/.test(text)).map(({ file }) => file).sort()
+  assert.deepEqual(creators, ['main/services.ts', 'plugin-host-window.ts'])
+  assert.match(servicesSource, /createWindow: windowOptions => new BrowserWindow\(windowOptions\)/)
+  for (const setting of [/webSecurity:\s*true/, /contextIsolation:\s*true/, /sandbox:\s*true/, /nodeIntegration:\s*false/]) assert.match(windowsSource, setting)
+  assert.match(windowsSource, /secureRendererWindow\(window, deps\.page\.isTrustedUrl\)/)
 
   assert.match(hostSource, /webSecurity:\s*true/)
   assert.match(hostSource, /contextIsolation:\s*true/)
@@ -73,14 +73,14 @@ test('renderer windows and plugin views explicitly retain Electron security defa
 })
 
 test('plugin panel views keep a transparent native background so plugins can round their own corners', () => {
-  assert.match(pluginRuntimeSource, /createView: options => \{\s+const view = deps\.createWebContentsView\(options\)[\s\S]{0,200}view\.setBackgroundColor\('#00000000'\)/)
-  assert.match(runtimeSource, /createWebContentsView: options => new WebContentsView\(options\)/)
+  assert.match(pluginSuiteSource, /createView: options => \{\s+const view = deps\.createWebContentsView\(options\)[\s\S]{0,200}view\.setBackgroundColor\('#00000000'\)/)
+  assert.match(servicesSource, /createWebContentsView: viewOptions => new WebContentsView\(viewOptions\)/)
 })
 
 test('every non-default Electron session rejects permission requests and checks', () => {
-  const networkSessionStart = pluginRuntimeSource.indexOf("const pluginNetworkSession = session.fromPartition('plugin-network')")
+  const networkSessionStart = pluginSuiteSource.indexOf("session.fromPartition('plugin-network')")
   assert.notEqual(networkSessionStart, -1)
-  const networkSession = pluginRuntimeSource.slice(networkSessionStart, networkSessionStart + 1_200)
+  const networkSession = pluginSuiteSource.slice(networkSessionStart, networkSessionStart + 1_200)
   assert.match(networkSession, /setPermissionRequestHandler\([^\n]+callback\(false\)/)
   assert.match(networkSession, /setPermissionCheckHandler\(\(\) => false\)/)
 

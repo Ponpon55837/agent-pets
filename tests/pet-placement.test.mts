@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
+import type { Display } from 'electron'
 import { fakeBrowserWindow, fakeDisplay, fakeWebContents } from './support/fake-electron.mts'
 import { IPC } from '#shared/ipc/contract.ts'
-import { createPetWindowModeService, type PetWindowModeServiceState } from '../electron/main/pet-window-mode-service.ts'
+import { createPetPlacement, WALK_PERSIST_DELAY_MS } from '../electron/main/pet-placement.ts'
+import { fakeWindowPair } from './support/window-pair.mts'
 import { EDGE_DWELL_MS, EDGE_REDOCK_AFTER_MS, edgeWindowBounds, miniWindowBounds, type WindowBounds } from '../electron/pet-window-mode.ts'
 
 const workArea = { x: 0, y: 0, width: 1920, height: 1080 }
 const display = fakeDisplay(7, { ...workArea }, { ...workArea })
 const centre: WindowBounds = { x: 800, y: 500, width: 260, height: 350 }
+const fallbackSize = { width: 250, height: 232 }
 const leftEdge: WindowBounds = { x: 0, y: 500, width: 260, height: 350 }
 
 function fakeWindow(label: string, log: string[], bounds: WindowBounds) {
@@ -31,55 +34,44 @@ function fakeWindow(label: string, log: string[], bounds: WindowBounds) {
   }
 }
 
-function setup(t: TestContext, options: { bounds?: WindowBounds; edgeModeEnabled?: boolean; permissionPending?: boolean } = {}) {
+function setup(t: TestContext, options: { bounds?: WindowBounds; edgeModeEnabled?: boolean; permissionPending?: boolean; displays?: Display[] } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
   const log: string[] = []
   const pet = fakeWindow('pet', log, options.bounds ?? centre)
   const panel = fakeWindow('panel', log, { x: 0, y: 0, width: 400, height: 600 })
   const writes: unknown[] = []
-  const flags = { edgeModeEnabled: options.edgeModeEnabled ?? true, permissionPending: options.permissionPending ?? false }
+  const flags = { edgeModeEnabled: options.edgeModeEnabled ?? true, permissionPending: options.permissionPending ?? false, dragging: false }
   let cursor = { x: 5, y: 5 }
   let cursorReads = 0
-  const state: PetWindowModeServiceState = {
-    petWindow: fakeBrowserWindow(pet),
-    panelWindow: fakeBrowserWindow(panel),
-    dragPollHandle: null,
-    shimejiPersistHandle: null,
-    petWindowMode: 'normal',
-    petWindowEdge: null,
-    normalPetBounds: null,
-    edgeRestoreBounds: null,
-    edgeDwellHandle: null,
-    edgeDwellCandidate: null,
-  }
-  const service = createPetWindowModeService({
-    state,
+  const service = createPetPlacement({
+    windows: fakeWindowPair({ pet: fakeBrowserWindow(pet), panel: fakeBrowserWindow(panel) }),
     screen: {
       getDisplayMatching: () => display,
-      getAllDisplays: () => [display],
+      getAllDisplays: () => options.displays ?? [display],
       getPrimaryDisplay: () => display,
       getCursorScreenPoint: () => { cursorReads += 1; return cursor },
     },
     writeWindowState: value => { writes.push(value); log.push('writeWindowState') },
     edgeModeEnabled: () => flags.edgeModeEnabled,
     hasActivePermissionRequests: () => flags.permissionPending,
+    isDragging: () => flags.dragging,
     repositionPanel: () => log.push('repositionPanel'),
     onVisibilityChanged: () => log.push('visibilityChanged'),
     onModeApplied: () => log.push('modeApplied'),
   })
   t.after(() => service.dispose())
   return {
-    service, state, pet, panel, log, writes, flags,
+    service, pet, panel, log, writes, flags,
     setCursor: (point: { x: number; y: number }) => { cursor = point },
     cursorReads: () => cursorReads,
   }
 }
 
 test('mini mode keeps the normal bounds and runs the mode-change side effects in order', t => {
-  const { service, state, pet, log, writes } = setup(t)
+  const { service, pet, log, writes } = setup(t)
   service.setMode('mini')
-  assert.equal(state.petWindowMode, 'mini')
-  assert.deepEqual(state.normalPetBounds, centre)
+  assert.equal(service.mode(), 'mini')
+  assert.deepEqual(service.normalBounds(), centre)
   assert.deepEqual(pet.getBounds(), miniWindowBounds(centre, workArea))
   assert.deepEqual(log, [
     'pet.ignoreMouse:false',
@@ -100,79 +92,79 @@ test('mini mode keeps the normal bounds and runs the mode-change side effects in
     normalBounds: centre,
   })
   service.toggleMini()
-  assert.equal(state.petWindowMode, 'normal')
+  assert.equal(service.mode(), 'normal')
   assert.deepEqual(pet.getBounds(), centre)
 })
 
 test('a pending permission request keeps the pet full size', t => {
-  const { service, state } = setup(t, { permissionPending: true })
+  const { service } = setup(t, { permissionPending: true })
   service.setMode('mini')
-  assert.equal(state.petWindowMode, 'normal')
+  assert.equal(service.mode(), 'normal')
 })
 
 test('edge mode falls back to normal when the preference is off', t => {
-  const { service, state } = setup(t, { bounds: leftEdge, edgeModeEnabled: false })
-  service.applyEdgeBounds('left')
-  assert.equal(state.petWindowMode, 'normal')
-  assert.equal(state.petWindowEdge, null)
+  const { service } = setup(t, { bounds: leftEdge, edgeModeEnabled: false })
+  service.applyMode({ mode: 'edge', edge: 'left' })
+  assert.equal(service.mode(), 'normal')
+  assert.equal(service.modeState().edge, undefined)
 })
 
 test('resting against an edge docks after the dwell and expands back to the exact bounds', t => {
-  const { service, state, pet } = setup(t, { bounds: leftEdge })
+  const { service, pet } = setup(t, { bounds: leftEdge })
   service.scheduleEdgeDwell()
-  assert.deepEqual(state.edgeDwellCandidate, { displayId: display.id, edge: 'left' })
   t.mock.timers.tick(EDGE_DWELL_MS - 1)
-  assert.equal(state.petWindowMode, 'normal')
+  assert.equal(service.mode(), 'normal')
   t.mock.timers.tick(1)
-  assert.equal(state.petWindowMode, 'edge')
-  assert.equal(state.petWindowEdge, 'left')
-  assert.deepEqual(state.edgeRestoreBounds, leftEdge)
+  assert.equal(service.mode(), 'edge')
+  assert.equal(service.modeState().edge, 'left')
+  assert.deepEqual(service.normalBounds(), leftEdge)
   assert.deepEqual(pet.getBounds(), edgeWindowBounds(leftEdge, workArea, 'left'))
   assert.deepEqual(service.modeState(), { mode: 'edge', edge: 'left' })
   service.setMode('normal')
   assert.deepEqual(pet.getBounds(), leftEdge)
-  assert.equal(state.edgeRestoreBounds, null)
   assert.deepEqual(service.modeState(), { mode: 'normal' })
 })
 
 test('moving away from the edge before the dwell ends cancels the dock', t => {
-  const { service, state, pet } = setup(t, { bounds: leftEdge })
+  const { service, pet } = setup(t, { bounds: leftEdge })
   service.scheduleEdgeDwell()
   pet.move(centre)
   t.mock.timers.tick(EDGE_DWELL_MS)
-  assert.equal(state.petWindowMode, 'normal')
-  assert.equal(state.edgeDwellHandle, null)
-  assert.equal(state.edgeDwellCandidate, null)
+  assert.equal(service.mode(), 'normal')
+  pet.move(leftEdge)
+  t.mock.timers.tick(EDGE_DWELL_MS * 2)
+  assert.equal(service.mode(), 'normal')
 })
 
 test('away from every edge no dwell is scheduled', t => {
-  const { service, state } = setup(t)
+  const { service, pet } = setup(t)
   service.scheduleEdgeDwell()
-  assert.equal(state.edgeDwellHandle, null)
+  pet.move(leftEdge)
+  t.mock.timers.tick(EDGE_DWELL_MS * 2)
+  assert.equal(service.mode(), 'normal')
 })
 
 test('after a hover-expand the pet re-docks once the cursor stays away', t => {
-  const { service, state, setCursor } = setup(t, { bounds: leftEdge })
+  const { service, setCursor } = setup(t, { bounds: leftEdge })
   setCursor({ x: 1500, y: 100 })
   service.scheduleEdgeRedock()
   t.mock.timers.tick(400)
   t.mock.timers.tick(EDGE_REDOCK_AFTER_MS)
-  assert.ok(state.edgeDwellHandle, 'the re-dock hands over to the dwell timer')
+  assert.equal(service.mode(), 'normal', 'the re-dock hands over to the dwell timer')
   t.mock.timers.tick(EDGE_DWELL_MS)
-  assert.equal(state.petWindowMode, 'edge')
+  assert.equal(service.mode(), 'edge')
 })
 
 test('a cursor over the pet keeps it expanded', t => {
-  const { service, state, setCursor } = setup(t, { bounds: leftEdge })
+  const { service, setCursor } = setup(t, { bounds: leftEdge })
   setCursor({ x: 10, y: 600 })
   service.scheduleEdgeRedock()
   t.mock.timers.tick(400 * 10)
-  assert.equal(state.edgeDwellHandle, null)
-  assert.equal(state.petWindowMode, 'normal')
+  assert.equal(service.mode(), 'normal')
 })
 
 test('dispose stops the re-dock poll and the dwell timer', t => {
-  const { service, state, setCursor, cursorReads } = setup(t, { bounds: leftEdge })
+  const { service, setCursor, cursorReads } = setup(t, { bounds: leftEdge })
   setCursor({ x: 1500, y: 100 })
   service.scheduleEdgeRedock()
   t.mock.timers.tick(400)
@@ -183,65 +175,66 @@ test('dispose stops the re-dock poll and the dwell timer', t => {
   assert.equal(cursorReads(), reads)
   service.scheduleEdgeDwell()
   service.dispose()
-  assert.equal(state.edgeDwellHandle, null)
-  assert.equal(state.edgeDwellCandidate, null)
+  t.mock.timers.tick(EDGE_DWELL_MS * 2)
+  assert.equal(service.mode(), 'normal')
 })
 
 test('shimeji position writes are debounced', t => {
-  const { service, state, writes } = setup(t)
-  service.scheduleShimejiPositionPersist()
-  service.scheduleShimejiPositionPersist()
+  const { service, writes } = setup(t)
+  service.schedulePersist(WALK_PERSIST_DELAY_MS)
+  service.schedulePersist(WALK_PERSIST_DELAY_MS)
   t.mock.timers.tick(1_999)
   assert.equal(writes.length, 0)
   t.mock.timers.tick(1)
   assert.equal(writes.length, 1)
-  assert.equal(state.shimejiPersistHandle, null)
+  service.flush()
+  assert.equal(writes.length, 1)
 })
 
 test('a display change re-clamps the current mode and broadcasts without touching the tray', t => {
-  const { service, state, pet, log } = setup(t)
+  const { service, pet, log } = setup(t)
   service.setMode('mini')
   log.length = 0
-  state.normalPetBounds = { x: 5000, y: 5000, width: 260, height: 350 }
+  service.setNormalBounds({ x: 5000, y: 5000, width: 260, height: 350 })
   service.rehomeForDisplayChange()
   const clamped = { x: workArea.width - 260, y: workArea.height - 350, width: 260, height: 350 }
-  assert.deepEqual(state.normalPetBounds, clamped)
+  assert.deepEqual(service.normalBounds(), clamped)
   assert.deepEqual(pet.getBounds(), miniWindowBounds(clamped, workArea))
   assert.ok(!log.includes('modeApplied'))
   assert.ok(log.includes('writeWindowState'))
 })
 
 test('a destroyed pet window is left alone', t => {
-  const { service, state, pet, log } = setup(t)
+  const { service, pet, log } = setup(t)
   pet.destroy()
   service.setMode('mini')
   service.rehomeForDisplayChange()
-  service.persistCurrentState()
-  assert.equal(state.petWindowMode, 'normal')
+  service.persistNow()
+  assert.equal(service.mode(), 'normal')
   assert.deepEqual(log, [])
 })
 
-test('saved window state prefers its display id, then its bounds, then the primary display', t => {
-  const { service } = setup(t)
-  assert.equal(service.displayForSavedState({ x: 0, y: 0, displayId: 7 }).id, 7)
-  assert.equal(service.displayForSavedState(null).id, 7)
+test('a saved state is restored on its own display, then by its bounds, then on the primary display', t => {
+  const side = fakeDisplay(9, { x: 1920, y: 0, width: 1280, height: 800 })
+  const { service } = setup(t, { displays: [display, side] })
+  const saved = { x: 5000, y: 5000, width: 260, height: 350 }
+  assert.equal(service.restore({ ...saved, displayId: 9 }, fallbackSize).x, 1920 + 1280 - 260)
+  assert.equal(service.restore({ ...saved, displayId: 404 }, fallbackSize).x, 1920 - 260)
+  assert.equal(service.restore({ x: 5000, y: 5000 }, fallbackSize).x, 1920 - 250)
 })
 
-const restoreOptions = { fallbackSize: { width: 250, height: 232 }, primaryWorkArea: { ...workArea } }
-
 test('restore without a saved state docks the default size at the primary bottom-right', t => {
-  const { service, state } = setup(t)
-  const bounds = service.restore(null, restoreOptions)
+  const { service } = setup(t)
+  const bounds = service.restore(null, fallbackSize)
   assert.deepEqual(bounds, { x: 1920 - 250 - 30, y: 1080 - 232 - 30, width: 250, height: 232 })
-  assert.deepEqual(state.normalPetBounds, bounds)
-  assert.equal(state.petWindowMode, 'normal')
-  assert.equal(state.petWindowEdge, null)
-  assert.equal(state.edgeRestoreBounds, null)
+  assert.deepEqual(service.normalBounds(), bounds)
+  assert.equal(service.mode(), 'normal')
+  assert.equal(service.modeState().edge, undefined)
 })
 
 test('restore uses the persisted size and falls back per missing dimension', t => {
   const { service } = setup(t)
-  const bounds = service.restore({ x: 400, y: 300, height: 300 }, restoreOptions)
+  const bounds = service.restore({ x: 400, y: 300, height: 300 }, fallbackSize)
   assert.equal(bounds.x, 400)
   assert.equal(bounds.y, 300)
   assert.equal(bounds.width, 250)
@@ -249,61 +242,58 @@ test('restore uses the persisted size and falls back per missing dimension', t =
 })
 
 test('restore prefers the saved normal bounds and clamps them into the work area', t => {
-  const { service, state } = setup(t)
-  const bounds = service.restore({ x: 0, y: 0, normalBounds: { x: 5000, y: 5000, width: 260, height: 350 } }, restoreOptions)
+  const { service } = setup(t)
+  const bounds = service.restore({ x: 0, y: 0, normalBounds: { x: 5000, y: 5000, width: 260, height: 350 } }, fallbackSize)
   assert.equal(bounds.x + bounds.width <= 1920, true)
   assert.equal(bounds.y + bounds.height <= 1080, true)
-  assert.deepEqual(state.normalPetBounds, bounds)
+  assert.deepEqual(service.normalBounds(), bounds)
 })
 
 test('restore brings back mini mode with the mini bounds and keeps the normal bounds', t => {
-  const { service, state } = setup(t)
-  const bounds = service.restore({ x: 0, y: 0, mode: 'mini', normalBounds: centre }, restoreOptions)
-  assert.equal(state.petWindowMode, 'mini')
-  assert.equal(state.petWindowEdge, null)
-  assert.equal(state.edgeRestoreBounds, null)
-  assert.deepEqual(state.normalPetBounds, centre)
+  const { service } = setup(t)
+  const bounds = service.restore({ x: 0, y: 0, mode: 'mini', normalBounds: centre }, fallbackSize)
+  assert.equal(service.mode(), 'mini')
+  assert.equal(service.modeState().edge, undefined)
+  assert.deepEqual(service.normalBounds(), centre)
   assert.deepEqual(bounds, miniWindowBounds(centre, workArea))
 })
 
 test('restore brings back edge mode when still attached to the saved edge', t => {
-  const { service, state } = setup(t)
-  const bounds = service.restore({ x: 0, y: 500, mode: 'edge', edge: 'left', normalBounds: leftEdge }, restoreOptions)
-  assert.equal(state.petWindowMode, 'edge')
-  assert.equal(state.petWindowEdge, 'left')
-  assert.deepEqual(state.edgeRestoreBounds, leftEdge)
+  const { service } = setup(t)
+  const bounds = service.restore({ x: 0, y: 500, mode: 'edge', edge: 'left', normalBounds: leftEdge }, fallbackSize)
+  assert.equal(service.mode(), 'edge')
+  assert.equal(service.modeState().edge, 'left')
+  assert.deepEqual(service.normalBounds(), leftEdge)
   assert.deepEqual(bounds, edgeWindowBounds(leftEdge, workArea, 'left'))
 })
 
 test('restore infers the edge when the saved state has none', t => {
-  const { service, state } = setup(t)
-  service.restore({ x: 0, y: 500, mode: 'edge', normalBounds: leftEdge }, restoreOptions)
-  assert.equal(state.petWindowMode, 'edge')
-  assert.equal(state.petWindowEdge, 'left')
+  const { service } = setup(t)
+  service.restore({ x: 0, y: 500, mode: 'edge', normalBounds: leftEdge }, fallbackSize)
+  assert.equal(service.mode(), 'edge')
+  assert.equal(service.modeState().edge, 'left')
 })
 
 test('restore falls back to normal when the saved edge no longer matches', t => {
-  const { service, state } = setup(t)
-  const bounds = service.restore({ x: 0, y: 500, mode: 'edge', edge: 'right', normalBounds: leftEdge }, restoreOptions)
-  assert.equal(state.petWindowMode, 'normal')
-  assert.equal(state.petWindowEdge, null)
-  assert.equal(state.edgeRestoreBounds, null)
+  const { service } = setup(t)
+  const bounds = service.restore({ x: 0, y: 500, mode: 'edge', edge: 'right', normalBounds: leftEdge }, fallbackSize)
+  assert.equal(service.mode(), 'normal')
+  assert.equal(service.modeState().edge, undefined)
   assert.deepEqual(bounds, leftEdge)
 })
 
 test('restore falls back to normal when the pet is no longer near an edge', t => {
-  const { service, state } = setup(t)
-  const bounds = service.restore({ x: 800, y: 500, mode: 'edge', edge: 'left', normalBounds: centre }, restoreOptions)
-  assert.equal(state.petWindowMode, 'normal')
-  assert.equal(state.petWindowEdge, null)
+  const { service } = setup(t)
+  const bounds = service.restore({ x: 800, y: 500, mode: 'edge', edge: 'left', normalBounds: centre }, fallbackSize)
+  assert.equal(service.mode(), 'normal')
+  assert.equal(service.modeState().edge, undefined)
   assert.deepEqual(bounds, centre)
 })
 
 test('restore ignores a saved edge mode when the edge preference is off', t => {
-  const { service, state } = setup(t, { edgeModeEnabled: false })
-  const bounds = service.restore({ x: 0, y: 500, mode: 'edge', edge: 'left', normalBounds: leftEdge }, restoreOptions)
-  assert.equal(state.petWindowMode, 'normal')
-  assert.equal(state.petWindowEdge, null)
-  assert.equal(state.edgeRestoreBounds, null)
+  const { service } = setup(t, { edgeModeEnabled: false })
+  const bounds = service.restore({ x: 0, y: 500, mode: 'edge', edge: 'left', normalBounds: leftEdge }, fallbackSize)
+  assert.equal(service.mode(), 'normal')
+  assert.equal(service.modeState().edge, undefined)
   assert.deepEqual(bounds, leftEdge)
 })

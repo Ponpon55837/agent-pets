@@ -9,7 +9,7 @@ export interface QuotaIpcDependencies {
   getQuotaUsage(force: boolean): Promise<QuotaUsageResult>
   getHistoryStore(): HistoryStore | null
   broadcastHistoryUpdated(): void
-  getWindows(): Array<BrowserWindow | null>
+  getWindows(): ReadonlyArray<BrowserWindow | null>
   logError(message: string, error: unknown): void
 }
 

@@ -11,9 +11,9 @@ import { isPluginPanelInstallConfirmation, isPluginPanelPluginId, isPluginPanelP
 import { isPluginSkinPetId } from '#shared/utils/pet-id.ts'
 import { app, shell } from 'electron'
 import { locale, t } from '../i18n.ts'
-import { mainState } from './state.ts'
 import { appUserDataPaths } from './app-user-data.ts'
-import { pluginPanelSnapshot, openPluginPanelViewForPlugin, enabledPluginRoot, showPanelWindow, finiteNumber, readPluginPanelRect, pluginPanelError, syncPluginHost, createMainPluginCatalogGateway, enabledPluginSkinRecords, broadcastPluginFeedUnreadCount, isPluginLinkHostAllowed, nativeDialogs } from './runtime.ts'
+import { pluginPanelErrorCode as pluginPanelError } from '../plugin-panel-validation.ts'
+import type { MainServices } from './services.ts'
 import { createPluginFeedIpc } from '../ipc/plugin-feed.ts'
 import { createPluginPanelUiIpc } from '../ipc/plugin-panel-ui.ts'
 import { createPluginSettingsIpc } from '../ipc/plugin-settings.ts'
@@ -26,16 +26,19 @@ import type { IpcHandlers } from '../ipc/register.ts'
 
 type PluginGroups = 'pluginFeed' | 'pluginPanelView' | 'pluginSettings' | 'pluginPreferences' | 'pluginCatalog' | 'pluginInstall' | 'panelTheme' | 'userPanelTheme'
 
-export function createPluginIpcHandlers(): Pick<IpcHandlers, PluginGroups> {
+export function createPluginIpcHandlers(services: MainServices): Pick<IpcHandlers, PluginGroups> {
+  const { windows, dialogs, presence, plugins, pluginCatalog: catalog } = services
+  const { contexts } = plugins
+  const openSequence = { value: 0 }
   return {
     pluginFeed: createPluginFeedIpc({
-      getPluginFeedController: () => mainState.pluginFeedController,
-      getPluginBadgeController: () => mainState.pluginBadgeController,
-      getPluginEventSourceController: () => mainState.pluginEventSourceController,
+      getPluginFeedController: () => plugins.suite()?.feed ?? null,
+      getPluginBadgeController: () => plugins.suite()?.badges ?? null,
+      getPluginEventSourceController: () => plugins.suite()?.eventSource ?? null,
       isPluginPanelPluginId,
       isPluginSkinPetId,
-      getPendingSkinFallbacks: () => mainState.pendingPluginSkinFallbacks,
-      getEnabledPluginSkinIds: () => new Set(enabledPluginSkinRecords().keys()),
+      getPendingSkinFallbacks: () => contexts.pendingSkinFallbacks,
+      getEnabledPluginSkinIds: contexts.skinPetIds,
       fallbackCopy: info => ({
         title: t('pluginSkinFallbackTitle'),
         body: t('pluginSkinFallbackBody', {
@@ -44,78 +47,68 @@ export function createPluginIpcHandlers(): Pick<IpcHandlers, PluginGroups> {
         }),
       }),
       addSystemNotification: (pluginId, pluginName, title, body) => (
-        mainState.pluginFeedController?.addSystemNotification(pluginId, pluginName, title, body) ?? false
+        plugins.suite()?.feed.addSystemNotification(pluginId, pluginName, title, body) ?? false
       ),
-      broadcastUnreadCount: () => broadcastPluginFeedUnreadCount(),
-      hasPluginContext: pluginId => mainState.pluginRuntimeContexts.has(pluginId),
-      isPluginLinkHostAllowed,
+      broadcastUnreadCount: () => services.broadcasts.plugins.unreadCount(plugins.suite()?.feed.unreadCount() ?? 0),
+      hasPluginContext: pluginId => contexts.get(pluginId) !== null,
+      isPluginLinkHostAllowed: contexts.isLinkHostAllowed,
       openExternal: url => shell.openExternal(url),
     }),
 
     pluginPanelView: createPluginPanelUiIpc({
       isPluginPanelPluginId,
-      getPluginPanelSnapshot: pluginPanelSnapshot,
-      invokePluginCommand: (pluginId, commandId) => mainState.pluginCommandController?.invoke(pluginId, commandId),
-      openSequence: {
-        get value() { return mainState.pluginPanelViewOpenSequence },
-        set value(value: number) { mainState.pluginPanelViewOpenSequence = value },
-      },
-      openPluginPanelView: openPluginPanelViewForPlugin,
-      getPluginPanelContext: pluginId => mainState.pluginRuntimeContexts.get(pluginId) ?? null,
-      enabledPluginRoot,
-      showPanelWindow: (view, pluginViewPluginId) => showPanelWindow(view, pluginViewPluginId),
-      getPanelWindow: () => mainState.panelWindow,
-      getPluginPanelViewController: () => mainState.pluginPanelViewController,
-      finiteNumber,
-      readPluginPanelRect,
+      getPluginPanelSnapshot: contexts.panelSnapshot,
+      invokePluginCommand: (pluginId, commandId) => plugins.suite()?.commands.invoke(pluginId, commandId),
+      openSequence,
+      openPluginPanelView: plugins.openPanelView,
+      getPluginPanelContext: contexts.get,
+      enabledPluginRoot: contexts.root,
+      showPanelWindow: presence.showPanel,
+      getPanelWindow: windows.panel,
+      getPluginPanelViewController: () => plugins.suite()?.panelView ?? null,
       validateBounds: validatePluginPanelViewBounds,
     }),
 
     pluginSettings: createPluginSettingsIpc({
       isPluginPanelPluginId,
-      getPluginContext: pluginId => mainState.pluginRuntimeContexts.get(pluginId) ?? null,
-      getSettingsStore: () => mainState.pluginSettingsStore,
-      getSecretsStore: () => mainState.pluginSecretsStore,
-      getSecretConsentStore: () => mainState.pluginSecretConsentStore,
-      notifySettingsChanged: (pluginId, values) => mainState.pluginHostWindow?.notifySettingsChanged(pluginId, values),
+      getPluginContext: contexts.get,
+      getSettingsStore: () => plugins.suite()?.settings ?? null,
+      getSecretsStore: () => plugins.suite()?.secrets ?? null,
+      getSecretConsentStore: () => plugins.suite()?.secretConsent ?? null,
+      notifySettingsChanged: (pluginId, values) => plugins.suite()?.host.notifySettingsChanged(pluginId, values),
       pluginPanelError,
     }),
 
     pluginPreferences: createPluginPreferencesIpc({
       isPluginPanelPluginId,
       isPluginPanelPreferencePatch,
-      getPreferencesStore: () => mainState.pluginPreferences,
-      getRegistry: () => mainState.pluginRegistry,
-      enabledPluginContext: pluginId => mainState.pluginRuntimeContexts.get(pluginId)?.enabled === true,
-      enabledPluginCount: () => [...mainState.pluginRuntimeContexts.values()].filter(context => context.enabled).length,
-      maxEnabledPlugins: () => mainState.pluginPreferencesSnapshot?.resources.maxEnabledPlugins ?? 0,
-      pluginEnableOrder: mainState.pluginEnableOrder,
-      nextPluginEnableOrder: {
-        get value() { return mainState.nextPluginEnableOrder },
-        set value(value: number) { mainState.nextPluginEnableOrder = value },
-      },
+      getPreferencesStore: () => plugins.suite()?.preferences ?? null,
+      getRegistry: () => plugins.suite()?.registry ?? null,
+      enabledPluginContext: pluginId => contexts.get(pluginId)?.enabled === true,
+      enabledPluginCount: () => [...contexts.all().values()].filter(context => context.enabled).length,
+      maxEnabledPlugins: () => contexts.preferences()?.resources.maxEnabledPlugins ?? 0,
+      pluginEnableOrder: contexts.enableOrder,
+      nextPluginEnableOrder: contexts.nextEnableOrder,
       onCatalogPreferencesChanged: (previous, next) => {
-        if (!next.onlineCatalogEnabled || next.catalogUrl !== previous.catalogUrl) mainState.pluginCatalogCache = null
+        if (!next.onlineCatalogEnabled || next.catalogUrl !== previous.catalogUrl) catalog.setCached(null)
       },
-      checkCatalogIfDue: () => {
-        if (mainState.pluginCatalogAutoCheckSchedule) void mainState.pluginCatalogAutoCheckSchedule.checkIfDue()
-      },
-      syncPluginHost,
+      checkCatalogIfDue: catalog.checkIfDue,
+      syncPluginHost: plugins.sync,
       pluginPanelError,
     }),
 
     pluginCatalog: createPluginCatalogIpc({
-      getRegistry: () => mainState.pluginRegistry,
-      getPreferencesStore: () => mainState.pluginPreferences,
-      getCatalogCache: () => mainState.pluginCatalogCache,
-      setCatalogCache: value => { mainState.pluginCatalogCache = value },
-      createCatalogGateway: createMainPluginCatalogGateway,
+      getRegistry: () => plugins.suite()?.registry ?? null,
+      getPreferencesStore: () => plugins.suite()?.preferences ?? null,
+      getCatalogCache: catalog.cached,
+      setCatalogCache: catalog.setCached,
+      createCatalogGateway: catalog.gateway,
       buildCatalogItems: (document, installed) => buildPluginCatalogPanelItems(document, installed, app.getVersion()),
       isPluginCatalogUrl,
       selectLatestVersion: (plugin, apiVersion) => selectLatestCompatiblePluginVersion(plugin, apiVersion, app.getVersion()),
       catalogFingerprintMatches,
-      pendingPlanIds: mainState.pendingPluginPlanIds,
-      pendingDeveloperFolders: mainState.pendingDeveloperFolders,
+      pendingPlanIds: plugins.pendingPlanIds,
+      pendingDeveloperFolders: plugins.pendingDeveloperFolders,
       issueReportBaseUrl: () => {
         const e2e = (globalThis as typeof globalThis & { __agentPetsE2E?: { pluginIssueReportBaseUrl?: string } }).__agentPetsE2E
         return typeof e2e?.pluginIssueReportBaseUrl === 'string' ? e2e.pluginIssueReportBaseUrl : DEFAULT_PLUGIN_ISSUE_REPORT_URL
@@ -124,41 +117,41 @@ export function createPluginIpcHandlers(): Pick<IpcHandlers, PluginGroups> {
     }),
 
     pluginInstall: createPluginInstallIpc({
-      getRegistry: () => mainState.pluginRegistry,
-      getPreferencesStore: () => mainState.pluginPreferences,
-      getPanelWindow: () => mainState.panelWindow,
-      isDialogOpen: () => nativeDialogs.isOpen(),
-      showOpenDialog: (window, options) => nativeDialogs.showOpenDialog(window, options),
+      getRegistry: () => plugins.suite()?.registry ?? null,
+      getPreferencesStore: () => plugins.suite()?.preferences ?? null,
+      getPanelWindow: windows.panel,
+      isDialogOpen: dialogs.isOpen,
+      showOpenDialog: dialogs.showOpenDialog,
       translate: key => t(key),
       fs: fs.promises,
       maxArchiveBytes: PLUGIN_ARCHIVE_SKIN_MAX_BYTES,
-      pendingPlanIds: mainState.pendingPluginPlanIds,
-      pendingDeveloperFolders: mainState.pendingDeveloperFolders,
-      developerSourceFolders: mainState.developerSourceFolders,
-      getDeveloperModeWatcher: () => mainState.pluginDeveloperModeWatcher,
-      getSecretsStore: () => mainState.pluginSecretsStore,
-      getPluginBroker: () => mainState.pluginBroker,
-      getPluginHostGrantController: () => mainState.pluginHostGrantController,
-      getPluginLocalPortsController: () => mainState.pluginLocalPortsController,
-      getPluginFeedController: () => mainState.pluginFeedController,
+      pendingPlanIds: plugins.pendingPlanIds,
+      pendingDeveloperFolders: plugins.pendingDeveloperFolders,
+      developerSourceFolders: plugins.developerSourceFolders,
+      getDeveloperModeWatcher: () => plugins.suite()?.developerWatcher ?? null,
+      getSecretsStore: () => plugins.suite()?.secrets ?? null,
+      getPluginBroker: () => plugins.suite()?.broker ?? null,
+      getPluginHostGrantController: () => plugins.suite()?.hostGrants ?? null,
+      getPluginLocalPortsController: () => plugins.suite()?.localPorts ?? null,
+      getPluginFeedController: () => plugins.suite()?.feed ?? null,
       isInstallConfirmation: isPluginPanelInstallConfirmation,
       isPluginPanelPluginId,
       pluginPanelError,
-      syncPluginHost,
-      pluginPanelSnapshot,
-      onPluginRemoved: pluginId => mainState.panelThemeRuntime?.removePlugin(pluginId),
+      syncPluginHost: plugins.sync,
+      pluginPanelSnapshot: contexts.panelSnapshot,
+      onPluginRemoved: pluginId => plugins.suite()?.themes.removePlugin(pluginId),
     }),
 
     panelTheme: createPanelThemeIpc({
-      setPanelAppearance: appearance => mainState.panelThemeRuntime?.setPanelAppearance(appearance),
-      getPetStatus: () => mainState.panelThemeRuntime?.getPetStatus() ?? { light: null, dark: null },
-      getStore: () => mainState.panelThemeRuntime?.store ?? null,
-      getSources: () => mainState.panelThemeRuntime?.getSources() ?? [],
-      getState: () => mainState.panelThemeRuntime?.getState() ?? emptyPanelThemeState(),
-      publish: () => mainState.panelThemeRuntime?.publish(),
-      getPanelWindow: () => mainState.panelWindow,
-      isDialogOpen: () => nativeDialogs.isOpen(),
-      showOpenDialog: (window, options) => nativeDialogs.showOpenDialog(window, options),
+      setPanelAppearance: appearance => plugins.suite()?.themes.setPanelAppearance(appearance),
+      getPetStatus: () => plugins.suite()?.themes.getPetStatus() ?? { light: null, dark: null },
+      getStore: () => plugins.suite()?.themes.store ?? null,
+      getSources: () => plugins.suite()?.themes.getSources() ?? [],
+      getState: () => plugins.suite()?.themes.getState() ?? emptyPanelThemeState(),
+      publish: () => plugins.suite()?.themes.publish(),
+      getPanelWindow: windows.panel,
+      isDialogOpen: dialogs.isOpen,
+      showOpenDialog: dialogs.showOpenDialog,
       translate: key => t(key),
       readUserImage: readUserImageSource,
       prepareUserImage,
@@ -169,11 +162,11 @@ export function createPluginIpcHandlers(): Pick<IpcHandlers, PluginGroups> {
     }),
 
     userPanelTheme: createUserPanelThemeIpc({
-      getRuntime: () => mainState.panelThemeRuntime,
-      getPanelWindow: () => mainState.panelWindow,
-      isDialogOpen: () => nativeDialogs.isOpen(),
-      showOpenDialog: (window, options) => nativeDialogs.showOpenDialog(window, options),
-      showSaveDialog: (window, options) => nativeDialogs.showSaveDialog(window, options),
+      getRuntime: () => plugins.suite()?.themes ?? null,
+      getPanelWindow: windows.panel,
+      isDialogOpen: dialogs.isOpen,
+      showOpenDialog: dialogs.showOpenDialog,
+      showSaveDialog: dialogs.showSaveDialog,
       translate: key => t(key),
       readImportFile: readUserPanelThemeImportFile,
       writeExportFile: writeUserPanelThemeExportFile,

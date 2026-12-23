@@ -85,7 +85,7 @@ test('plugin contribution and error registries match their public docs', () => {
 
 test('remaining production double assertions document narrow external API seams', () => {
   let total = 0
-  for (const file of ['electron/main/runtime.ts', 'electron/main/plugin-runtime.ts']) {
+  for (const file of ['electron/main/services.ts', 'electron/main/plugin-suite.ts', 'electron/main/plugin-service.ts', 'electron/main/plugin-contexts.ts', 'electron/main/plugin-network-request.ts']) {
     const lines = read(file).split('\n')
     const castOccurrences = lines.flatMap((line, index) =>
       [...line.matchAll(/as unknown as|as PluginPanelViewSession/g)].map(() => index))

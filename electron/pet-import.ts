@@ -569,10 +569,4 @@ export class PetImportStaging {
       return result
     })
   }
-
-  async dispose(): Promise<void> {
-    await this.exclusive(async () => {
-      for (const token of [...this.pending.keys()]) await this.discard(token)
-    })
-  }
 }

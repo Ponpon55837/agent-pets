@@ -534,7 +534,7 @@ Cleanup:
 ## 5. Validation and limits
 
 ### 5.1 Where validation runs
-- `parsePluginManifest` → `parsePanelThemes()` (`shared/panel-theme/panel-themes.ts`): grammar, derivation, contrast. This runs at install/plan time (`plugin-registry.ts` prepare), in developer-folder loading, and on every `refreshPluginRuntimeContexts()`. A manifest that fails now fails everywhere.
+- `parsePluginManifest` → `parsePanelThemes()` (`shared/panel-theme/panel-themes.ts`): grammar, derivation, contrast. This runs at install/plan time (`plugin-registry.ts` prepare), in developer-folder loading, and on every `contexts.refresh()`. A manifest that fails now fails everywhere.
 - Install-time asset checks in `plugin-registry.ts`:
   - every referenced `src` exists in the archive;
   - images are PNG/WebP by magic, ≤ 8 MiB, 64–4096 px per side, ≤ 8,388,608 px, orientation 1, not animated;
@@ -635,11 +635,11 @@ Why a dedicated file:
 - `plugin-preferences.json` deletes per-plugin records on removal and has a plugin-scoped patch allowlist. The selection is an appearance preference across plugins.
 
 Sync and broadcast:
-- `syncPluginHost()` (`electron/main/runtime.ts`) already runs after install, enable, disable, remove, update, developer-folder reload and global-switch changes. After `refreshPluginRuntimeContexts()` it:
+- `sync()` (`electron/main/plugin-service.ts`) already runs after install, enable, disable, remove, update, developer-folder reload and global-switch changes. After `contexts.refresh()` it:
   - rebuilds the panel-theme state,
   - rebuilds the token→asset map,
   - prunes the store (§4.3),
-  - and if the state's stable hash changed, sends `panel-theme-changed` to `mainState.panelWindow` only (coalesce with `ipc/broadcast-coalescer.ts`).
+  - and if the state's stable hash changed, sends `panel-theme-changed` to the panel window only (coalesce with `ipc/broadcast-coalescer.ts`).
 - Resolved themes are cached per `pluginId@version`.
 
 `PanelThemeState` (new `shared/types/panel-theme.ts`):
@@ -686,7 +686,7 @@ interface PanelThemeCatalogEntry {
 The catalog is bounded: ≤ 50 enabled plugins × 8 themes, typically ≤ 10 × 8.
 
 ### 7.2 Protocol host
-In `configureSecureProtocol()` (`electron/main/runtime.ts`), add a hostname `panel-theme`:
+In `createAppProtocolHandler()` (`electron/main/app-protocol.ts`), add a hostname `panel-theme`:
 - Path must be exactly `/^\/([0-9a-f]{32})$/`, with no search, hash, userinfo or port.
 - Look the token up in the in-memory map `{ kind: 'image'|'font'|'user', root, relativePath, maxBytes }`, rebuilt on every sync. Unknown, disabled or removed tokens get 404 immediately.
 - Read through `readRegularFileWithin`, re-run the magic/header checks on those bytes, and respond with `content-type` from the magic, `x-content-type-options: nosniff` and `cache-control: private, max-age=31536000, immutable`. GET only.
@@ -849,7 +849,7 @@ App 1.12.0 changes:
 - `shared/types/plugin.ts`: registry, value map
 - `shared/types/ipc.ts`: error codes `invalid_panel_theme`, `theme_unavailable`, `image_invalid`, `image_too_large`, `image_not_allowed`
 - `shared/ipc/contract.ts`
-- `electron/main/runtime.ts`: protocol host, sync hook, broadcast, startup sweep; registrar wiring now lives in `electron/main/plugin-runtime.ts`
+- `electron/main/app-protocol.ts`: protocol host; `electron/main/plugin-service.ts`: sync hook and startup sweep; `electron/main/plugin-suite.ts`: controllers
 - `electron/plugin-manifest.ts`: parse, workerless rule, error code
 - `electron/plugin-registry.ts`: extensions, asset limits, units, checks, diagnostic
 - `electron/ipc/plugin-install.ts`: remove cleanup

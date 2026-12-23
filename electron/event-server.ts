@@ -1,6 +1,5 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http'
 import type { BrowserWindow } from 'electron'
-import { app } from 'electron'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import { createOrderedBatchCoalescer } from './ipc/broadcast-coalescer.ts'
 import { IPC } from '#shared/ipc/contract.ts'
@@ -35,6 +34,7 @@ export function createEventServer(
   listenHooks: Pick<LocalServerListenOptions, 'onStatus' | 'onPersistentFailure'> & {
     onHandle?: (handle: LocalServerListenHandle) => void
     port?: number
+    verbose?: boolean
     // 事件必須已是正規化過的；不經過 HTTP、token 與流量限制。
     onDispatcher?: (dispatch: (event: AgentStatusEvent) => void) => void
   } = {},
@@ -180,7 +180,7 @@ export function createEventServer(
     onStatus: listenHooks.onStatus,
     onPersistentFailure: listenHooks.onPersistentFailure,
     onListening: () => {
-      if (!app.isPackaged) console.log(`Event server listening on http://${LOCAL_WIRE_HOST}:${port}${LOCAL_WIRE_PATHS.events}`)
+      if (listenHooks.verbose) console.log(`Event server listening on http://${LOCAL_WIRE_HOST}:${port}${LOCAL_WIRE_PATHS.events}`)
     },
   })
 

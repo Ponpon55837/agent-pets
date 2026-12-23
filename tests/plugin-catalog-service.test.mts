@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test, { type TestContext } from 'node:test'
 import {
-  createPluginCatalogRuntime,
+  createPluginCatalogService,
   decodeCatalogBase64,
-  type PluginCatalogRuntimeState,
-} from '../electron/main/plugin-catalog-runtime.ts'
+} from '../electron/main/plugin-catalog-service.ts'
 import type { PluginFeedController } from '../electron/plugin-feed.ts'
 import type { PluginNetworkClient } from '../electron/plugin-net.ts'
 import type { PluginPreferencesStore } from '../electron/plugin-preferences.ts'
@@ -17,6 +16,8 @@ const CATALOG_URL = 'https://raw.githubusercontent.com/example/agent-pets-catalo
 const E2E_KEY = ['__agent', 'PetsE2E'].join('')
 
 interface FakeOptions {
+  /** 插件服務還沒啟動或已結束。 */
+  available?: boolean
   enabled?: boolean
   lastDay?: string | null
   // 部分案例刻意回傳不符 PluginNetworkClient 形狀的值，所以只約束到成員名稱。
@@ -26,30 +27,30 @@ interface FakeOptions {
 function setup(t: TestContext, options: FakeOptions = {}) {
   try { t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] }) } catch {}
   const calls: string[] = []
-  const state: PluginCatalogRuntimeState = {
-    pluginNetworkClient: options.network ? fakeService<PluginNetworkClient>(options.network) : null,
-    pluginRegistry: fakeService<PluginRegistry>({ list: () => [] }),
-    pluginPreferences: fakeService<PluginPreferencesStore>({
+  let available = options.available ?? true
+  const plugins = {
+    // 沒有給網路時，任何一次連線都算錯。
+    network: fakeService<PluginNetworkClient>(options.network ?? { fetch: async () => { throw new Error('unexpected network access') } }),
+    registry: fakeService<PluginRegistry>({ list: () => [] }),
+    preferences: fakeService<PluginPreferencesStore>({
       get: () => ({
         onlineCatalogEnabled: options.enabled ?? false,
         dailyUpdateCheck: true,
         catalogUrl: CATALOG_URL,
       }),
-      getLastCatalogAutoCheckDay: () => options.lastDay ?? null,
+      getLastCatalogAutoCheckDay: () => { calls.push('due?'); return options.lastDay ?? null },
       setLastCatalogAutoCheckDay: (day: string) => { calls.push(`day:${day}`) },
     }),
-    pluginFeedController: fakeService<PluginFeedController>({
+    feed: fakeService<PluginFeedController>({
       addSystemNotification: (...args: unknown[]) => { calls.push(`notify:${String(args[2])}|${String(args[3])}`) },
     }),
-    pluginCatalogAutoCheckSchedule: null,
-    pluginCatalogAutoCheckTimer: null,
   }
-  const runtime = createPluginCatalogRuntime({
-    state,
+  const service = createPluginCatalogService({
+    plugins: () => (available ? plugins : null),
     appVersion: () => '1.13.1',
     translate: (key, params) => `${key}${params ? JSON.stringify(params) : ''}`,
   })
-  return { state, runtime, calls }
+  return { service, calls, wakes: () => calls.filter(call => call === 'due?').length, setAvailable: (value: boolean) => { available = value } }
 }
 
 function withE2e(value: unknown, body: () => Promise<void>): Promise<void> {
@@ -62,63 +63,74 @@ function withE2e(value: unknown, body: () => Promise<void>): Promise<void> {
   })
 }
 
-test('auto-check creates the schedule and the hourly timer exactly once', async t => {
-  const { state, runtime } = setup(t)
-  runtime.initializeAutoCheck()
-  const schedule = state.pluginCatalogAutoCheckSchedule
-  const timer = state.pluginCatalogAutoCheckTimer
-  assert.ok(schedule)
-  assert.ok(timer)
-  runtime.initializeAutoCheck()
-  assert.equal(state.pluginCatalogAutoCheckSchedule, schedule)
-  assert.equal(state.pluginCatalogAutoCheckTimer, timer)
-  runtime.dispose()
+const HOUR = 60 * 60 * 1_000
+// 同一時間只會有一次檢查在跑，等它結束下一次才算數。
+const settle = () => new Promise(resolve => setImmediate(resolve))
+
+test('auto-check checks at once and then hourly, no matter how often it is initialized', async t => {
+  const { service, wakes } = setup(t, { enabled: true, lastDay: '9999-01-01' })
+  service.initializeAutoCheck()
+  service.initializeAutoCheck()
+  assert.equal(wakes(), 1)
+  await settle()
+  t.mock.timers.tick(HOUR)
+  assert.equal(wakes(), 2)
+  await settle()
+  service.checkIfDue()
+  assert.equal(wakes(), 3)
+  service.dispose()
 })
 
-test('auto-check does nothing until plugin preferences and registry exist', t => {
-  const { state, runtime } = setup(t)
-  state.pluginPreferences = null
-  runtime.initializeAutoCheck()
-  assert.equal(state.pluginCatalogAutoCheckSchedule, null)
-  assert.equal(state.pluginCatalogAutoCheckTimer, null)
+test('auto-check does nothing until the plugin services exist', t => {
+  const { service, wakes, setAvailable } = setup(t, { enabled: true, available: false })
+  service.initializeAutoCheck()
+  service.checkIfDue()
+  setAvailable(true)
+  t.mock.timers.tick(HOUR * 2)
+  assert.equal(wakes(), 0)
 })
 
 test('the hourly timer wakes the schedule and dispose stops it', async t => {
-  const { state, runtime, calls } = setup(t, { enabled: true, lastDay: '2000-01-01' })
-  runtime.initializeAutoCheck()
-  await Promise.resolve()
+  const { service, calls, wakes } = setup(t, { enabled: true, lastDay: '2000-01-01' })
+  service.initializeAutoCheck()
+  await settle()
   assert.equal(calls.filter(call => call.startsWith('day:')).length, 1)
-  const schedule = state.pluginCatalogAutoCheckSchedule!
-  let wakes = 0
-  const original = schedule.checkIfDue.bind(schedule)
-  schedule.checkIfDue = () => { wakes += 1; return original() }
-  t.mock.timers.tick(60 * 60 * 1_000)
-  assert.equal(wakes, 1)
-  t.mock.timers.tick(60 * 60 * 1_000)
-  assert.equal(wakes, 2)
-  runtime.dispose()
-  assert.equal(state.pluginCatalogAutoCheckTimer, null)
-  t.mock.timers.tick(5 * 60 * 60 * 1_000)
-  assert.equal(wakes, 2)
-  runtime.dispose()
+  const first = wakes()
+  t.mock.timers.tick(HOUR)
+  const second = wakes()
+  assert.ok(second > first)
+  service.dispose()
+  t.mock.timers.tick(5 * HOUR)
+  assert.equal(wakes(), second)
+  service.dispose()
 })
 
 test('dispose before any initialization is a no-op', t => {
-  const { state, runtime } = setup(t)
-  runtime.dispose()
-  assert.equal(state.pluginCatalogAutoCheckTimer, null)
+  const { service, wakes } = setup(t, { enabled: true })
+  service.dispose()
+  t.mock.timers.tick(HOUR * 2)
+  assert.equal(wakes(), 0)
+})
+
+test('the fetched catalog is kept until it is replaced', t => {
+  const { service } = setup(t)
+  assert.equal(service.cached(), null)
+  const cache = { url: CATALOG_URL, document: { schemaVersion: 1 as const, plugins: [] } }
+  service.setCached(cache)
+  assert.equal(service.cached(), cache)
+  service.setCached(null)
+  assert.equal(service.cached(), null)
 })
 
 test('checkUpdates refuses when services are missing or auto-check is disabled', async t => {
-  const missing = setup(t)
-  missing.state.pluginRegistry = null
-  await assert.rejects(missing.runtime.checkUpdates(), /services unavailable/)
+  const missing = setup(t, { available: false })
+  await assert.rejects(missing.service.checkUpdates(), /services unavailable/)
   const disabled = setup(t, { enabled: false })
-  await assert.rejects(disabled.runtime.checkUpdates(), /auto-check disabled/)
+  await assert.rejects(disabled.service.checkUpdates(), /auto-check disabled/)
 })
 
 test('the e2e fixture replaces the network for registry and archive downloads', async t => {
-  const { runtime } = setup(t)
+  const { service } = setup(t)
   const bytes = Buffer.from('plugin-archive')
   const downloadUrl = 'https://github.com/example/agent-pets-catalog/releases/download/v1/p.zip'
   await withE2e({
@@ -127,9 +139,9 @@ test('the e2e fixture replaces the network for registry and archive downloads', 
       downloads: { [downloadUrl]: bytes.toString('base64') },
     },
   }, async () => {
-    const loaded = await runtime.gateway().load(CATALOG_URL)
+    const loaded = await service.gateway().load(CATALOG_URL)
     assert.deepEqual(loaded, { ok: true, value: { schemaVersion: 1, plugins: [] } })
-    const downloaded = await runtime.gateway().download({
+    const downloaded = await service.gateway().download({
       version: '1.0.0',
       apiVersion: '1',
       url: downloadUrl,
@@ -144,12 +156,12 @@ test('the e2e fixture replaces the network for registry and archive downloads', 
 
 test('e2e mode without a fixture never falls through to the network', async t => {
   let fetched = false
-  const { runtime } = setup(t, { network: { fetch: async () => { fetched = true } } })
+  const { service } = setup(t, { network: { fetch: async () => { fetched = true } } })
   await withE2e({}, async () => {
-    assert.deepEqual(await runtime.gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
+    assert.deepEqual(await service.gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
   })
   await withE2e(undefined, async () => {
-    assert.deepEqual(await runtime.gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
+    assert.deepEqual(await service.gateway().load(CATALOG_URL), { ok: false, error: 'catalog_unavailable' })
   })
   assert.equal(fetched, false)
 })
@@ -158,23 +170,23 @@ test('network responses map to the established catalog errors', async t => {
   const respond = (status: number, body = '') => ({
     fetch: async () => ({ ok: true, value: { status, body, isBase64Encoded: false } }),
   })
-  assert.deepEqual(await setup(t, { network: respond(404) }).runtime.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { network: respond(404) }).service.gateway().load(CATALOG_URL),
     { ok: false, error: 'catalog_not_found' })
-  assert.deepEqual(await setup(t, { network: respond(500) }).runtime.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { network: respond(500) }).service.gateway().load(CATALOG_URL),
     { ok: false, error: 'catalog_unavailable' })
-  assert.deepEqual(await setup(t, { network: null }).runtime.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { available: false }).service.gateway().load(CATALOG_URL),
     { ok: false, error: 'catalog_unavailable' })
-  assert.deepEqual(await setup(t, { network: respond(200, JSON.stringify({ schemaVersion: 1, plugins: [] })) }).runtime.gateway().load(CATALOG_URL),
+  assert.deepEqual(await setup(t, { network: respond(200, JSON.stringify({ schemaVersion: 1, plugins: [] })) }).service.gateway().load(CATALOG_URL),
     { ok: true, value: { schemaVersion: 1, plugins: [] } })
   const encoded = Buffer.from(JSON.stringify({ schemaVersion: 1, plugins: [] })).toString('base64')
   const base64Network = { fetch: async () => ({ ok: true, value: { status: 200, body: encoded, isBase64Encoded: true } }) }
-  assert.equal((await setup(t, { network: base64Network }).runtime.gateway().load(CATALOG_URL)).ok, true)
+  assert.equal((await setup(t, { network: base64Network }).service.gateway().load(CATALOG_URL)).ok, true)
 })
 
 test('only allow-listed catalog hosts are ever requested', async t => {
   let fetched = false
-  const { runtime } = setup(t, { network: { fetch: async () => { fetched = true } } })
-  assert.deepEqual(await runtime.gateway().load('https://example.com/registry.json'), { ok: false, error: 'host_not_allowed' })
+  const { service } = setup(t, { network: { fetch: async () => { fetched = true } } })
+  assert.deepEqual(await service.gateway().load('https://example.com/registry.json'), { ok: false, error: 'host_not_allowed' })
   assert.equal(fetched, false)
 })
 

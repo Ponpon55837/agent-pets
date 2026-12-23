@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { IpcMainEvent, WebContents, WebFrameMain } from 'electron'
 import { DEFAULT_PLUGIN_PREFERENCES } from '../electron/plugin-preferences.ts'
-import type { PluginPanelRect } from '../electron/plugin-panel-window.ts'
 import { createPluginPanelUiIpc, type PluginPanelUiIpcDependencies } from '../electron/ipc/plugin-panel-ui.ts'
 import { fakeIpcMainEvent, fakeIpcMainInvokeEvent, fakeWebContents } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
@@ -52,8 +51,6 @@ function createFixture() {
     showPanelWindow: (_view, pluginId) => { calls.push(`show:${pluginId}`) },
     getPanelWindow: () => window,
     getPluginPanelViewController: () => controller,
-    finiteNumber: value => typeof value === 'number' && Number.isFinite(value) ? value : null,
-    readPluginPanelRect: value => value as PluginPanelRect | null,
     validateBounds: (_frame, content, size) => content.x >= 0 && content.width <= size.width ? content : null,
   }
   registerPluginViewIpc(ipcMain, () => controller)

@@ -34,7 +34,7 @@ export interface NotificationTarget {
   sessionId: string
 }
 
-interface DesktopNotificationServiceOptions {
+export interface DesktopNotificationServiceOptions {
   logFilePath: string
   getPreferences: () => DesktopPreferences
   isAppFocused: () => boolean

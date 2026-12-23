@@ -7,7 +7,7 @@ export function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
-// 服務回應與憑證檔的數字欄位有時是字串（例如 "18000"）；與 main/runtime.ts 只收 number 的 finiteNumber 刻意不同。
+// 服務回應與憑證檔的數字欄位有時是字串（例如 "18000"）；與 shared/utils/number.ts 只收 number 的 finiteNumber 刻意不同。
 export function coercedFiniteNumber(value: unknown): number | undefined {
   const numeric = Number(value)
   return Number.isFinite(numeric) ? numeric : undefined

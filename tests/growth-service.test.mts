@@ -4,7 +4,6 @@ import {
   ACHIEVEMENT_PROGRESS_DEBOUNCE_MS,
   ACHIEVEMENT_STORE_RETRY_DELAYS_MS,
   createGrowthService,
-  type GrowthState,
   type GrowthWindow,
 } from '../electron/main/growth-service.ts'
 import { IPC } from '#shared/ipc/contract.ts'
@@ -39,6 +38,7 @@ function setup(t: TestContext, options: { failOpens?: number; enabled?: boolean;
   let xp = options.progressionXp ?? 1
   let ledgerChanged = true
   const unlocks: unknown[] = []
+  const notified: unknown[] = []
   const achievement = fakeService<AchievementStore>({
     recordEvent: () => { calls.push('recordEvent'); return unlocks },
     getSnapshot: () => ({ snap: true }),
@@ -55,23 +55,17 @@ function setup(t: TestContext, options: { failOpens?: number; enabled?: boolean;
     handleEvent: () => { calls.push('handleEvent'); return { snapshot: snapshot(xp), awards: [], levelBefore: 1, stageBefore: 'egg' } },
     close: () => calls.push('progression.close'),
   })
-  const state: GrowthState = {
-    progressionStore: null,
-    achievementStore: null,
-    achievementStoreRetryTimer: null,
-    achievementStoreRetryAttempt: 0,
-    historyStore: fakeService<HistoryStore>({
+  const history = fakeService<HistoryStore>({
       getAchievementReconciledAt: () => 0,
       getAchievementCompletedSessions: () => [],
       setAchievementReconciledAt: () => { calls.push('reconciledAt') },
-    }),
-    desktopNotifications: null,
-  }
+    })
   const hiddenSent: Array<[string, unknown]> = []
   const hiddenWindow = options.hiddenWindow ? fakeWindow(hiddenSent, false) : undefined
   const windows = [fakeWindow(sent), hiddenWindow ?? null]
   const service = createGrowthService({
-    state,
+    history: () => history,
+    notifyUnlock: unlock => { notified.push(unlock) },
     getWindows: () => windows,
     openProgressionStore: () => progression,
     openAchievementStore: () => {
@@ -84,7 +78,7 @@ function setup(t: TestContext, options: { failOpens?: number; enabled?: boolean;
     logMain: (_level, _channel, message) => { logged.push(message) },
   })
   return {
-    service, state, calls, sent, logged, unlocks, hiddenSent, hiddenWindow,
+    service, calls, sent, logged, unlocks, notified, hiddenSent, hiddenWindow,
     setEnabled: (v: boolean) => { enabled = v },
     setXp: (v: number) => { xp = v },
     setLedgerChanged: (v: boolean) => { ledgerChanged = v },
@@ -107,19 +101,17 @@ test('achievement init retries with 3s/10s/30s backoff and stops at the cap', t 
   }
   t.mock.timers.tick(10 * 60_000)
   assert.equal(h.calls.filter(c => c === 'open').length, opens)
-  assert.equal(h.state.achievementStoreRetryTimer, null)
-  assert.equal(h.state.achievementStoreRetryAttempt, ACHIEVEMENT_STORE_RETRY_DELAYS_MS.length)
+  assert.equal(h.service.achievementRetries(), ACHIEVEMENT_STORE_RETRY_DELAYS_MS.length)
 })
 
 test('a successful retry clears the timer, pushes a snapshot and reconciles history', t => {
   const h = setup(t, { failOpens: 1 })
   h.service.startProgression()
   h.service.startAchievements()
-  assert.ok(h.state.achievementStoreRetryTimer)
+  assert.equal(h.service.achievementRetries(), 1)
   t.mock.timers.tick(ACHIEVEMENT_STORE_RETRY_DELAYS_MS[0])
-  assert.ok(h.state.achievementStore)
-  assert.equal(h.state.achievementStoreRetryTimer, null)
-  assert.equal(h.state.achievementStoreRetryAttempt, 0)
+  assert.ok(h.service.achievements())
+  assert.equal(h.service.achievementRetries(), 0)
   assert.ok(h.sent.some(([channel]) => channel.includes('chievements')))
   assert.ok(h.calls.includes('reconcile'))
 })
@@ -196,7 +188,6 @@ test('dispose releases progression, retry timer and achievement store in order',
   h.service.startProgression()
   h.service.startAchievements()
   h.service.dispose()
-  assert.equal(h.state.achievementStoreRetryTimer, null)
   h.calls.length = 0
   t.mock.timers.tick(60_000)
   assert.equal(h.calls.includes('open'), false)
@@ -210,8 +201,8 @@ test('dispose closes both stores in order and is idempotent', t => {
   g.service.dispose()
   g.service.dispose()
   assert.deepEqual(g.calls, ['progression.close', 'achievement.close'])
-  assert.equal(g.state.progressionStore, null)
-  assert.equal(g.state.achievementStore, null)
+  assert.equal(g.service.progression(), null)
+  assert.equal(g.service.achievements(), null)
 })
 
 test('a window hidden during a broadcast gets exactly one resync on show', t => {

@@ -13,7 +13,7 @@
 
 - `shared/types/agent.ts`：`ALL_SOURCES`、`AGENT_FAMILY_KEYS`、`SOURCE_LABELS`、`FAMILY_SOURCES`、`SOURCE_FAMILIES`、`QUOTA_FAMILY_KEYS`（型別 `QuotaFamilyKey`）、`FAMILY_ADAPTER_IDS`（型別 `AgentFamilyAdapterId`）、`LOCAL_USAGE_SOURCE_BY_ADAPTER`、`LOCAL_USAGE_ADAPTER_IDS`、`LOCAL_USAGE_SOURCES`、`SourceOfFamily<F>`。驗證函式：`isAgentSource`、`isAgentFamilyKey`、`isQuotaFamilyKey`、`familyOfSource`、`isDesktopSource`、`isQuotaCapableSource`、`familySourceSet`。這些驗證都用 Set 查，`constructor` 這類原型鏈上的名稱不會被當成合法值。
 - `shared/types/agent-adapter.ts`：每個 adapter 的 `family`、`sources`、`sourceLabels`，以及 `capabilities.quota`。
-- 主行程：事件來源白名單（`event-normalizer.ts`，另外接受舊版 OpenCode 插件送的 `opencode`）、測試事件 IPC 與跳回 session IPC 的來源檢查、權限來源（`permission-adapter-server.ts` 的 `PERMISSION_ADAPTER_SOURCES`）、Claude 權限來源（`claude-permission-notice.ts`、`main/runtime.ts`）、通知標題上的名稱、本機紀錄 token 的 adapter 與來源（`achievements.ts`、`history-sessions.ts`）、插件不能使用的家族名稱（`plugin-event-source.ts`）、插件 `agentFamily` 的檢查（`presentation-controller.ts`），以及 quota provider id 的型別。
+- 主行程：事件來源白名單（`event-normalizer.ts`，另外接受舊版 OpenCode 插件送的 `opencode`）、測試事件 IPC 與跳回 session IPC 的來源檢查、權限來源（`permission-adapter-server.ts` 的 `PERMISSION_ADAPTER_SOURCES`）、Claude 權限來源（`claude-permission-notice.ts`、`main/permission-service.ts`）、通知標題上的名稱、本機紀錄 token 的 adapter 與來源（`achievements.ts`、`history-sessions.ts`）、插件不能使用的家族名稱（`plugin-event-source.ts`）、插件 `agentFamily` 的檢查（`presentation-controller.ts`），以及 quota provider id 的型別。
 - renderer：狀態列分行與 CLI／Desktop 標示、每家族的寵物、quota 條與 provider 過濾、面板的家族篩選、權限提示上的名稱、用量頁 quota 卡片與 5 小時區塊的對應、History 的 agent 名稱（`src/utils/agent-label.ts`：adapter id 經 `AGENT_ADAPTER_REGISTRY` 對到家族，再查既有的 i18n key；沒有家族的 `generic-http` 與未知 id 原樣顯示）。
 
 ## 值不能改名

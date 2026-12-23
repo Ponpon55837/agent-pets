@@ -2,13 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
 import { createDesktopIpc } from '../electron/ipc/desktop.ts'
-import type { DesktopPreferencesStore } from '../electron/desktop-preferences.ts'
-import type { DesktopTrayController } from '../electron/desktop-tray.ts'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { PetWindowModeState } from '#shared/types/pet-window.ts'
 import { UNSUPPORTED_DESKTOP_VISIBILITY_CAPABILITIES } from '#shared/types/desktop-visibility.ts'
 import { SOUND_DEFAULTS } from '#shared/types/sound.ts'
-import { fakeService } from './support/fake-service.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { registerIpc } from '../electron/ipc/register.ts'
 import { ipcWindows, trustedIpcEvent } from './support/ipc-harness.mts'
@@ -44,15 +41,14 @@ test('desktop IPC uses injected stores and keeps mode and preference contracts',
   const legacyFlags: boolean[] = []
   const broadcasts: unknown[] = []
   const updates: unknown[] = []
-  const preferencesStore = { initializeLegacySound: (enabled: boolean): DesktopPreferences => { legacyFlags.push(enabled); return { ...basePreferences, soundEnabled: enabled } } } satisfies Pick<DesktopPreferencesStore, 'initializeLegacySound'>
-  const tray = { rebuild: () => undefined } satisfies Pick<DesktopTrayController, 'rebuild'>
+  const rebuilds: string[] = []
   const updatedPreferences: DesktopPreferences = { ...basePreferences, soundEnabled: false }
   const mode: PetWindowModeState = { mode: 'normal' }
   const opened: string[] = []
 
   registerIpc(ipcMain, ipcWindows, { desktop: createDesktopIpc({
-    getDesktopPreferences: () => fakeService<DesktopPreferencesStore>(preferencesStore),
-    getDesktopTray: () => fakeService<DesktopTrayController>(tray),
+    initializeLegacySound: enabled => { legacyFlags.push(enabled); return { ...basePreferences, soundEnabled: enabled } },
+    rebuildTray: () => { rebuilds.push('tray') },
     broadcastDesktopPreferences: value => broadcasts.push(value),
     updateDesktopPreferences: patch => { updates.push(patch); return updatedPreferences },
     currentPowerSaveState: () => true,
@@ -76,6 +72,7 @@ test('desktop IPC uses injected stores and keeps mode and preference contracts',
   assert.deepEqual(await invoke(IPC.desktop.initializePetWindowMode.channel), mode)
   assert.deepEqual(await invoke(IPC.desktop.initializeDesktopPreferences.channel, true), { ...basePreferences, soundEnabled: true })
   assert.deepEqual(legacyFlags, [true])
+  assert.deepEqual(rebuilds, ['tray'])
   assert.deepEqual(broadcasts, [{ ...basePreferences, soundEnabled: true }])
   assert.deepEqual(await invoke(IPC.desktop.setDesktopPreferences.channel, { soundEnabled: false }), updatedPreferences)
   assert.deepEqual(updates, [{ soundEnabled: false }])

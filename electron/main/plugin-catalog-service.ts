@@ -1,23 +1,30 @@
 import { createPluginCatalogGateway, isPluginCatalogUrl, PLUGIN_CATALOG_ALLOWED_HOSTS, PLUGIN_CATALOG_MAX_PACKAGE_BYTES } from '../plugin-catalog.ts'
 import { buildPluginCatalogPanelItems, PluginCatalogAutoCheckSchedule } from '../plugin-catalog-updates.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
+import type { PluginCatalogDocument } from '#shared/types/plugin-catalog.ts'
+import type { PluginPreferencesStore } from '../plugin-preferences.ts'
 import type { TranslationKey, TranslationParams } from '#shared/i18n.ts'
-import type { MainState } from './state.ts'
+import type { PluginSuite } from './plugin-suite.ts'
 
-export type PluginCatalogRuntimeState = Pick<MainState,
-  | 'pluginNetworkClient' | 'pluginRegistry' | 'pluginPreferences' | 'pluginFeedController'
-  | 'pluginCatalogAutoCheckSchedule' | 'pluginCatalogAutoCheckTimer'>
+export interface PluginCatalogCache {
+  url: string
+  document: PluginCatalogDocument
+}
 
-export interface PluginCatalogRuntimeDeps {
-  state: PluginCatalogRuntimeState
+export interface PluginCatalogServiceDeps {
+  plugins(): Pick<PluginSuite, 'network' | 'registry' | 'preferences' | 'feed'> | null
   appVersion(): string
   translate(key: TranslationKey, params?: TranslationParams): string
 }
 
-export interface PluginCatalogRuntime {
+export interface PluginCatalogService {
   gateway(): ReturnType<typeof createPluginCatalogGateway>
   checkUpdates(): Promise<number>
+  /** 排程尚未建立時不做事。 */
+  checkIfDue(): void
   initializeAutoCheck(): void
+  cached(): PluginCatalogCache | null
+  setCached(value: PluginCatalogCache | null): void
   dispose(): void
 }
 
@@ -31,8 +38,14 @@ export function decodeCatalogBase64(value: unknown): Uint8Array {
   return bytes
 }
 
-export function createPluginCatalogRuntime(deps: PluginCatalogRuntimeDeps): PluginCatalogRuntime {
-  const mainState = deps.state
+function isAutoCheckEnabled(preferences: ReturnType<PluginPreferencesStore['get']>): boolean {
+  return preferences.onlineCatalogEnabled && preferences.dailyUpdateCheck && isPluginCatalogUrl(preferences.catalogUrl)
+}
+
+export function createPluginCatalogService(deps: PluginCatalogServiceDeps): PluginCatalogService {
+  let schedule: PluginCatalogAutoCheckSchedule | null = null
+  let timer: ReturnType<typeof setInterval> | null = null
+  let cache: PluginCatalogCache | null = null
 
   function gateway() {
     return createPluginCatalogGateway({
@@ -45,8 +58,9 @@ export function createPluginCatalogRuntime(deps: PluginCatalogRuntimeDeps): Plug
           if (!isRecord(fixture) || fixture.registry === undefined) throw new Error('Catalog fixture unavailable')
           return fixture.registry
         }
-        if (!mainState.pluginNetworkClient) throw new Error('Plugin network unavailable')
-        const result = await mainState.pluginNetworkClient.fetch('agent-pets-catalog', url, undefined,
+        const network = deps.plugins()?.network
+        if (!network) throw new Error('Plugin network unavailable')
+        const result = await network.fetch('agent-pets-catalog', url, undefined,
           PLUGIN_CATALOG_ALLOWED_HOSTS, { maxResponseBytes: maxBytes, timeoutMs: 15_000, requestsPerMinute: 10 })
         if (!result.ok) throw Object.assign(new Error('Catalog unavailable'), { code: result.error })
         if (result.value.status === 404) throw Object.assign(new Error('Catalog not found'), { code: 'catalog_not_found' })
@@ -65,8 +79,9 @@ export function createPluginCatalogRuntime(deps: PluginCatalogRuntimeDeps): Plug
           if (!downloads || !Object.prototype.hasOwnProperty.call(downloads, url)) throw new Error('Catalog fixture download unavailable')
           return decodeCatalogBase64(downloads[url])
         }
-        if (!mainState.pluginNetworkClient) throw new Error('Plugin network unavailable')
-        const result = await mainState.pluginNetworkClient.fetch('agent-pets-catalog', url, undefined,
+        const network = deps.plugins()?.network
+        if (!network) throw new Error('Plugin network unavailable')
+        const result = await network.fetch('agent-pets-catalog', url, undefined,
           PLUGIN_CATALOG_ALLOWED_HOSTS, { maxResponseBytes: Math.min(maxBytes, PLUGIN_CATALOG_MAX_PACKAGE_BYTES), timeoutMs: 15_000, requestsPerMinute: 10 })
         if (!result.ok) throw Object.assign(new Error('Package unavailable'), { code: result.error })
         if (result.value.status < 200 || result.value.status >= 300) throw new Error('Package unavailable')
@@ -77,37 +92,35 @@ export function createPluginCatalogRuntime(deps: PluginCatalogRuntimeDeps): Plug
     })
   }
 
-  function checkUpdates(): Promise<number> {
-    return (async () => {
-      if (!mainState.pluginRegistry || !mainState.pluginPreferences) throw new Error('Plugin catalog services unavailable')
-      const preferences = mainState.pluginPreferences.get()
-      if (!preferences.onlineCatalogEnabled || !preferences.dailyUpdateCheck
-        || !isPluginCatalogUrl(preferences.catalogUrl)) throw new Error('Plugin catalog auto-check disabled')
-      const result = await gateway().load(preferences.catalogUrl)
-      if (!result.ok) throw new Error('Plugin catalog check failed')
-      const items = buildPluginCatalogPanelItems(result.value, mainState.pluginRegistry.list(), deps.appVersion())
-      return items.filter(item => item.updateAvailable).length
-    })()
+  async function checkUpdates(): Promise<number> {
+    const plugins = deps.plugins()
+    if (!plugins) throw new Error('Plugin catalog services unavailable')
+    const preferences = plugins.preferences.get()
+    if (!isAutoCheckEnabled(preferences)) throw new Error('Plugin catalog auto-check disabled')
+    const result = await gateway().load(preferences.catalogUrl)
+    if (!result.ok) throw new Error('Plugin catalog check failed')
+    const items = buildPluginCatalogPanelItems(result.value, plugins.registry.list(), deps.appVersion())
+    return items.filter(item => item.updateAvailable).length
   }
 
   function initializeAutoCheck(): void {
-    if (!mainState.pluginPreferences || !mainState.pluginRegistry || mainState.pluginCatalogAutoCheckSchedule) return
-    mainState.pluginCatalogAutoCheckSchedule = new PluginCatalogAutoCheckSchedule({
+    if (!deps.plugins() || schedule) return
+    const created = new PluginCatalogAutoCheckSchedule({
       isEnabled: () => {
         try {
-          const preferences = mainState.pluginPreferences?.get()
-          return preferences?.onlineCatalogEnabled === true && preferences.dailyUpdateCheck
-            && isPluginCatalogUrl(preferences.catalogUrl)
+          const preferences = deps.plugins()?.preferences.get()
+          return preferences !== undefined && isAutoCheckEnabled(preferences)
         } catch { return false }
       },
-      getLastCheckedDay: () => mainState.pluginPreferences?.getLastCatalogAutoCheckDay() ?? null,
+      getLastCheckedDay: () => deps.plugins()?.preferences.getLastCatalogAutoCheckDay() ?? null,
       setLastCheckedDay: day => {
-        if (!mainState.pluginPreferences) throw new Error('Plugin preferences unavailable')
-        mainState.pluginPreferences.setLastCatalogAutoCheckDay(day)
+        const plugins = deps.plugins()
+        if (!plugins) throw new Error('Plugin preferences unavailable')
+        plugins.preferences.setLastCatalogAutoCheckDay(day)
       },
       check: checkUpdates,
       notify: updateCount => {
-        mainState.pluginFeedController?.addSystemNotification(
+        deps.plugins()?.feed.addSystemNotification(
           'agent-pets-catalog',
           { 'zh-TW': 'Agent Pets', 'en-US': 'Agent Pets' },
           deps.translate('pluginCatalogAutoCheckTitle'),
@@ -117,18 +130,22 @@ export function createPluginCatalogRuntime(deps: PluginCatalogRuntimeDeps): Plug
         )
       },
     })
-    void mainState.pluginCatalogAutoCheckSchedule.checkIfDue()
-    if (mainState.pluginCatalogAutoCheckTimer) clearInterval(mainState.pluginCatalogAutoCheckTimer)
-    mainState.pluginCatalogAutoCheckTimer = setInterval(() => {
-      void mainState.pluginCatalogAutoCheckSchedule?.checkIfDue()
-    }, 60 * 60 * 1_000)
-    mainState.pluginCatalogAutoCheckTimer.unref?.()
+    schedule = created
+    void created.checkIfDue()
+    timer = setInterval(() => { void created.checkIfDue() }, 60 * 60 * 1_000)
+    timer.unref?.()
   }
 
-  function dispose(): void {
-    if (mainState.pluginCatalogAutoCheckTimer) clearInterval(mainState.pluginCatalogAutoCheckTimer)
-    mainState.pluginCatalogAutoCheckTimer = null
+  return {
+    gateway,
+    checkUpdates,
+    checkIfDue: () => { void schedule?.checkIfDue() },
+    initializeAutoCheck,
+    cached: () => cache,
+    setCached: value => { cache = value },
+    dispose: () => {
+      if (timer) clearInterval(timer)
+      timer = null
+    },
   }
-
-  return { gateway, checkUpdates, initializeAutoCheck, dispose }
 }

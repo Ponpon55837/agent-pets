@@ -8,16 +8,15 @@ import { SlidingWindowLimiter } from '../sliding-window-limiter.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
 import type { AppUpdateCheckResponse, AppUpdateResult, AppUpdateState } from '#shared/types/app-update.ts'
 import type { TranslationKey, TranslationParams } from '#shared/i18n.ts'
-import type { MainState } from './state.ts'
+import type { PluginSuite } from './plugin-suite.ts'
 
 // 只檢查並提示，不下載也不安裝（未簽章建置無法安全自動更新）。
-// 網路走 plugin 的 `pluginNetworkClient`（主機白名單、逾時、大小上限、頻率限制），網址是常數，renderer 無法指定。
+// 網路走插件的網路用戶端（主機白名單、逾時、大小上限、頻率限制），網址是常數，renderer 無法指定。
 // e2e 模式（globalThis.__agentPetsE2E 存在）只讀 `appUpdateFixture`，絕不連網。
 
-export type AppUpdateRuntimeState = Pick<MainState, 'pluginNetworkClient' | 'pluginFeedController'>
-
-export interface AppUpdateRuntimeDeps {
-  state: AppUpdateRuntimeState
+export interface AppUpdateServiceDeps {
+  /** 借用插件的網路用戶端與通知清單；插件服務不在時檢查一律失敗、不通知。 */
+  plugins(): Pick<PluginSuite, 'network' | 'feed'> | null
   userDataDirectory(): string
   appVersion(): string
   translate(key: TranslationKey, params?: TranslationParams): string
@@ -26,7 +25,7 @@ export interface AppUpdateRuntimeDeps {
   wakeIntervalMs?: number
 }
 
-export interface AppUpdateRuntime {
+export interface AppUpdateService {
   getState(): AppUpdateState
   setEnabled(enabled: boolean): AppUpdateState
   /** 不受「自動檢查」開關限制，但有頻率限制。 */
@@ -41,7 +40,7 @@ const NOTIFY_PLUGIN_ID = 'agent-pets-app-update'
 
 type FetchOutcome = { status: number; body: string } | null
 
-export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps): AppUpdateRuntime {
+export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateService {
   const now = deps.now ?? Date.now
   const manualLimiter = new SlidingWindowLimiter(60_000, MANUAL_CHECKS_PER_MINUTE)
   let store: AppUpdateStore | null = null
@@ -89,7 +88,7 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps): AppUpdateRun
       if (!isRecord(fixture) || typeof fixture.body !== 'string') return null
       return { status: typeof fixture.status === 'number' ? fixture.status : 200, body: fixture.body }
     }
-    const client = deps.state.pluginNetworkClient
+    const client = deps.plugins()?.network
     if (!client) return null
     const result = await client.fetch('agent-pets-app-update', APP_UPDATE_API_URL,
       { headers: { accept: 'application/vnd.github+json' } }, APP_UPDATE_ALLOWED_HOSTS,
@@ -131,7 +130,7 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps): AppUpdateRun
     if (result !== 'update_available') return
     const value = stored()
     if (!value.latestVersion || value.lastNotifiedVersion === value.latestVersion) return
-    const added = deps.state.pluginFeedController?.addSystemNotification(
+    const added = deps.plugins()?.feed.addSystemNotification(
       NOTIFY_PLUGIN_ID,
       { 'zh-TW': 'Agent Pets', 'en-US': 'Agent Pets' },
       deps.translate('update.notifyTitle'),

@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import {
-  createHistoryRuntimeService,
+  createHistoryService,
   HISTORY_PRUNE_INTERVAL_MS,
   HISTORY_STORE_RETRY_DELAYS_MS,
   LOCAL_USAGE_MIN_SCAN_INTERVAL_MS,
   STARTUP_DEFERRED_WORK_MS,
-  type HistoryRuntimeState,
-} from '../electron/main/history-runtime-service.ts'
+} from '../electron/main/history-service.ts'
 import type { HistoryStore } from '../electron/history.ts'
 import type { LocalUsageReader, LocalUsageReaderOptions } from '../electron/local-usage.ts'
-import type { ProgressionStore } from '../electron/progression.ts'
 import { LOCAL_USAGE_CATCH_UP_DELAY_MS, LOCAL_USAGE_TICK_MS } from '../electron/main/scan-schedule.ts'
 import { fakeService } from './support/fake-service.mts'
 
@@ -27,18 +25,12 @@ function setup(t: TestContext, options: { failOpens?: number; scan?: () => ScanR
     getRetentionDays: () => 30,
     pruneInBatches: async () => { calls.push('prune') },
   })
-  const state: HistoryRuntimeState = {
-    historyStore: null,
-    localUsageReader: null,
-    localUsageScanTimer: null,
-    localUsageScanPromise: null,
-    progressionStore: fakeService<ProgressionStore>({ pruneStaleActivity: () => calls.push('xp-prune') }),
-    projectRoutingStore: null,
-    isQuitting: false,
-  }
+  let quitting = false
   let readerOptions: LocalUsageReaderOptions | null = null
-  const service = createHistoryRuntimeService({
-    state,
+  const service = createHistoryService({
+    isQuitting: () => quitting,
+    projectRouting: () => null,
+    pruneProgression: () => { calls.push('xp-prune') },
     databasePath: () => 'history.sqlite',
     openStore: path => {
       calls.push(`open:${path}`)
@@ -67,11 +59,8 @@ function setup(t: TestContext, options: { failOpens?: number; scan?: () => ScanR
     onDeferredStartupWork: () => calls.push('deferred'),
     logError: message => calls.push(`error:${message}`),
   })
-  t.after(() => {
-    service.dispose()
-    if (state.localUsageScanTimer) clearInterval(state.localUsageScanTimer)
-  })
-  return { service, state, calls, scans: () => scans, readerOptions: () => readerOptions }
+  t.after(() => service.dispose())
+  return { service, quit: () => { quitting = true }, calls, scans: () => scans, readerOptions: () => readerOptions }
 }
 
 async function settle(): Promise<void> {
@@ -79,16 +68,14 @@ async function settle(): Promise<void> {
 }
 
 test('start opens the store once and wires the local usage reader', t => {
-  const { service, state, calls, readerOptions } = setup(t)
+  const { service, calls, readerOptions } = setup(t)
   service.start()
   service.start()
   assert.equal(calls.filter(call => call.startsWith('open:')).length, 1)
-  assert.ok(state.historyStore)
-  assert.ok(state.localUsageReader)
-  assert.ok(state.localUsageScanTimer)
+  assert.ok(service.store())
   const options = readerOptions()
   assert.equal(options?.homeDir, 'home')
-  assert.equal(options?.history, state.historyStore)
+  assert.equal(options?.history, service.store())
   ;options?.onRecordsImported?.([])
   assert.ok(calls.includes('imported:30'))
 })
@@ -106,9 +93,9 @@ test('deferred startup work runs after the pet has been on screen', async t => {
 })
 
 test('a failed open retries with backoff and stops after the last delay', t => {
-  const { service, state, calls } = setup(t, { failOpens: 10 })
+  const { service, calls } = setup(t, { failOpens: 10 })
   service.start()
-  assert.equal(state.historyStore, null)
+  assert.equal(service.store(), null)
   assert.ok(calls.includes('error:History storage is unavailable'))
   const opens = () => calls.filter(call => call.startsWith('open:')).length
   let previous = opens()
@@ -124,8 +111,8 @@ test('a failed open retries with backoff and stops after the last delay', t => {
 })
 
 test('no retry is scheduled while quitting', t => {
-  const { service, state, calls } = setup(t, { failOpens: 10 })
-  state.isQuitting = true
+  const { service, quit, calls } = setup(t, { failOpens: 10 })
+  quit()
   service.start()
   const opens = calls.filter(call => call.startsWith('open:')).length
   t.mock.timers.tick(HISTORY_STORE_RETRY_DELAYS_MS[0] * 2)
@@ -133,11 +120,11 @@ test('no retry is scheduled while quitting', t => {
 })
 
 test('a recovered store resets the retry backoff', t => {
-  const { service, state } = setup(t, { failOpens: 1 })
+  const { service } = setup(t, { failOpens: 1 })
   service.start()
-  assert.equal(state.historyStore, null)
+  assert.equal(service.store(), null)
   t.mock.timers.tick(HISTORY_STORE_RETRY_DELAYS_MS[0])
-  assert.ok(state.historyStore)
+  assert.ok(service.store())
 })
 
 test('panel refreshes are throttled, catch-up scans are not', async t => {
@@ -153,14 +140,14 @@ test('panel refreshes are throttled, catch-up scans are not', async t => {
 })
 
 test('a scan in flight is shared instead of starting another', async t => {
-  const { service, state, scans } = setup(t)
+  const { service, scans } = setup(t)
   service.start()
   const first = service.refreshLocalUsage({ catchUp: true })
-  assert.ok(state.localUsageScanPromise)
+  assert.ok(service.pendingScan())
   const second = service.refreshLocalUsage({ catchUp: true })
   await Promise.all([first, second])
   assert.equal(scans(), 1)
-  assert.equal(state.localUsageScanPromise, null)
+  assert.equal(service.pendingScan(), null)
 })
 
 test('imported records broadcast once and a pending scan continues shortly', async t => {
@@ -196,7 +183,8 @@ test('dispose stops deferred work, retries, catch-up scans and pruning', async t
   await pending.service.refreshLocalUsage({ catchUp: true })
   pending.service.dispose()
   pending.service.dispose()
-  if (pending.state.localUsageScanTimer) clearInterval(pending.state.localUsageScanTimer)
+  assert.equal(pending.service.store(), null)
+  assert.equal(pending.calls.filter(call => call === 'store.close').length, 1)
   t.mock.timers.tick(HISTORY_PRUNE_INTERVAL_MS)
   await settle()
   assert.equal(pending.scans(), 1)
