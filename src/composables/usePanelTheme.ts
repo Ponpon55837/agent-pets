@@ -26,6 +26,7 @@ export interface PanelThemeBackdropView {
 const FONT_LOAD_TIMEOUT_MS = 1500
 
 export const panelThemeState = shallowRef<PanelThemeState | null>(null)
+export const anyPanelThemeSlotSet = computed(() => Boolean(panelThemeState.value?.slots.light.ref || panelThemeState.value?.slots.dark.ref))
 
 export function setPanelThemeState(next: PanelThemeState | null): void {
   panelThemeState.value = next

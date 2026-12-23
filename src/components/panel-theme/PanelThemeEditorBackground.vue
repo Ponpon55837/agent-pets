@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { t } from '#src/i18n.ts'
-import type { TranslationKey } from '#shared/i18n.ts'
 import { te, type ThemeEditorKey } from '#src/utils/theme-editor-i18n.ts'
 import Button from '#src/components/ui/Button.vue'
 import Icon from '#src/components/ui/Icon.vue'
@@ -12,6 +11,7 @@ import PanelThemeImageControls from '#src/components/panel-theme/PanelThemeImage
 import { PANEL_THEME_MAX_STOPS, PANEL_THEME_OVERLAY_CEILING, PANEL_THEME_OVERLAY_FLOOR } from '#shared/panel-theme/panel-themes.ts'
 import { PANEL_THEME_FITS, PANEL_THEME_POSITIONS, type PanelThemeCatalogEntry, type PanelThemeFit, type PanelThemeMode, type PanelThemePosition } from '#shared/types/panel-theme.ts'
 import type { UserPanelThemeModeDefinition } from '#shared/types/panel-theme-user.ts'
+import { PANEL_THEME_FIT_KEYS, PANEL_THEME_POSITION_KEYS } from '#src/utils/panel-theme-labels.ts'
 
 type BackgroundKind = 'solid' | 'linear' | 'radial' | 'image'
 
@@ -30,15 +30,6 @@ const KIND_LABEL: Record<BackgroundKind, ThemeEditorKey> = {
   linear: 'themeEditor.bgLinear',
   radial: 'themeEditor.bgRadial',
   image: 'themeEditor.bgImage',
-}
-const FIT_LABEL: Record<PanelThemeFit, TranslationKey> = {
-  cover: 'design.panelTheme.image.fitCover', contain: 'design.panelTheme.image.fitContain', tile: 'design.panelTheme.image.fitTile',
-}
-const POSITION_LABEL: Record<PanelThemePosition, TranslationKey> = {
-  center: 'design.panelTheme.image.positionCenter', top: 'design.panelTheme.image.positionTop', bottom: 'design.panelTheme.image.positionBottom',
-  left: 'design.panelTheme.image.positionLeft', right: 'design.panelTheme.image.positionRight',
-  'top-left': 'design.panelTheme.image.positionTopLeft', 'top-right': 'design.panelTheme.image.positionTopRight',
-  'bottom-left': 'design.panelTheme.image.positionBottomLeft', 'bottom-right': 'design.panelTheme.image.positionBottomRight',
 }
 const MIN_STOPS = 2
 
@@ -140,7 +131,7 @@ function setImage(patch: Partial<NonNullable<UserPanelThemeModeDefinition['image
       <label v-else class="editor-field">
         <span class="editor-field-label">{{ te('themeEditor.radialPosition') }}</span>
         <Select :model-value="definition.background.position" :aria-label="te('themeEditor.radialPosition')" @update:model-value="setPosition">
-          <option v-for="position in PANEL_THEME_POSITIONS" :key="position" :value="position">{{ t(POSITION_LABEL[position]) }}</option>
+          <option v-for="position in PANEL_THEME_POSITIONS" :key="position" :value="position">{{ t(PANEL_THEME_POSITION_KEYS[position]) }}</option>
         </Select>
       </label>
       <fieldset class="editor-group">
@@ -192,7 +183,7 @@ function setImage(patch: Partial<NonNullable<UserPanelThemeModeDefinition['image
       <label class="editor-field">
         <span class="editor-field-label">{{ t('design.panelTheme.image.fit') }}</span>
         <Select :model-value="definition.image.fit" :aria-label="t('design.panelTheme.image.fit')" @update:model-value="value => setImage({ fit: value as PanelThemeFit })">
-          <option v-for="fit in PANEL_THEME_FITS" :key="fit" :value="fit">{{ t(FIT_LABEL[fit]) }}</option>
+          <option v-for="fit in PANEL_THEME_FITS" :key="fit" :value="fit">{{ t(PANEL_THEME_FIT_KEYS[fit]) }}</option>
         </Select>
       </label>
       <PanelThemeImageControls v-if="savedEntry && savedImage" :theme-ref="savedEntry.ref" :mode="mode" :user-image="savedImage" />

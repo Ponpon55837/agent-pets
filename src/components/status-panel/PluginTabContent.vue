@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { backend } from '#src/backend.ts'
 import { locale, t } from '#src/i18n.ts'
-import type { TranslationKey } from '#shared/i18n.ts'
+import { PLUGIN_ERROR_COPY } from '#src/composables/plugin/panel-deps.ts'
 import { usePluginTabView } from '#src/composables/usePluginTabView.ts'
 import { useToast } from '#src/composables/useToast.ts'
 import Button from '#src/components/ui/Button.vue'
@@ -36,22 +36,15 @@ const {
 } = usePluginTabView(() => ({ pluginId: props.tab.pluginId, active: props.active, hasPanelView: hasPanelView.value }))
 const invoking = ref('')
 
-const ERROR_KEYS: Record<string, TranslationKey> = {
-  disabled: 'pluginPanelUnavailable',
-  host_unavailable: 'pluginCommandHostUnavailable',
-  not_permitted: 'pluginCommandNotPermitted',
-  rate_limited: 'pluginCommandRateLimited',
-  panel_unavailable: 'pluginPanelViewUnavailable',
-  panel_load_failed: 'pluginPanelViewLoadFailed',
-  panel_crashed: 'pluginPanelViewCrashed',
-  panel_closed: 'pluginPanelViewClosed',
-  plugin_service_unavailable: 'pluginServiceUnavailable',
-  plugin_not_found: 'pluginNotFound',
-  invalid_request: 'plugins.errInvalidRequest',
-}
+// 分頁只對這些碼顯示專屬文案，其餘一律顯示通用失敗訊息。
+const TAB_ERROR_CODES: readonly (keyof typeof PLUGIN_ERROR_COPY)[] = [
+  'disabled', 'host_unavailable', 'not_permitted', 'rate_limited', 'panel_unavailable', 'panel_load_failed',
+  'panel_crashed', 'panel_closed', 'plugin_service_unavailable', 'plugin_not_found', 'invalid_request',
+]
 
 function localizedError(code: string): string {
-  return t(ERROR_KEYS[code] ?? 'pluginActionFailed')
+  const known = TAB_ERROR_CODES.find(item => item === code)
+  return t(known ? PLUGIN_ERROR_COPY[known] : 'pluginActionFailed')
 }
 
 async function runCommand(commandId: string, title: string): Promise<void> {

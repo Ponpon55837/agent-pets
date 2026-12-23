@@ -39,7 +39,7 @@ export function createBusyScopes(): PluginBusyScopes {
 }
 
 // 以 lookupOwn 查表，`constructor` 之類的原型名稱不會被當成 key。
-const PLUGIN_ERROR_COPY = {
+export const PLUGIN_ERROR_COPY = {
   disabled: 'pluginPanelUnavailable',
   host_unavailable: 'pluginCommandHostUnavailable',
   not_permitted: 'pluginCommandNotPermitted',
