@@ -1,6 +1,5 @@
 import { normalizePlainText } from '#shared/utils/plain-text.ts'
 import { readClock } from './read-clock.ts'
-import { isIP } from 'node:net'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
 import { KeyedLimiter } from './keyed-limiter.ts'
 import { isPluginId } from '#shared/types/id-patterns.ts'
@@ -19,11 +18,7 @@ interface PluginHostGrantOptions {
 }
 
 export function normalizePluginHostRequest(value: unknown): string | null {
-  if (typeof value !== 'string' || value !== value.trim() || value.length > 253
-    || !isValidPluginNetworkHost(value, false) || isIP(value) !== 0) return null
-  const hostname = new URL(`https://${value}`).hostname.toLowerCase()
-  if (hostname !== value.toLowerCase() || hostname.split('.').length < 2) return null
-  return hostname
+  return isValidPluginNetworkHost(value, false) ? value : null
 }
 
 // 使用者核准的動態網域只在 manifest 仍宣告 network.userGranted 時有效；否則更新後拿掉網路的版本會繼承舊網域，成為資料外送管道。

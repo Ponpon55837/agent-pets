@@ -1,16 +1,14 @@
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 import { isPluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isPluginId, isSafeItemId } from '#shared/types/id-patterns.ts'
-import { isRecord } from '#shared/utils/value-guards.ts'
+import { isPlainRecord } from '#shared/utils/value-guards.ts'
 
 export const isPluginPanelPluginId = isPluginId
 
 export const isPluginPanelNotificationId = isSafeItemId
 
 export function isPluginPanelPreferencePatch(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) return false
+  if (!isPlainRecord(value)) return false
   const keys = Object.keys(value)
   if (keys.length > 16) return false
   try {

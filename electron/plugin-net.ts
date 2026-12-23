@@ -144,22 +144,10 @@ export async function isPublicPluginNetworkHost(
   host: string,
   lookupAll: PluginNetDependencies['lookupAll'] = async value => lookup(value, { all: true, verbatim: true }),
 ): Promise<boolean> {
-  if (!isValidHostnameForRequest(host)) return false
+  if (!isValidPluginNetworkHost(host, false)) return false
   try {
     const addresses = await lookupAll(host)
     return addresses.length > 0 && addresses.every(item => !isPluginNetIpBlocked(item.address))
-  } catch {
-    return false
-  }
-}
-
-function isValidHostnameForRequest(host: string): boolean {
-  if (typeof host !== 'string' || isIP(host) !== 0 || !isValidPluginNetworkHost(host, false)) return false
-  try {
-    const url = new URL(`https://${host}`)
-    return url.hostname === host.toLowerCase() && url.username === '' && url.password === ''
-      && !host.includes('*') && host === host.trim() && host.length <= 253
-      && host.split('.').length >= 2 && !/[\s/@?#:]/.test(host)
   } catch {
     return false
   }

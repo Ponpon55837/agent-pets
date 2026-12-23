@@ -17,7 +17,7 @@ import type {
   PluginSettingScalar,
   PluginSettingsSchema,
 } from '#shared/types/plugin.ts'
-import { isRecord } from '#shared/utils/value-guards.ts'
+import { hasOnlyKeys, isRecord } from '#shared/utils/value-guards.ts'
 
 const SECRET_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/
 const PROPERTY_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/
@@ -58,11 +58,6 @@ class ManifestValidationError extends Error {
 
 function reject(code: PluginManifestError, diagnostic?: string): never {
   throw new ManifestValidationError(code, diagnostic)
-}
-
-function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
-  const accepted = new Set(allowed)
-  return Object.keys(value).every(key => accepted.has(key))
 }
 
 function parseLocalizedText(value: unknown, maxLength: number): PluginLocalizedText | null {
