@@ -5,7 +5,7 @@ import * as path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { PluginSkillResult } from '#shared/types/plugin-data.ts'
 import { resolveAgentConfigDirs } from '../electron/agent-config-dirs.ts'
-import { createPluginSkillReader, parseSkillFrontMatter, scanSkills, SKILL_SCAN_LIMITS, skillRoots } from '../electron/plugin-data/skills.ts'
+import { createPluginSkillReader, parseSkillHeader, scanSkills, SKILL_ANSWER_MS, SKILL_SCAN_LIMITS, skillRoots } from '../electron/plugin-data/skills.ts'
 import { tempDirectory } from './support/temp-dir.mts'
 
 const header = (name: string, description = 'about') => `---\nname: ${name}\ndescription: ${description}\n---\nbody\n`
@@ -36,6 +36,11 @@ test('each tool sees the folders, depth, hidden names and skill names it really 
     f.skill(`${root}/skills/one`, header('titled'))
   }
   f.skill('.config/opencode/skill/single', header('single'))
+  f.skill('.opencode/skill/own', header('own'))
+  f.skill('.opencode/skills/.hidden', header('hidden'))
+  f.skill('.agents/skills/slash', header('a:b/c'))
+  f.skill('.agents/skills/long', header('n'.repeat(65)))
+  f.skill('.agents/skills/hint', `---\nname: hint\ndescription: x: y\nargument-hint: [a] [b]\n---\n`)
   f.skill('.agents/skills/.hidden', header('hidden'))
   f.skill('.agents/skills/a/b/c/d/e/six', header('six'))
   f.skill('.agents/skills/a/b/c/d/e/f/seven', header('seven'))
@@ -53,6 +58,10 @@ test('each tool sees the folders, depth, hidden names and skill names it really 
     '~/.gemini/skills|one': 'gemini:titled',
     '~/.config/opencode/skills|one': 'opencode:titled',
     '~/.config/opencode/skill|single': 'opencode:single',
+    '~/.opencode/skill|own': 'opencode:own',
+    '~/.agents/skills|slash': 'codex:a:b/c gemini:a-b-c opencode:a:b/c',
+    '~/.agents/skills|long': `gemini:${'n'.repeat(65)} opencode:${'n'.repeat(65)}`,
+    '~/.agents/skills|hint': 'codex:hint gemini:hint',
     '~/.agents/skills|.hidden': 'opencode:hidden',
     '~/.agents/skills|a/b/c/d/e/six': 'codex:six opencode:six',
     '~/.agents/skills|a/b/c/d/e/f/seven': 'opencode:seven',
@@ -79,9 +88,16 @@ test('moved folders are labelled by their variable, and an unusable variable cla
     '$CODEX_HOME/skills|one': 'codex:one',
     '$XDG_CONFIG_HOME/opencode/skills|one': 'opencode:one',
   })
-  const broken = fixture(t, { CLAUDE_CONFIG_DIR: 'relative', CODEX_HOME: '~/missing' })
-  for (const root of ['.claude', '.codex']) broken.skill(`${root}/skills/one`, header('one'))
-  assert.deepEqual(agentsAt(await broken.scan()), { '~/.claude/skills|one': 'opencode:one' })
+  const broken = fixture(t, { CLAUDE_CONFIG_DIR: 'relative', CODEX_HOME: '~/missing', GEMINI_CLI_HOME: 'relative' })
+  for (const root of ['.claude', '.codex', '.gemini', '.agents']) broken.skill(`${root}/skills/one`, header('one'))
+  assert.deepEqual(agentsAt(await broken.scan()), { '~/.claude/skills|one': 'opencode:one', '~/.agents/skills|one': 'opencode:one' })
+  const gemini = fixture(t, { GEMINI_CLI_HOME: '~/alt' })
+  for (const root of ['.gemini', '.agents', 'alt/.gemini', 'alt/.agents']) gemini.skill(`${root}/skills/one`, header('one'))
+  assert.deepEqual(agentsAt(await gemini.scan()), {
+    '~/.agents/skills|one': 'codex:one opencode:one',
+    '$GEMINI_CLI_HOME/.agents/skills|one': 'gemini:one',
+    '$GEMINI_CLI_HOME/.gemini/skills|one': 'gemini:one',
+  })
 })
 
 test('a link and its target are one skill, copies are two, and loops end', async (t) => {
@@ -94,10 +110,13 @@ test('a link and its target are one skill, copies are two, and loops end', async
   f.link('.agents/skills', '.agents/skills/group/loop')
   f.link('.agents/skills', '.gemini/skills')
   f.link('gone', '.codex/skills/broken')
+  f.skill('store/target', '---\ndescription: x\n---\n')
+  f.link('store/target', '.codex/skills/alias')
   const result = await f.scan()
   assert.deepEqual(result.unread, [])
   assert.equal(result.truncated, false)
   assert.equal(result.skills.filter(skill => skill.name === 'copy').length, 2)
+  assert.equal(agentsAt(result)['~/.codex/skills|alias'], 'codex:target')
   const shared = result.skills.filter(skill => skill.name === 'shared')
   assert.equal(shared.length, 1)
   assert.deepEqual(agentsAt({ ...result, skills: shared }), {
@@ -128,13 +147,19 @@ test('what cannot be read is named, and never blocks the scan', { skip: process.
 
 test('limits stop the scan and say so', async (t) => {
   const f = fixture(t)
-  for (let index = 0; index <= SKILL_SCAN_LIMITS.skills; index += 1) f.skill(`.claude/skills/s${index}`, header(`s${index}`))
+  const { places } = SKILL_SCAN_LIMITS
+  // 壞掉的也占額度，否則結果的大小沒有上限；別處的技能不受影響。
+  for (let index = 0; index <= places; index += 1) f.skill(`.agents/skills/s${index}`, index % 2 ? header(`s${index}`) : '---\nname: [\n---\n')
+  for (let index = 0; index <= places; index += 1) f.link('.agents/skills/s1', `.gemini/skills/l${index}`)
+  f.skill('.claude/skills/one', header('one'))
   const full = await f.scan()
-  assert.deepEqual([full.skills.length, full.truncated], [SKILL_SCAN_LIMITS.skills, true])
+  assert.equal(full.truncated, true)
+  assert.equal(full.unread.length + full.skills.flatMap(skill => skill.locations).length, places * 2 + 1)
+  assert.equal(full.skills.filter(skill => skill.name === 'one').length, 1)
   let time = 0
   const late = await f.scan(() => { time += 1_000; return time })
   assert.equal(late.truncated, true)
-  assert.ok(late.skills.length < 10)
+  assert.ok(late.skills.length + late.unread.length < 10)
 })
 
 test('front matter that the tools read alike is accepted, anything else is not guessed', () => {
@@ -146,23 +171,26 @@ test('front matter that the tools read alike is accepted, anything else is not g
     ['---\nname:\n---\n', {}],
     ['---\n---\n', {}],
     ['no header', {}],
+    ['---\nname: a\nmetadata:\n  x: 1\nargument-hint: [a] [b]\n---\n', null],
     ['---\nname: a\nname: b\n---\n', null],
     ['---\nname: [a]\n---\n', null],
     ['---\nname: 12\n---\n', null],
     ['---\nname: a\n', null],
     ['\ufeff---\nname: a\n---\n', null],
     ['---\nname: *a\n---\n', null],
+    ['---\nname: a\nglobs: *.ts\n---\n', null],
     ['---\nname: "a\n---\n', null],
     ['---\n- a\n---\n', null],
     [`---\ndescription: ${'x'.repeat(20_000)}`, null],
-  ] as const) assert.deepEqual(parseSkillFrontMatter(text), expected, JSON.stringify(text.slice(0, 60)))
+  ] as const) assert.deepEqual(parseSkillHeader(text), expected && { ...expected, strict: true }, JSON.stringify(text.slice(0, 60)))
+  assert.deepEqual(parseSkillHeader('---\nname: a\nargument-hint: [a] [b]\n---\n'), { name: 'a', strict: false })
 })
 
 test('hostile headers of the largest readable size are handled quickly', () => {
-  const fill = (unit: string) => `---\nname: a\n${unit.repeat(Math.floor(8_000 / unit.length))}\n---\n`
-  for (const unit of ['- ', '[', '{a: ', 'a: &x [*x]\n', '? ', 'k: a: b\n', `d: x: ${' '.repeat(500)}`, '"', '!!a ', '\t', '--- \n']) {
+  const fill = (unit: string) => `---\nname: a\n${unit.repeat(Math.floor(16_000 / unit.length))}\n---\n`
+  for (const unit of ['- ', '[', '{a: ', 'a: &x [*x]\n', '? ', 'k: a: b\n', `d: x: ${' '.repeat(500)}`, '"', '!!a ', '\t', '--- \n', 'k: [a] [b]\n', `k: ${'['.repeat(900)}\n`]) {
     const startedAt = performance.now()
-    parseSkillFrontMatter(fill(unit))
+    parseSkillHeader(fill(unit))
     assert.ok(performance.now() - startedAt < 2_000, JSON.stringify(unit.slice(0, 10)))
   }
 })
@@ -173,6 +201,8 @@ test('text from skill files is one clean line of limited length', async (t) => {
   const [skill] = (await f.scan()).skills
   assert.equal([...skill!.name].length, 128)
   assert.equal([...skill!.description!].length, 1_024)
+  f.skill('.claude/skills/x', '---\nname: "\\u202e\\u200b"\n---\n')
+  assert.equal((await f.scan()).skills[0]!.name, 'x')
   assert.match(skill!.description!, /^ab c <b> \ufffd 😀+…$/u)
 })
 
@@ -186,7 +216,7 @@ test('callers share one scan, a stuck scan is answered but not repeated, and a f
   })
   const empty = { skills: [], unread: [], truncated: false }
   const waiting = [reader.list(), reader.list()]
-  t.mock.timers.tick(SKILL_SCAN_LIMITS.answerMs)
+  t.mock.timers.tick(SKILL_ANSWER_MS)
   assert.deepEqual(await Promise.all(waiting), Array(2).fill({ ok: false, error: 'host_unavailable' }))
   const again = reader.list()
   assert.equal(scans.length, 1)

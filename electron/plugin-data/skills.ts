@@ -1,40 +1,53 @@
 import * as fs from 'node:fs/promises'
 import { constants } from 'node:fs'
 import * as path from 'node:path'
-import { isMap, parseDocument } from 'yaml'
+import { isMap, parseDocument, visit } from 'yaml'
 import type { PluginSkill, PluginSkillAgent, PluginSkillPlace, PluginSkillResult } from '#shared/types/plugin-data.ts'
 import type { AgentConfigDirKind, ResolvedAgentConfigDirs } from '../agent-config-dirs.ts'
 
 const SKILL_FILE = 'SKILL.md'
-const HEAD_BYTES = 8 * 1024
+const HEAD_BYTES = 16 * 1024
 const NAME_MAX = 128
 const DESCRIPTION_MAX = 1_024
 
+/** 每個根目錄各算，一處放太多東西不會擠掉別處的技能。 */
 export const SKILL_SCAN_LIMITS = Object.freeze({
-  /** 每個根目錄各算，一個放滿檔案的技能不會擠掉別處的技能。 */
   directories: 5_000,
   entriesPerDirectory: 5_000,
-  skills: 500,
-  unread: 200,
-  scanMs: 5_000,
-  /** 底層的檔案操作沒辦法取消；超過這個時間就先回錯誤。 */
-  answerMs: 10_000,
+  places: 500,
+  rootMs: 1_000,
 })
+/** 底層的檔案操作沒辦法取消；超過這個時間就先回錯誤。 */
+export const SKILL_ANSWER_MS = 15_000
+
+interface SkillFile extends SkillHeader {
+  /** 根目錄底下看到的資料夾名。 */
+  folder: string
+  /** 連結指到的資料夾名；不是連結時和 folder 相同。 */
+  realFolder: string
+  isLink: boolean
+}
 
 interface SkillReader {
   /** 技能資料夾在根目錄下的第幾層；0 是根目錄本身。 */
   depth: { min: number, max: number }
-  requires: ReadonlyArray<'name' | 'description'>
-  namedBy: 'folder' | 'front-matter'
+  /** 這個工具列出的名稱；null 是不列。 */
+  nameOf(file: SkillFile): string | null | undefined
 }
 
 /** 以真的工具逐項量過（Claude Code 2.1.357、Codex 0.180.0、Gemini CLI 0.74.1、OpenCode 1.19.6），和各家文件有出入。 */
-const SKILL_READERS = {
-  claude: { depth: { min: 1, max: 1 }, requires: ['description'], namedBy: 'folder' },
-  codex: { depth: { min: 0, max: 6 }, requires: ['description'], namedBy: 'front-matter' },
-  gemini: { depth: { min: 0, max: 1 }, requires: ['name', 'description'], namedBy: 'front-matter' },
-  opencode: { depth: { min: 0, max: Infinity }, requires: ['name'], namedBy: 'front-matter' },
-} as const satisfies Record<PluginSkillAgent, SkillReader>
+const SKILL_READERS: Readonly<Record<PluginSkillAgent, SkillReader>> = {
+  claude: { depth: { min: 1, max: 1 }, nameOf: file => file.description && file.folder },
+  codex: {
+    depth: { min: 0, max: 6 },
+    nameOf({ name, realFolder, description, isLink }) {
+      const listed = name ?? realFolder
+      return description && !isLink && [...listed].length <= 64 ? listed : null
+    },
+  },
+  gemini: { depth: { min: 0, max: 1 }, nameOf: ({ name, description }) => description && name?.replace(/[:\\/<>*?"|]/g, '-') },
+  opencode: { depth: { min: 0, max: Infinity }, nameOf: ({ name, strict }) => strict ? name : null },
+}
 
 interface SkillRoot {
   label: string
@@ -47,23 +60,26 @@ interface SkillRoot {
 export function skillRoots(homeDir: string, dirs: ResolvedAgentConfigDirs): SkillRoot[] {
   const all = { hidden: true }
   const visible = { hidden: false }
-  const own = (kind: AgentConfigDirKind, homeLabel: string, envLabel: string, folder: string, agents: SkillRoot['agents']): SkillRoot[] => {
-    const dir = dirs[kind]
-    // 變數設了卻不能用時，不能說這個工具會讀預設位置。
-    if (dir.ignored) return []
-    return [{ label: `${dir.source === 'env' ? envLabel : homeLabel}/${folder}`, path: path.join(dir.path, folder), agents }]
+  // 變數設了卻不能用時，不能說這個工具會讀預設位置。
+  const own = (kind: AgentConfigDirKind, label: string, place: string, agents: SkillRoot['agents']): SkillRoot[] => {
+    const { ignored, source, variable, path: directory } = dirs[kind]
+    if (ignored) return []
+    return [{ label: source === 'env' ? `$${variable}/${label}` : `~/${label}`, path: path.join(directory, place), agents }]
   }
-  const inHome = (folder: string, agents: SkillRoot['agents']): SkillRoot => ({
-    label: `~/${folder}/skills`, path: path.join(homeDir, folder, 'skills'), agents,
-  })
+  const inHome = (folder: string, agents: SkillRoot['agents']): SkillRoot => ({ label: `~/${folder}`, path: path.join(homeDir, folder), agents })
   const roots = [
-    inHome('.agents', { codex: visible, gemini: visible, opencode: all }),
+    // CODEX_HOME 不能用時 Codex 會直接結束，什麼都不讀。
+    inHome('.agents/skills', { ...dirs.codex.ignored ? {} : { codex: visible }, opencode: all }),
+    ...own('gemini', '.agents/skills', '../.agents/skills', { gemini: visible }),
+    ...own('gemini', '.gemini/skills', 'skills', { gemini: visible }),
     // OpenCode 固定讀家目錄這一個，不看 CLAUDE_CONFIG_DIR。
-    inHome('.claude', { opencode: all }),
-    inHome('.gemini', { gemini: visible }),
-    ...own('claude', '~/.claude', '$CLAUDE_CONFIG_DIR', 'skills', { claude: all }),
-    ...own('codex', '~/.codex', '$CODEX_HOME', 'skills', { codex: visible }),
-    ...['skill', 'skills'].flatMap(folder => own('opencode', '~/.config/opencode', '$XDG_CONFIG_HOME/opencode', folder, { opencode: visible })),
+    inHome('.claude/skills', { opencode: all }),
+    ...own('claude', dirs.claude.source === 'env' ? 'skills' : '.claude/skills', 'skills', { claude: all }),
+    ...own('codex', dirs.codex.source === 'env' ? 'skills' : '.codex/skills', 'skills', { codex: visible }),
+    ...['skill', 'skills'].flatMap(folder => [
+      ...own('opencode', dirs.opencode.source === 'env' ? `opencode/${folder}` : `.config/opencode/${folder}`, folder, { opencode: visible }),
+      inHome(`.opencode/${folder}`, { opencode: visible }),
+    ]),
   ]
   const byPath = new Map<string, SkillRoot>()
   for (const root of roots) {
@@ -73,28 +89,42 @@ export function skillRoots(homeDir: string, dirs: ResolvedAgentConfigDirs): Skil
   return [...byPath.values()]
 }
 
-type FrontMatter = Partial<Record<'name' | 'description', string>>
+interface SkillHeader {
+  name?: string
+  description?: string
+  /** 符合標準 YAML，或和標準的差別四個工具都接受。 */
+  strict: boolean
+}
 
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/
-// 四個工具都接受沒加引號的冒號，標準 YAML 不接受。
+// `description: 用法: 說明`：標準 YAML 不接受，四個工具都接受。
 const UNQUOTED_COLON = /^([\w-]+):[ \t]+([^\s"'[{|>&*!#%@`].*:[ \t].*)$/gm
+// `argument-hint: [a] [b]`：Claude Code 文件的寫法，只有 OpenCode 不接受。
+const BRACKET_LIST = /^([\w-]+):[ \t]+(\[[^\]\n]*\][ \t]*\[.*)$/gm
+
+const quoteValues = (yaml: string, pattern: RegExp) => yaml
+  .replace(pattern, (_line, key: string, value: string) => `${key}: ${JSON.stringify(value.trimEnd())}`)
 
 /** null 代表寫法有問題，各工具的處理不一樣，不能替它們下結論。 */
-export function parseSkillFrontMatter(text: string): FrontMatter | null {
-  if (!text.replace(/^\ufeff/, '').startsWith('---')) return {}
+export function parseSkillHeader(text: string): SkillHeader | null {
+  if (!text.replace(/^\ufeff/, '').startsWith('---')) return { strict: true }
   const body = FRONT_MATTER.exec(text)
   if (!body) return null
-  const source = body[1] ?? ''
+  const source = quoteValues(body[1] ?? '', BRACKET_LIST)
+  const strict = source === (body[1] ?? '')
+  // 有縮排的內容時，Claude Code 修補這種寫法的結果不同。
+  if (!strict && /^[ \t]/m.test(source)) return null
   const read = (yaml: string) => parseDocument(yaml, { logLevel: 'silent', prettyErrors: false })
   let document = read(source)
-  if (document.errors.some(error => error.code === 'BLOCK_AS_IMPLICIT_KEY')) {
-    document = read(source.replace(UNQUOTED_COLON, (_line, key: string, value: string) => `${key}: ${JSON.stringify(value.trimEnd())}`))
-  }
+  if (document.errors.some(error => error.code === 'BLOCK_AS_IMPLICIT_KEY')) document = read(quoteValues(source, UNQUOTED_COLON))
   if (document.errors.length > 0 || (document.contents !== null && !isMap(document.contents))) return null
-  const result: FrontMatter = {}
+  // `globs: *.ts` 會被讀成別名，而且不算錯誤。
+  let hasAlias = false
+  visit(document, { Alias() { hasAlias = true; return visit.BREAK } })
+  if (hasAlias) return null
+  const result: SkillHeader = { strict }
   for (const key of ['name', 'description'] as const) {
-    let value: unknown
-    try { value = document.get(key) ?? undefined } catch { return null }
+    const value = document.get(key) ?? undefined
     if (value === undefined) continue
     if (typeof value !== 'string') return null
     if (value.trim()) result[key] = value
@@ -103,13 +133,17 @@ export function parseSkillFrontMatter(text: string): FrontMatter | null {
 }
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\s]+/g
-const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
+// 看不見的格式字元，含會顛倒文字方向的；留下 emoji 與部分文字需要的 U+200C、U+200D。
+const INVISIBLE = /(?![\u200c\u200d])\p{Cf}/gu
 
 /** 檔案是別人寫的，只保留能安全顯示的單行文字。 */
 function displayText(value: string, max: number): string {
-  const text = [...value.toWellFormed().replace(BIDI, '').replace(CONTROL, ' ').trim()]
+  const text = [...value.toWellFormed().replace(INVISIBLE, '').replace(CONTROL, ' ').trim()]
   return text.length <= max ? text.join('') : `${text.slice(0, max - 1).join('')}…`
 }
+
+/** 整個名字都是看不見的字元時，仍要有東西可以顯示。 */
+const displayName = (value: string): string => displayText(value, NAME_MAX) || '\ufffd'
 
 const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code ?? '')
 
@@ -138,115 +172,133 @@ interface Folder {
   trail: readonly string[]
 }
 
-interface FoundSkill { parsed: FrontMatter, skill: PluginSkill }
+interface FoundSkill { header: SkillHeader, skill: PluginSkill }
 
 interface Scan {
   skills: Map<string, FoundSkill | null>
   unread: PluginSkillPlace[]
   truncated: boolean
+}
+
+interface RootScan {
+  scan: Scan
+  root: SkillRoot
+  readers: ReadonlyArray<{ agent: PluginSkillAgent, reader: SkillReader, seesHidden: boolean }>
+  queue: Folder[]
+  /** 這個根目錄還能回報幾個位置。 */
+  places: number
   expired(): boolean
 }
 
-function placeOf(root: SkillRoot, segments: readonly string[]): PluginSkillPlace {
-  return { directory: root.label, path: displayText(segments.join('/'), DESCRIPTION_MAX) }
+/** 每個回報的位置都從這裡拿額度，所以結果的大小有上限。 */
+function takePlace(run: RootScan, segments: readonly string[]): PluginSkillPlace | null {
+  if (run.places === 0) { run.scan.truncated = true; return null }
+  run.places -= 1
+  return { directory: run.root.label, path: displayText(segments.join('/'), DESCRIPTION_MAX) }
 }
 
-function reportUnread(scan: Scan, place: PluginSkillPlace): void {
-  if (scan.unread.length < SKILL_SCAN_LIMITS.unread) scan.unread.push(place)
-  else scan.truncated = true
+function reportUnread(run: RootScan, segments: readonly string[]): void {
+  const place = takePlace(run, segments)
+  if (place) run.scan.unread.push(place)
 }
 
-function readersOf(root: SkillRoot): Array<{ agent: PluginSkillAgent, reader: SkillReader, seesHidden: boolean }> {
-  return (Object.keys(root.agents) as PluginSkillAgent[]).map(agent => ({ agent, reader: SKILL_READERS[agent], seesHidden: root.agents[agent]!.hidden }))
-}
-
-function listedBy(root: SkillRoot, segments: readonly string[], parsed: FrontMatter, folder: string): PluginSkill['locations'][number]['agents'] {
+function listedBy(run: RootScan, segments: readonly string[], file: SkillFile): PluginSkill['locations'][number]['agents'] {
   const hidden = segments.some(segment => segment.startsWith('.'))
-  return readersOf(root).flatMap(({ agent, reader, seesHidden }) => {
+  return run.readers.flatMap(({ agent, reader, seesHidden }) => {
     if (segments.length < reader.depth.min || segments.length > reader.depth.max || (hidden && !seesHidden)) return []
-    if (reader.requires.some(key => !parsed[key])) return []
-    return [{ agent, name: displayText(reader.namedBy === 'folder' ? folder : parsed.name ?? folder, NAME_MAX) }]
+    const name = reader.nameOf(file)
+    return name ? [{ agent, name: displayName(name) }] : []
   })
 }
 
-async function addSkill(scan: Scan, root: SkillRoot, folder: Folder, isLink: boolean): Promise<void> {
-  const place = placeOf(root, folder.segments)
+async function addSkill(run: RootScan, { segments, trail }: Folder, isLink: boolean): Promise<void> {
+  const { skills } = run.scan
   try {
-    const logical = path.join(folder.trail.at(-1)!, SKILL_FILE)
+    const logical = path.join(trail.at(-1)!, SKILL_FILE)
     const file = isLink ? await fs.realpath(logical) : logical
-    const folderName = folder.segments.at(-1) ?? path.basename(root.path)
-    let found = scan.skills.get(file)
+    let found = skills.get(file)
     if (found === undefined) {
-      if (scan.skills.size >= SKILL_SCAN_LIMITS.skills) { scan.truncated = true; return }
       const head = await readHead(file)
-      const parsed = head === null ? null : parseSkillFrontMatter(head)
-      found = parsed && {
-        parsed,
+      const header = head === null ? null : parseSkillHeader(head)
+      found = header && {
+        header,
         skill: {
-          name: displayText(parsed.name ?? path.basename(path.dirname(file)), NAME_MAX),
-          description: parsed.description ? displayText(parsed.description, DESCRIPTION_MAX) : null,
+          name: displayText(header.name ?? '', NAME_MAX) || displayName(path.basename(path.dirname(file))),
+          description: displayText(header.description ?? '', DESCRIPTION_MAX) || null,
           locations: [],
         },
       }
-      scan.skills.set(file, found)
+      skills.set(file, found)
     }
-    if (!found) return reportUnread(scan, place)
-    found.skill.locations.push({ ...place, agents: listedBy(root, folder.segments, found.parsed, folderName) })
+    if (!found) return reportUnread(run, segments)
+    const place = takePlace(run, segments)
+    const realFolder = path.basename(trail.at(-1)!)
+    if (place) found.skill.locations.push({ ...place, agents: listedBy(run, segments, { ...found.header, folder: segments.at(-1) ?? realFolder, realFolder, isLink }) })
   } catch (error) {
-    if (!isMissing(error)) reportUnread(scan, place)
+    if (!isMissing(error)) reportUnread(run, segments)
   }
 }
 
 /** 廣度優先：額度用完時，留下的是工具一定讀得到的淺層。 */
-async function scanRoot(scan: Scan, root: SkillRoot): Promise<void> {
-  const readers = readersOf(root)
-  const deepest = Math.max(...readers.map(({ reader }) => reader.depth.max))
-  const seesHidden = readers.some(reader => reader.seesHidden)
-  let queue: Folder[]
+async function scanRoot(scan: Scan, root: SkillRoot, now: () => number): Promise<void> {
+  const startedAt = now()
+  const readers = (Object.keys(root.agents) as PluginSkillAgent[])
+    .map(agent => ({ agent, reader: SKILL_READERS[agent], seesHidden: root.agents[agent]!.hidden }))
+  const run: RootScan = {
+    scan, root, readers, queue: [], places: SKILL_SCAN_LIMITS.places, expired: () => now() - startedAt > SKILL_SCAN_LIMITS.rootMs,
+  }
   try {
-    queue = [{ segments: [], trail: [await fs.realpath(root.path)] }]
+    run.queue.push({ segments: [], trail: [await fs.realpath(root.path)] })
   } catch (error) {
-    if (!isMissing(error)) reportUnread(scan, placeOf(root, []))
+    if (!isMissing(error)) reportUnread(run, [])
     return
   }
-  for (let index = 0; index < queue.length; index += 1) {
-    if (index >= SKILL_SCAN_LIMITS.directories || scan.expired()) { scan.truncated = true; return }
-    const folder = queue[index]!
-    const real = folder.trail.at(-1)!
+  for (let index = 0; index < run.queue.length; index += 1) {
+    if (index >= SKILL_SCAN_LIMITS.directories || run.places === 0 || run.expired()) { scan.truncated = true; return }
+    const folder = run.queue[index]!
     try {
-      let entries = 0
-      const links: string[] = []
-      for await (const entry of await fs.opendir(real)) {
-        if (++entries > SKILL_SCAN_LIMITS.entriesPerDirectory) { scan.truncated = true; break }
-        if (entry.name === SKILL_FILE && !entry.isDirectory()) await addSkill(scan, root, folder, entry.isSymbolicLink())
-        else if (folder.segments.length < deepest && (seesHidden || !entry.name.startsWith('.'))) {
-          if (entry.isDirectory()) queue.push({ segments: [...folder.segments, entry.name], trail: [...folder.trail, path.join(real, entry.name)] })
-          else if (entry.isSymbolicLink()) links.push(entry.name)
-        }
-      }
-      for (const name of links) await followLink(scan, root, folder, name, queue)
+      await scanFolder(run, folder)
     } catch (error) {
-      if (!isMissing(error)) reportUnread(scan, placeOf(root, folder.segments))
+      if (!isMissing(error)) reportUnread(run, folder.segments)
     }
   }
 }
 
-async function followLink(scan: Scan, root: SkillRoot, folder: Folder, name: string, queue: Folder[]): Promise<void> {
+async function scanFolder(run: RootScan, folder: Folder): Promise<void> {
+  const real = folder.trail.at(-1)!
+  const goesDeeper = folder.segments.length < Math.max(...run.readers.map(({ reader }) => reader.depth.max))
+  const seesHidden = run.readers.some(reader => reader.seesHidden)
+  const links: string[] = []
+  let entries = 0
+  for await (const entry of await fs.opendir(real)) {
+    if (++entries > SKILL_SCAN_LIMITS.entriesPerDirectory || run.expired()) { run.scan.truncated = true; break }
+    if (entry.name === SKILL_FILE && !entry.isDirectory()) await addSkill(run, folder, entry.isSymbolicLink())
+    else if (goesDeeper && (seesHidden || !entry.name.startsWith('.'))) {
+      if (entry.isDirectory()) run.queue.push({ segments: [...folder.segments, entry.name], trail: [...folder.trail, path.join(real, entry.name)] })
+      else if (entry.isSymbolicLink()) links.push(entry.name)
+    }
+  }
+  for (const name of links) {
+    if (run.expired()) { run.scan.truncated = true; return }
+    await followLink(run, folder, name)
+  }
+}
+
+async function followLink(run: RootScan, folder: Folder, name: string): Promise<void> {
   const segments = [...folder.segments, name]
   try {
     const target = await fs.realpath(path.join(folder.trail.at(-1)!, name))
-    if (!folder.trail.includes(target) && (await fs.stat(target)).isDirectory()) queue.push({ segments, trail: [...folder.trail, target] })
+    if (!folder.trail.includes(target) && (await fs.stat(target)).isDirectory()) run.queue.push({ segments, trail: [...folder.trail, target] })
   } catch (error) {
     // 斷掉或自己繞圈的連結，工具也讀不到。
-    if (!isMissing(error) && (error as NodeJS.ErrnoException).code !== 'ELOOP') reportUnread(scan, placeOf(root, segments))
+    if (!isMissing(error) && (error as NodeJS.ErrnoException).code !== 'ELOOP') reportUnread(run, segments)
   }
 }
 
 export async function scanSkills(roots: readonly SkillRoot[], now: () => number = () => performance.now()): Promise<PluginSkillResult> {
-  const startedAt = now()
-  const scan: Scan = { skills: new Map(), unread: [], truncated: false, expired: () => now() - startedAt > SKILL_SCAN_LIMITS.scanMs }
-  for (const root of roots) await scanRoot(scan, root)
-  const skills = [...scan.skills.values()].flatMap(found => found ? [found.skill] : [])
+  const scan: Scan = { skills: new Map(), unread: [], truncated: false }
+  for (const root of roots) await scanRoot(scan, root, now)
+  const skills = [...scan.skills.values()].flatMap(found => found?.skill.locations.length ? [found.skill] : [])
   const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
   skills.sort((a, b) => order(a.name, b.name) || order(a.locations[0]!.path, b.locations[0]!.path))
   return { skills, unread: scan.unread, truncated: scan.truncated }
@@ -270,7 +322,7 @@ export function createPluginSkillReader({ scan, logError }: PluginSkillReaderDep
         .catch((error: unknown) => { logError('Skill scan failed', error); return unavailable })
         .finally(() => { running = null })
       const { promise: late, resolve } = Promise.withResolvers<typeof unavailable>()
-      const timer = setTimeout(resolve, SKILL_SCAN_LIMITS.answerMs, unavailable)
+      const timer = setTimeout(resolve, SKILL_ANSWER_MS, unavailable)
       try { return await Promise.race([running, late]) } finally { clearTimeout(timer) }
     },
   }

@@ -114,9 +114,9 @@ Agent 不會回報所有事情，所以回合是可靠的參考，不是精確�
 | `~/.claude/skills` | Claude Code、OpenCode |
 | `~/.codex/skills` | Codex |
 | `~/.gemini/skills` | Gemini CLI |
-| `~/.config/opencode/skill`、`~/.config/opencode/skills` | OpenCode |
+| `~/.config/opencode/skill`、`~/.config/opencode/skills`、`~/.opencode/skill`、`~/.opencode/skills` | OpenCode |
 
-設了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `XDG_CONFIG_HOME` 時，`directory` 會改以變數表示，例如 `$CODEX_HOME/skills`。
+設了 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`XDG_CONFIG_HOME` 或 `GEMINI_CLI_HOME` 時，`directory` 會改以變數表示，例如 `$CODEX_HOME/skills`。工具自己用來增加或隱藏技能資料夾的設定（例如 `OPENCODE_CONFIG_DIR`）不會讀取。
 
 - 連結和它的目標是同一個技能，會有多筆 `locations`；複製出來的兩份是兩個技能。`name` 可能重複，不要當識別碼。
 - `agents` 是依位置與格式會列出這個技能的工具，以及它在該工具裡的名稱：Claude Code 用資料夾名稱，其他工具用檔案裡寫的名稱。它不代表工具已安裝或技能已啟用，也可能是空的，例如沒有寫說明時。之後可能增加其他工具，請忽略不認得的值。
