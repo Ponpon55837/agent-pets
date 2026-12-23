@@ -83,6 +83,33 @@ test('an interrupted turn becomes one idle event that carries the session routin
   }])
 })
 
+test('the turn end callback gets the reason and the recorded time before the idle event is dispatched', async t => {
+  const errors = t.mock.method(console, 'error', () => undefined)
+  for (const reason of ['interrupted', 'completed'] as const) {
+    for (const throws of [false, true]) {
+      const log: unknown[] = []
+      const entry = session('codex', 'sess-0001', 'thinking', START, { adapterId: 'codex' })
+      const watcher = createTurnEndWatcher({
+        now: () => START + TURN_END_QUIET_MS,
+        sessions: () => [entry],
+        session: () => entry,
+        configDir: () => '/config',
+        hasTranscript: () => true,
+        locate: async () => '/config/session.jsonl',
+        probe: async () => ({ fingerprint: { size: 1, mtimeMs: 1 }, turnEnd: { endedAt: START + 3_000, reason } }),
+        onTurnEnd: ({ adapterId, source, sessionId }, end) => {
+          log.push([adapterId, source, sessionId, end])
+          if (throws) throw new Error('boom')
+        },
+        dispatch: event => { log.push(event.state) },
+      })
+      assert.equal(await watcher.check(), 1)
+      assert.deepEqual(log, [['codex', 'codex', 'sess-0001', { endedAt: START + 3_000, reason }], 'idle'])
+    }
+  }
+  assert.equal(errors.mock.callCount(), 2)
+})
+
 test('every in-progress state and every agent with a transcript is covered the same way', async () => {
   const states: AgentState[] = ['thinking', 'tool-running', 'waiting-permission', 'waiting-input']
   for (const source of ['claude', 'claude-desktop', 'codex', 'codex-desktop'] as const) {
