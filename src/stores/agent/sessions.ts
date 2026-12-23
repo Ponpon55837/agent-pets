@@ -1,5 +1,5 @@
 import type { AgentSession, AgentSource, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
-import { AGENT_STATE_POLICY, isAgentState, isQuotaCapableSource } from '#shared/types/agent.ts'
+import { AGENT_STATE_POLICY, isAgentState, isIntegrationTestEvent, isQuotaCapableSource } from '#shared/types/agent.ts'
 import { isHostAppId, type AgentHost } from '#shared/types/host-app.ts'
 import type { SessionJumpAction, SessionJumpResult } from '#shared/types/session-jump.ts'
 import type { SoundCue } from '#shared/types/sound.ts'
@@ -47,7 +47,7 @@ export function useSessions(deps: SessionsDeps) {
     const prevState = existing?.state
     const host = sanitizeHost(event.host)
 
-    if (event.originalEvent === 'AgentPetsIntegrationTest' && event.state === 'offline') {
+    if (isIntegrationTestEvent(event) && event.state === 'offline') {
       removeSession(key)
       return null
     }

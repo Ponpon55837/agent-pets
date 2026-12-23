@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, computed, nextTick } from 'vue'
-import type { AgentState } from '#shared/types/agent.ts'
+import { isWaitingState, type AgentState } from '#shared/types/agent.ts'
 import type { PetAutonomousBehavior, PetBehaviorManifest } from '#shared/types/pet.ts'
 import Icon from '#src/components/ui/Icon.vue'
 import { useAgentStore } from '#src/stores/agentStore.ts'
@@ -340,7 +340,7 @@ watch(() => props.state, (newState, oldState) => {
   } else {
     stopFidgetTimer()
   }
-  if (newState === 'waiting-permission' || newState === 'waiting-input') {
+  if (isWaitingState(newState)) {
     startUrgencyTimer()
   } else {
     stopUrgencyTimer()

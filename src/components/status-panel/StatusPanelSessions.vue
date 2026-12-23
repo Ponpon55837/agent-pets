@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useAgentStore } from '#src/stores/agentStore.ts'
 import { locale, t, tPlural } from '#src/i18n.ts'
-import { FAMILY_SOURCES, familyOfSource, isAgentFamilyKey, QUOTA_FAMILY_KEYS, SOURCE_FAMILIES, SOURCE_LABELS } from '#shared/types/agent.ts'
+import { FAMILY_SOURCES, familyOfSource, isAgentFamilyKey, isLiveState, isRunningState, QUOTA_FAMILY_KEYS, SOURCE_FAMILIES, SOURCE_LABELS } from '#shared/types/agent.ts'
 import type { PluginEventSourceState, PluginEventSourceStatusView } from '#shared/types/plugin.ts'
 import { useQuotaFormat } from '#src/composables/useQuotaFormat.ts'
 import SessionRow from '#src/components/status-panel/SessionRow.vue'
@@ -29,7 +29,6 @@ const emit = defineEmits<{ managePlugins: [] }>()
 const store = useAgentStore()
 const { quotaPercent, formatReset, quotaTone } = useQuotaFormat(() => props.nowTick)
 const QUOTA_STRIP_TONE = { healthy: 'success', warn: 'warn', critical: 'error' } as const
-const LIVE_STATES = new Set(['thinking', 'tool-running', 'waiting-permission', 'waiting-input'])
 
 const filter = ref<SessionFilter>('all')
 const sourceFamily = ref('all')
@@ -144,7 +143,7 @@ function formatTime(timestamp: number): string {
               :session="session"
               :project-label="projectLabel(session.project)"
               :detail="sessionDetail(session)"
-              :live="LIVE_STATES.has(session.state)"
+              :live="isLiveState(session.state)"
             />
           </Card>
         </section>
@@ -178,7 +177,7 @@ function formatTime(timestamp: number): string {
               class="session-item"
             >
               <div class="session-row">
-                <span class="session-status-dot" :class="{ live: status.state === 'thinking' || status.state === 'tool-running' }" aria-hidden="true" />
+                <span class="session-status-dot" :class="{ live: isRunningState(status.state) }" aria-hidden="true" />
                 <div class="session-info">
                   <span class="session-title-line">{{ t('pluginEventSourceFromPlugin', { name: status.pluginName[locale] }) }}</span>
                   <span class="session-detail">{{ status.displayName[locale] }}</span>

@@ -10,7 +10,6 @@ test('agent session store keeps the existing bounded eviction and presentation b
   assert.match(source, /new Map<string, AgentSession>\(\)/)
   assert.match(source, /sessionIndex\.upsert\([\s\S]*?MAX_SESSION_COUNT\)/)
   assert.match(source, /sessionIndex\.updatePriority\(key, event\.state, event\.timestamp\)/)
-  assert.match(source, /if \(event\.originalEvent === 'AgentPetsIntegrationTest' && event\.state === 'offline'\)/)
   assert.match(source, /prevState !== event\.state/)
   assert.match(source, /showToast\(\s*event\.source,\s*event\.project,\s*event\.state,/)
 })

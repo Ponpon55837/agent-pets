@@ -61,3 +61,11 @@ test('removing a routed plugin pet keeps the pet the user chose', async () => {
   assert.equal(store.selectedPet, 'mine')
   assert.equal(storage.getItem('agent-pet-id'), 'mine')
 })
+
+test('the offline event of an integration test removes its session instead of listing it', () => {
+  const { store } = open()
+  store.handleEvent(event('t', 'thinking', { originalEvent: 'AgentPetsIntegrationTest' }))
+  assert.equal(store.sessionList.length, 1)
+  store.handleEvent(event('t', 'offline', { originalEvent: 'AgentPetsIntegrationTest' }))
+  assert.equal(store.sessionList.length, 0)
+})
