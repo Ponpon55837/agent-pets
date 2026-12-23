@@ -4,13 +4,13 @@ import { isProxy, isRef } from 'vue'
 import {
   FakeHTMLElement,
   FakeResizeObserver,
-  deferred,
   fail,
   mountPluginPanel,
   ok,
   plugin,
   snapshotOf,
   unmountLeftover,
+  type PluginPanelController,
   type PluginPanelHarness,
 } from './support/plugin-panel-harness.mts'
 import { t, tPlural } from '../src/i18n.ts'
@@ -308,7 +308,7 @@ test('an empty secret save skips the consent check; removing a secret clears it 
 })
 
 test('a busy plugin scope drops a second save instead of sending it twice', async () => {
-  const pending = deferred<ReturnType<typeof ok<Record<string, string | number>>>>()
+  const pending = Promise.withResolvers<ReturnType<typeof ok<Record<string, string | number>>>>()
   const harness = await mountPluginPanel({ api: { setPluginSettings: () => pending.promise } })
   const { controller } = harness
   await openDetailWithSettings(harness)
@@ -323,11 +323,11 @@ test('a busy plugin scope drops a second save instead of sending it twice', asyn
 })
 
 test('a stale panel-view open result is closed instead of replacing the newer panel', async () => {
-  const opens = new Map<string, ReturnType<typeof deferred<ReturnType<typeof ok<{ openToken: number }>>>>>()
+  const opens = new Map<string, PromiseWithResolvers<ReturnType<typeof ok<{ openToken: number }>>>>()
   const harness = await mountPluginPanel({
     api: {
       openPluginPanelView: (pluginId: string) => {
-        const pending = deferred<ReturnType<typeof ok<{ openToken: number }>>>()
+        const pending = Promise.withResolvers<ReturnType<typeof ok<{ openToken: number }>>>()
         opens.set(pluginId, pending)
         return pending.promise
       },
@@ -363,11 +363,11 @@ test('a close event for an older panel token is ignored', async () => {
 })
 
 test('an older settings response cannot overwrite the plugin that is now selected', async () => {
-  const loads = new Map<string, ReturnType<typeof deferred<unknown>>>()
+  const loads = new Map<string, PromiseWithResolvers<unknown>>()
   const harness = await mountPluginPanel({
     api: {
       getPluginSettings: (pluginId: string) => {
-        const pending = deferred<unknown>()
+        const pending = Promise.withResolvers<unknown>()
         loads.set(pluginId, pending)
         return pending.promise
       },
@@ -388,11 +388,11 @@ test('an older settings response cannot overwrite the plugin that is now selecte
 })
 
 test('an older diagnostics response cannot overwrite the plugin that is now selected', async () => {
-  const loads = new Map<string, ReturnType<typeof deferred<unknown>>>()
+  const loads = new Map<string, PromiseWithResolvers<unknown>>()
   const harness = await mountPluginPanel({
     api: {
       getPluginDiagnostics: (pluginId: string) => {
-        const pending = deferred<unknown>()
+        const pending = Promise.withResolvers<unknown>()
         loads.set(pluginId, pending)
         return pending.promise
       },
@@ -411,11 +411,11 @@ test('an older diagnostics response cannot overwrite the plugin that is now sele
 })
 
 test('a refresh requested while one is in flight runs once more, silently, at the end', async () => {
-  const snapshots: Array<ReturnType<typeof deferred<unknown>>> = []
+  const snapshots: Array<PromiseWithResolvers<unknown>> = []
   const harness = await mountPluginPanel({
     api: {
       getPluginPanelSnapshot: () => {
-        const pending = deferred<unknown>()
+        const pending = Promise.withResolvers<unknown>()
         snapshots.push(pending)
         return pending.promise
       },
@@ -562,6 +562,44 @@ test('Escape restores a maximized panel first, then closes it, but yields to an 
   await harness.flush()
   assert.equal((controller.panelView.panelViewPlugin.value?.id ?? ''), '')
   assert.deepEqual(harness.callsOf('closePluginPanelView').map(call => call.args), [[3]])
+})
+
+async function openMaximized() {
+  const harness = await mountPluginPanel({ api: { openPluginPanelView: () => Promise.resolve(ok({ openToken: 4 })) } })
+  frameElements(harness)
+  const view = harness.controller.panelView
+  await view.openPluginPanelView('alpha')
+  await harness.flush()
+  view.togglePluginPanelViewMaximized()
+  assert.equal(view.panelViewMaximized.value, true)
+  const releases = () => harness.callsOf('resizePanel').filter(call => (call.args[0] as { release?: boolean }).release).length
+  return { harness, view, releases }
+}
+
+for (const [name, leave] of [
+  ['toggling off', view => view.togglePluginPanelViewMaximized()],
+  ['closing', view => view.closePluginPanelView()],
+  ['reopening', view => view.reloadPluginPanelView()],
+] satisfies [string, (view: PluginPanelController['panelView']) => void][]) {
+  test(`${name} a maximized panel view restores it and releases the enlarged window`, async () => {
+    const { harness, view, releases } = await openMaximized()
+    leave(view)
+    await harness.flush()
+    assert.equal(view.panelViewMaximized.value, false)
+    assert.equal(releases(), 1)
+  })
+}
+
+test('a panel view maximized while another plugin is opening does not stay maximized', async () => {
+  const { harness, view } = await openMaximized()
+  view.togglePluginPanelViewMaximized()
+  await harness.flush()
+  const opening = view.openPluginPanelView('beta')
+  view.togglePluginPanelViewMaximized()
+  assert.equal(view.panelViewMaximized.value, true)
+  await opening
+  await harness.flush()
+  assert.equal(view.panelViewMaximized.value, false)
 })
 
 test('a hidden close event clears the frame; selecting another plugin closes the panel', async () => {
@@ -852,7 +890,7 @@ test('error-code lookups ignore prototype names', async () => {
 })
 
 test('a settings save that finishes after switching plugins does not fill the new form', async () => {
-  const pending = deferred<ReturnType<typeof ok<Record<string, string | number>>>>()
+  const pending = Promise.withResolvers<ReturnType<typeof ok<Record<string, string | number>>>>()
   const harness = await mountPluginPanel({ api: { setPluginSettings: () => pending.promise } })
   const { controller } = harness
   await openDetailWithSettings(harness)
@@ -889,11 +927,11 @@ test('accepting consent after the draft was cleared does not send an empty value
 })
 
 test('concurrent notification refreshes share one trailing request and keep the newest list', async () => {
-  const lists: Array<ReturnType<typeof deferred<unknown>>> = []
+  const lists: Array<PromiseWithResolvers<unknown>> = []
   const harness = await mountPluginPanel({
     api: {
       listPluginNotifications: () => {
-        const pending = deferred<unknown>()
+        const pending = Promise.withResolvers<unknown>()
         lists.push(pending)
         return pending.promise
       },

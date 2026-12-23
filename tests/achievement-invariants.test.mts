@@ -1,12 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AchievementStore } from '../electron/achievements.ts'
 import type { AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
 import { dumpDatabase, queryDatabase, seededRandom } from './support/seeded.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const HOUR = 60 * 60 * 1000
 const BASE = Date.UTC(2026, 0, 1, 0)
@@ -32,8 +30,8 @@ function assertCounters(path: string): void {
 }
 
 for (const seed of [11, 12, 13]) {
-  test(`random achievement operations (seed ${seed}) are idempotent and keep counters recomputable`, () => {
-    const directory = mkdtempSync(join(tmpdir(), 'agent-pets-achievement-invariants-'))
+  test(`random achievement operations (seed ${seed}) are idempotent and keep counters recomputable`, (t) => {
+    const directory = tempDirectory(t, 'agent-pets-achievement-invariants-')
     const path = join(directory, 'achievements.sqlite')
     const store = new AchievementStore(path, {
       now: () => NOW,
@@ -102,7 +100,6 @@ for (const seed of [11, 12, 13]) {
       })
     } finally {
       store.close()
-      removeTempTree(directory)
     }
   })
 }

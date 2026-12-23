@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { DEFAULT_PET_ID } from '#shared/utils/pet-id.ts'
 import { AVAILABLE_PET_IDS_CACHE_MS, createPetCatalog } from '../electron/main/pet-catalog.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 function setup(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'pet-catalog-'))
-  t.after(() => removeTempTree(root))
+  const root = tempDirectory(t, 'pet-catalog-')
   const custom = join(root, 'custom')
   const addPet = (folder: string, json: string) => {
     mkdirSync(join(custom, folder), { recursive: true })

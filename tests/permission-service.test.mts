@@ -1,22 +1,20 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { PowerMonitor } from 'electron'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { PermissionRequestView } from '#shared/types/permission.ts'
 import { createPermissionService } from '../electron/main/permission-service.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const TOKEN = 'a'.repeat(64)
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
 async function setup(t: TestContext) {
-  const directory = mkdtempSync(join(tmpdir(), 'permission-service-'))
+  const directory = tempDirectory(t, 'permission-service-')
   const power = new EventEmitter()
   const log: string[] = []
   const shown: PermissionRequestView[][] = []
@@ -48,7 +46,7 @@ async function setup(t: TestContext) {
     },
     logWarn: message => { log.push(message) },
   })
-  t.after(() => { service.close(); removeTempTree(directory) })
+  t.after(() => service.close())
   service.start(TOKEN)
   service.applyClaudeRespond(preferences)
   const listening = server as Server | null

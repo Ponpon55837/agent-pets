@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
-import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { ProjectMcpRegistryStore } from '../electron/project-mcp-registry.ts'
 import { createProjectMcpService } from '../electron/project-mcp-service.ts'
 import { installProjectMcp, planProjectMcp, removeProjectMcp } from '../electron/project-mcp-setup.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const NODE = '/opt/node/bin/node'
 const BRIDGE = '/opt/agent-pets/presentation-mcp.mjs'
@@ -25,8 +24,7 @@ const REMOVED = {
 }
 
 function setup(t: TestContext) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'project-mcp-service-')))
-  t.after(() => removeTempTree(root))
+  const root = fs.realpathSync(tempDirectory(t, 'project-mcp-service-'))
   const project = path.join(root, 'project')
   fs.mkdirSync(project)
   fs.writeFileSync(path.join(project, '.mcp.json'), EXISTING_CLAUDE)

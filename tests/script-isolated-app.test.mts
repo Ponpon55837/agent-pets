@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import { createIsolatedApp, sleep } from '../scripts/lib/isolated-app.mjs'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const LIB = pathToFileURL(join(import.meta.dirname, '../scripts/lib/isolated-app.mjs')).href
 // Windows 沒有 POSIX 訊號與行程群組，這幾個情境只在 POSIX 上成立。
@@ -27,8 +27,7 @@ setInterval(() => {}, 1000)
 `
 
 function fixtureDir(t: test.TestContext): string {
-  const dir = mkdtempSync(join(tmpdir(), 'agent-pets-script-test-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dir = tempDirectory(t, 'agent-pets-script-test-')
   writeFileSync(join(dir, 'launcher.cjs'), FAKE_LAUNCHER)
   return dir
 }

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AchievementStore } from '../electron/achievements.ts'
@@ -19,7 +18,7 @@ import { SqliteBusyError, sqliteFootprintBytes } from '../electron/storage/sqlit
 import { GROWTH_RESET_TOKEN_TTL_MS, type GrowthResetResult } from '#shared/types/growth-maintenance.ts'
 import { formatBytes } from '../src/utils/bytes-format.ts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 import { registerIpc } from '../electron/ipc/register.ts'
 import { ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
@@ -39,7 +38,7 @@ const count = (store: unknown, table: string): number =>
   Number(raw(store).prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n)
 
 function harness(t: { after(fn: () => void): void }, options: { now?: () => number } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), 'agent-pets-growth-maint-'))
+  const directory = tempDirectory(t, 'agent-pets-growth-maint-')
   let clock = BASE
   const now = options.now ?? (() => clock)
   const paths = {
@@ -50,10 +49,7 @@ function harness(t: { after(fn: () => void): void }, options: { now?: () => numb
   const progression = new ProgressionStore(paths.progression, { now, localDate })
   const achievements = new AchievementStore(paths.achievements, { now, localDate, localHour: ts => new Date(ts).getUTCHours() })
   const history = new HistoryStore(paths.history, { now, localDate })
-  t.after(() => {
-    for (const store of [progression, achievements, history]) { try { store.close() } catch {} }
-    removeTempTree(directory)
-  })
+  t.after(() => { for (const store of [progression, achievements, history]) { try { store.close() } catch {} } })
   return { directory, paths, progression, achievements, history, now, setNow: (v: number) => { clock = v }, tick: (ms: number) => { clock += ms } }
 }
 

@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { HistoryStore } from '../electron/history.ts'
@@ -13,7 +11,7 @@ import {
 } from '../electron/history/session-query.ts'
 import { sanitizeProjectLabel, sanitizeToolName } from '../electron/history/values.ts'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 type RawDb = {
   exec(sql: string): void
@@ -25,10 +23,10 @@ const PROJECT_A = 'a'.repeat(32)
 const PROJECT_B = 'b'.repeat(32)
 
 function open(t: { after(fn: () => void): void }, now: () => number = () => NOW) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-sessions-'))
+  const directory = tempDirectory(t, 'agent-pets-sessions-')
   const filePath = path.join(directory, 'history.sqlite')
   const store = new HistoryStore(filePath, { now })
-  t.after(() => { store.close(); removeTempTree(directory) })
+  t.after(() => store.close())
   return { store, filePath, directory, db: (store as unknown as { database: RawDb }).database }
 }
 
@@ -289,8 +287,7 @@ test('a rescan that learns the real session id moves the usage onto that session
 })
 
 test('v9 migration backfills existing sessions additively and is idempotent', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-sessions-migrate-'))
-  t.after(() => removeTempTree(directory))
+  const directory = tempDirectory(t, 'agent-pets-sessions-migrate-')
   const filePath = path.join(directory, 'history.sqlite')
   const first = new HistoryStore(filePath, { now: () => NOW })
   first.recordEvent(event({ state: 'thinking', eventId: 'start', timestamp: NOW - 50_000 }))

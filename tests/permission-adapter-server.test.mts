@@ -2,7 +2,6 @@ import type { PermissionAuditRecord } from '../electron/permission-audit.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { PermissionBroker } from '../electron/permission-broker.ts'
@@ -10,7 +9,7 @@ import { createPermissionAdapterServer } from '../electron/permission-adapter-se
 import { PermissionAdapterRelay } from '../electron/permission/relay.ts'
 import type { PermissionAdapterSource } from '../electron/permission/wire.ts'
 import { linkDirectory } from './support/fs-capabilities.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const TOKEN = 'a'.repeat(64)
 
@@ -406,53 +405,49 @@ test('a new prompt or PreToolUse in the same agent scope takes older Claude prom
   })
 })
 
-test('a file edit is medium only inside the project and never for execution-relevant paths', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-edit-risk-')))
+test('a file edit is medium only inside the project and never for execution-relevant paths', async (t) => {
+  const root = fs.realpathSync(tempDirectory(t, 'agent-pets-edit-risk-'))
   const project = path.join(root, 'project')
-  try {
-    fs.mkdirSync(path.join(project, 'src'), { recursive: true })
-    fs.mkdirSync(path.join(root, 'outside'))
-    linkDirectory(path.join(root, 'outside'), path.join(project, 'linked'))
-    await withServer(async ({ broker, post }) => {
-      const cases: Array<[string, unknown, string, string?]> = [
-        ['Write', path.join(project, 'src', 'app.ts'), 'medium', path.join('src', 'app.ts')],
-        ['Edit', 'src/new-file.ts', 'medium', path.join('src', 'new-file.ts')],
-        ['NotebookEdit', path.join(project, 'nb.ipynb'), 'medium', 'nb.ipynb'],
-        ['Write', path.join(root, 'outside', 'x.ts'), 'high'],
-        ['Write', path.join(project, '..', 'escape.ts'), 'high'],
-        ['Write', path.join(project, 'linked', 'x.ts'), 'high'],
-        ['Edit', path.join(project, '.git', 'hooks', 'pre-commit'), 'high'],
-        ['Edit', path.join(project, '.Git', 'hooks', 'pre-commit'), 'high'],
-        ['Write', path.join(project, '.claude', 'settings.json'), 'high'],
-        ['Write', path.join(project, '.husky', 'pre-push'), 'high'],
-        ['Write', path.join(project, '.vscode', 'tasks.json'), 'high'],
-        ['Write', path.join(project, 'node_modules', '.bin', 'tsc'), 'high'],
-        ['Write', path.join(project, '.zshrc'), 'high'],
-        ['Write', path.join(project, '.envrc'), 'high'],
-        ['Write', undefined, 'high'],
-      ]
-      for (const [index, [tool, filePath, risk, relative]] of cases.entries()) {
-        const response = await post('/v1/permission/request', claudePermission({
-          permissionId: `${index}`.padStart(32, 'c'), scope: `edit-${index}`, permission: tool,
-          project, filePath, detail: typeof filePath === 'string' ? filePath : undefined,
-        }))
-        assert.equal(response.status, 201, String(filePath))
-        const { requestId } = await response.json() as { requestId: string }
-        const view = broker.listRequests().find(request => request.requestId === requestId)!
-        assert.equal(view.risk, risk, `${tool} ${String(filePath)}`)
-        assert.equal(view.hotkeyEligible, risk === 'medium', String(filePath))
-        if (relative) assert.equal(view.description, relative)
-      }
-      const long = await post('/v1/permission/request', claudePermission({
-        permissionId: 'z'.repeat(32), scope: 'long', permission: 'Write',
-        project: `/${'a'.repeat(5000)}`, filePath: `/${'a'.repeat(5000)}/x.ts`,
+  fs.mkdirSync(path.join(project, 'src'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'outside'))
+  linkDirectory(path.join(root, 'outside'), path.join(project, 'linked'))
+  await withServer(async ({ broker, post }) => {
+    const cases: Array<[string, unknown, string, string?]> = [
+      ['Write', path.join(project, 'src', 'app.ts'), 'medium', path.join('src', 'app.ts')],
+      ['Edit', 'src/new-file.ts', 'medium', path.join('src', 'new-file.ts')],
+      ['NotebookEdit', path.join(project, 'nb.ipynb'), 'medium', 'nb.ipynb'],
+      ['Write', path.join(root, 'outside', 'x.ts'), 'high'],
+      ['Write', path.join(project, '..', 'escape.ts'), 'high'],
+      ['Write', path.join(project, 'linked', 'x.ts'), 'high'],
+      ['Edit', path.join(project, '.git', 'hooks', 'pre-commit'), 'high'],
+      ['Edit', path.join(project, '.Git', 'hooks', 'pre-commit'), 'high'],
+      ['Write', path.join(project, '.claude', 'settings.json'), 'high'],
+      ['Write', path.join(project, '.husky', 'pre-push'), 'high'],
+      ['Write', path.join(project, '.vscode', 'tasks.json'), 'high'],
+      ['Write', path.join(project, 'node_modules', '.bin', 'tsc'), 'high'],
+      ['Write', path.join(project, '.zshrc'), 'high'],
+      ['Write', path.join(project, '.envrc'), 'high'],
+      ['Write', undefined, 'high'],
+    ]
+    for (const [index, [tool, filePath, risk, relative]] of cases.entries()) {
+      const response = await post('/v1/permission/request', claudePermission({
+        permissionId: `${index}`.padStart(32, 'c'), scope: `edit-${index}`, permission: tool,
+        project, filePath, detail: typeof filePath === 'string' ? filePath : undefined,
       }))
-      const { requestId } = await long.json() as { requestId: string }
-      assert.equal(broker.listRequests().find(request => request.requestId === requestId)!.risk, 'high')
-    })
-  } finally {
-    removeTempTree(root)
-  }
+      assert.equal(response.status, 201, String(filePath))
+      const { requestId } = await response.json() as { requestId: string }
+      const view = broker.listRequests().find(request => request.requestId === requestId)!
+      assert.equal(view.risk, risk, `${tool} ${String(filePath)}`)
+      assert.equal(view.hotkeyEligible, risk === 'medium', String(filePath))
+      if (relative) assert.equal(view.description, relative)
+    }
+    const long = await post('/v1/permission/request', claudePermission({
+      permissionId: 'z'.repeat(32), scope: 'long', permission: 'Write',
+      project: `/${'a'.repeat(5000)}`, filePath: `/${'a'.repeat(5000)}/x.ts`,
+    }))
+    const { requestId } = await long.json() as { requestId: string }
+    assert.equal(broker.listRequests().find(request => request.requestId === requestId)!.risk, 'high')
+  })
 })
 
 test('body failures are all 400 invalid_request (no 413), and auth failures keep their codes', async () => {

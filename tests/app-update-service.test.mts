@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { APP_UPDATE_API_URL, APP_UPDATE_RELEASES_PREFIX } from '../electron/app-update.ts'
@@ -9,7 +8,8 @@ import { createAppUpdateService } from '../electron/main/app-update-service.ts'
 import type { PluginFeedController } from '../electron/plugin-feed.ts'
 import { PluginNetworkClient } from '../electron/plugin-net.ts'
 import { fakeService } from './support/fake-service.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
+import type { TestContext } from 'node:test'
 
 const DAY = Date.UTC(2026, 10, 11, 8)
 
@@ -17,8 +17,8 @@ function releaseBody(tag: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ tag_name: tag, html_url: `${APP_UPDATE_RELEASES_PREFIX}tag/${tag}`, draft: false, prerelease: false, ...extra })
 }
 
-function setup(options: { body?: string; status?: number; version?: string; notificationAccepted?: boolean } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'agent-pets-update-test-'))
+function setup(t: TestContext, options: { body?: string; status?: number; version?: string; notificationAccepted?: boolean } = {}) {
+  const dir = tempDirectory(t, 'agent-pets-update-test-')
   const requested: string[] = []
   const notifications: Array<{ title: unknown; body: unknown }> = []
   const opened: string[] = []
@@ -51,19 +51,19 @@ function setup(options: { body?: string; status?: number; version?: string; noti
     dir, service, requested, notifications, opened,
     setBody: (value: string, nextStatus = 200) => { body = value; status = nextStatus },
     setNow: (value: number) => { now = value },
-    cleanup: () => { service.dispose(); removeTempTree(dir) },
+    cleanup: () => service.dispose(),
   }
 }
 
-test('the check is off by default and a fresh install persists nothing', () => {
-  const h = setup()
+test('the check is off by default and a fresh install persists nothing', (t) => {
+  const h = setup(t)
   try {
     assert.deepEqual(h.service.getState(), { currentVersion: '1.13.1', enabled: false, lastCheckedAt: null, lastResult: null, latestVersion: null })
   } finally { h.cleanup() }
 })
 
-test('the automatic schedule never touches the network while the toggle is off', async () => {
-  const h = setup()
+test('the automatic schedule never touches the network while the toggle is off', async (t) => {
+  const h = setup(t)
   try {
     h.service.initializeAutoCheck()
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -72,8 +72,8 @@ test('the automatic schedule never touches the network while the toggle is off',
   } finally { h.cleanup() }
 })
 
-test('enabling the toggle triggers one automatic check against the fixed GitHub API URL and notifies once per version', async () => {
-  const h = setup()
+test('enabling the toggle triggers one automatic check against the fixed GitHub API URL and notifies once per version', async (t) => {
+  const h = setup(t)
   try {
     h.service.initializeAutoCheck()
     h.service.setEnabled(true)
@@ -90,8 +90,8 @@ test('enabling the toggle triggers one automatic check against the fixed GitHub 
   } finally { h.cleanup() }
 })
 
-test('a newer release announced after the first one is announced again', async () => {
-  const h = setup()
+test('a newer release announced after the first one is announced again', async (t) => {
+  const h = setup(t)
   try {
     h.service.initializeAutoCheck()
     h.service.setEnabled(true)
@@ -107,8 +107,8 @@ test('a newer release announced after the first one is announced again', async (
   } finally { h.cleanup() }
 })
 
-test('manual check works regardless of the toggle and reports up to date, new version, or failure', async () => {
-  const h = setup({ version: '1.14.0' })
+test('manual check works regardless of the toggle and reports up to date, new version, or failure', async (t) => {
+  const h = setup(t, { version: '1.14.0' })
   try {
     assert.deepEqual((await h.service.checkNow()).outcome, 'done')
     assert.equal(h.service.getState().lastResult, 'up_to_date')
@@ -134,8 +134,8 @@ test('manual check works regardless of the toggle and reports up to date, new ve
   } finally { h.cleanup() }
 })
 
-test('a failed check keeps the known update and openRelease; a later up_to_date clears it', async () => {
-  const h = setup()
+test('a failed check keeps the known update and openRelease; a later up_to_date clears it', async (t) => {
+  const h = setup(t)
   try {
     await h.service.checkNow()
     assert.equal(h.service.getState().latestVersion, '1.14.0')
@@ -158,8 +158,8 @@ test('a failed check keeps the known update and openRelease; a later up_to_date 
   } finally { h.cleanup() }
 })
 
-test('a stored update that the running app has already reached is no longer shown', async () => {
-  const h = setup()
+test('a stored update that the running app has already reached is no longer shown', async (t) => {
+  const h = setup(t)
   try {
     await h.service.checkNow()
     const upgraded = createAppUpdateService({
@@ -175,9 +175,9 @@ test('a stored update that the running app has already reached is no longer show
   } finally { h.cleanup() }
 })
 
-test('drafts, prereleases and an older latest tag never prompt', async () => {
+test('drafts, prereleases and an older latest tag never prompt', async (t) => {
   for (const body of [releaseBody('v9.0.0', { draft: true }), releaseBody('v9.0.0', { prerelease: true }), releaseBody('v1.0.0')]) {
-    const h = setup({ body })
+    const h = setup(t, { body })
     try {
       await h.service.checkNow()
       assert.equal(h.service.getState().lastResult, 'up_to_date')
@@ -185,8 +185,8 @@ test('drafts, prereleases and an older latest tag never prompt', async () => {
   }
 })
 
-test('manual checks are rate limited per minute', async () => {
-  const h = setup()
+test('manual checks are rate limited per minute', async (t) => {
+  const h = setup(t)
   try {
     const outcomes: string[] = []
     for (let index = 0; index < 5; index += 1) outcomes.push((await h.service.checkNow()).outcome)
@@ -197,8 +197,8 @@ test('manual checks are rate limited per minute', async () => {
   } finally { h.cleanup() }
 })
 
-test('concurrent manual checks share one request', async () => {
-  const h = setup()
+test('concurrent manual checks share one request', async (t) => {
+  const h = setup(t)
   try {
     const first = h.service.checkNow()
     const second = await h.service.checkNow()
@@ -208,8 +208,8 @@ test('concurrent manual checks share one request', async () => {
   } finally { h.cleanup() }
 })
 
-test('network failures and a missing network client fail silently', async () => {
-  const h = setup()
+test('network failures and a missing network client fail silently', async (t) => {
+  const h = setup(t)
   try {
     const failing = createAppUpdateService({
       plugins: () => null,
@@ -223,8 +223,8 @@ test('network failures and a missing network client fail silently', async () => 
   } finally { h.cleanup() }
 })
 
-test('a notification the feed refused is retried on the next check', async () => {
-  const h = setup({ notificationAccepted: false })
+test('a notification the feed refused is retried on the next check', async (t) => {
+  const h = setup(t, { notificationAccepted: false })
   try {
     h.service.initializeAutoCheck()
     h.service.setEnabled(true)
@@ -234,8 +234,8 @@ test('a notification the feed refused is retried on the next check', async () =>
   } finally { h.cleanup() }
 })
 
-test('openRelease opens only the stored validated release URL, never anything renderer-supplied', async () => {
-  const h = setup()
+test('openRelease opens only the stored validated release URL, never anything renderer-supplied', async (t) => {
+  const h = setup(t)
   try {
     assert.equal(await h.service.openRelease(), false)
     await h.service.checkNow()
@@ -244,8 +244,8 @@ test('openRelease opens only the stored validated release URL, never anything re
   } finally { h.cleanup() }
 })
 
-test('a hostile html_url is replaced before it is stored or opened', async () => {
-  const h = setup({ body: releaseBody('v1.14.0', { html_url: 'https://evil.example/phish' }) })
+test('a hostile html_url is replaced before it is stored or opened', async (t) => {
+  const h = setup(t, { body: releaseBody('v1.14.0', { html_url: 'https://evil.example/phish' }) })
   try {
     await h.service.checkNow()
     await h.service.openRelease()
@@ -253,8 +253,8 @@ test('a hostile html_url is replaced before it is stored or opened', async () =>
   } finally { h.cleanup() }
 })
 
-test('e2e mode reads only the fixture and never reaches the network client', async () => {
-  const h = setup()
+test('e2e mode reads only the fixture and never reaches the network client', async (t) => {
+  const h = setup(t)
   const globals = globalThis as typeof globalThis & { __agentPetsE2E?: unknown }
   try {
     globals.__agentPetsE2E = { appUpdateFixture: { status: 200, body: releaseBody('v999.0.0') } }
@@ -271,8 +271,8 @@ test('e2e mode reads only the fixture and never reaches the network client', asy
   }
 })
 
-test('the toggle, last check and latest version persist across restarts', async () => {
-  const h = setup()
+test('the toggle, last check and latest version persist across restarts', async (t) => {
+  const h = setup(t)
   try {
     h.service.setEnabled(true)
     await h.service.checkNow()
@@ -284,7 +284,7 @@ test('the toggle, last check and latest version persist across restarts', async 
   } finally { h.cleanup() }
 })
 
-test('the stored file is sanitized: wrong types, tampered URLs and oversized files fall back to defaults', () => {
+test('the stored file is sanitized: wrong types, tampered URLs and oversized files fall back to defaults', (t) => {
   assert.equal(sanitizeAppUpdateStored({ enabled: 'yes' }).enabled, false)
   assert.equal(sanitizeAppUpdateStored(null).enabled, false)
   assert.equal(sanitizeAppUpdateStored([]).lastCheckedAt, null)
@@ -298,11 +298,9 @@ test('the stored file is sanitized: wrong types, tampered URLs and oversized fil
   assert.equal(sanitizeAppUpdateStored({ lastCheckedAt: -5 }).lastCheckedAt, null)
   assert.equal(sanitizeAppUpdateStored({ lastCheckedDay: '2026-13-xx' }).lastCheckedDay, null)
 
-  const dir = mkdtempSync(join(tmpdir(), 'agent-pets-update-test-'))
-  try {
-    writeFileSync(join(dir, 'app-update.json'), JSON.stringify({ enabled: true, pad: 'x'.repeat(70 * 1024) }))
-    assert.equal(new AppUpdateStore(dir).get().enabled, false)
-    writeFileSync(join(dir, 'app-update.json'), '{broken')
-    assert.equal(new AppUpdateStore(dir).get().enabled, false)
-  } finally { removeTempTree(dir) }
+  const dir = tempDirectory(t, 'agent-pets-update-test-')
+  writeFileSync(join(dir, 'app-update.json'), JSON.stringify({ enabled: true, pad: 'x'.repeat(70 * 1024) }))
+  assert.equal(new AppUpdateStore(dir).get().enabled, false)
+  writeFileSync(join(dir, 'app-update.json'), '{broken')
+  assert.equal(new AppUpdateStore(dir).get().enabled, false)
 })

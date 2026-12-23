@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { DesktopVisibilityCapabilities } from '#shared/types/desktop-visibility.ts'
 import { DesktopPreferencesStore } from '../electron/desktop-preferences.ts'
 import { createPreferencesService } from '../electron/main/preferences-service.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 const LONGEST_TIMER_MS = 2_147_483_647
 
 function setup(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000 })
-  const directory = mkdtempSync(join(tmpdir(), 'preferences-service-'))
-  t.after(() => removeTempTree(directory))
+  const directory = tempDirectory(t, 'preferences-service-')
   const log: string[] = []
   let capabilities: DesktopVisibilityCapabilities = {
     captureExclusion: { supported: true, mode: 'system' },

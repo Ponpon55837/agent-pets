@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import {
   createAgentStoreHarness,
-  START_TIME,
   type AgentStoreHarness,
 } from './support/agent-store-harness.mts'
+import { START_TIME } from './support/tracked-timers.mts'
 import { t } from '../src/i18n.ts'
 import type { AgentSource, AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
@@ -374,8 +374,9 @@ test('the session list sorts by priority, then recency, then source label', () =
 test('at 200 sessions the oldest offline session is evicted first, then the oldest live one', () => {
   const { store } = open()
   const at = Date.now()
-  store.handleEvent(event('gone', 'offline', { timestamp: at + 500 }))
   for (let index = 0; index < 199; index += 1) {
+    // offline 的刻意不是最早插入、也不是時間最舊的。
+    if (index === 1) store.handleEvent(event('gone', 'offline', { timestamp: at + 500 }))
     store.handleEvent(event(`s${index}`, 'idle', { timestamp: at + index }))
   }
   assert.equal(store.sessionList.length, 200)
@@ -662,6 +663,14 @@ test('an unanswered prompt shows the waiting toast after the grace period and as
   store.handleEvent(event('w2', 'thinking'))
   tick(WAITING_INPUT_DELAY_MS)
   assert.equal(peek(() => store.toast), null)
+})
+
+test('no unread marker is counted while completion markers are off', () => {
+  const { store, tick } = open()
+  store.applyDesktopPreferences(preferences({ completionMarkersEnabled: false }))
+  tick(45_000)
+  store.handleEvent(event('a', 'error'))
+  assert.deepEqual(store.unreadResults, { count: 0, hasError: false })
 })
 
 test('results that finish while you are away become unread markers', () => {

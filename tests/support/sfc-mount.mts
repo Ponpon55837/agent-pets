@@ -72,6 +72,9 @@ const { createApp } = createRenderer<FakeNode, FakeNode>({
   setText: (target, text) => { target.text = text },
   setElementText: (target, text) => { target.children = [node('#text', text)] },
   insert: (child, parent, anchor) => {
+    // 和 DOM 一樣，已在樹上的節點是搬移。
+    const previous = child.parent?.children
+    if (previous) previous.splice(previous.indexOf(child), 1)
     child.parent = parent
     const at = anchor ? parent.children.indexOf(anchor) : -1
     if (at < 0) parent.children.push(child)

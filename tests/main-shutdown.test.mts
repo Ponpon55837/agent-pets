@@ -27,8 +27,8 @@ test('flush runs before teardown, with no waiting when idle', () => {
 })
 
 test('in-flight work is awaited before teardown, then quit is re-issued', async () => {
-  let release!: () => void
-  const h = harness(new Promise<void>(resolve => { release = resolve }))
+  const { promise: inFlight, resolve: release } = Promise.withResolvers<void>()
+  const h = harness(inFlight)
   h.coordinator.onBeforeQuit(h.event)
   h.coordinator.onBeforeQuit(h.event)
   assert.equal(h.prevented(), 2)

@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { SqliteStore, type SchemaStep, type SqliteStoreOptions } from '../electron/storage/sqlite.ts'
 import { HistoryStore } from '../electron/history.ts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 function openStore(t: TestContext, options: SqliteStoreOptions = {}) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-storage-'))
+  const directory = tempDirectory(t, 'agent-pets-storage-')
   const file = path.join(directory, 'nested', 'store.sqlite')
   const opened: SqliteStore[] = []
   const open = () => {
@@ -16,7 +15,7 @@ function openStore(t: TestContext, options: SqliteStoreOptions = {}) {
     opened.push(store)
     return store
   }
-  t.after(() => { for (const store of opened) store.close(); removeTempTree(directory) })
+  t.after(() => { for (const store of opened) store.close(); })
   return { file, open }
 }
 
@@ -114,10 +113,10 @@ test('a step another connection applied after this one opened is not applied twi
 })
 
 test('history batch commits nested writes once and rolls back as a unit', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-batch-'))
+  const directory = tempDirectory(t, 'agent-pets-batch-')
   const now = Date.UTC(2026, 7, 13, 1, 0, 0)
   const store = new HistoryStore(path.join(directory, 'history.sqlite'), { now: () => now })
-  t.after(() => { store.close(); removeTempTree(directory) })
+  t.after(() => store.close())
 
   const usage = (id: string) => ({
     adapterId: 'codex',
@@ -140,4 +139,13 @@ test('history batch commits nested writes once and rolls back as a unit', (t) =>
   assert.equal(store.recordTokenUsage(usage('c')), true)
   assert.equal(store.recordTokenUsage(usage('a')), false)
   assert.equal(store.getSummary().totals.tokenInput, 30)
+})
+
+test('a migration and its marker commit together: a marker that cannot be written undoes the step', t => {
+  const store = openStore(t).open()
+  store.migrate([], () => 1)
+  store.exec("CREATE TRIGGER refuse_marker BEFORE INSERT ON schema_migrations BEGIN SELECT RAISE(ABORT, 'marker refused'); END")
+  assert.throws(() => store.migrate([{ version: 1, name: 'step', up: () => { store.exec('CREATE TABLE t(v INTEGER)') } }], () => 1), /marker refused/)
+  assert.equal(store.hasTable('t'), false)
+  assert.equal(store.hasMigration(1), false)
 })

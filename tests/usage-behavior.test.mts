@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import type { ParsedUsage } from '../electron/local-usage/format.ts'
@@ -8,7 +7,7 @@ import { createUsageParserState, parseUsageChunk } from '../electron/local-usage
 import { createQuotaService } from '../electron/quota/service.ts'
 import { QUOTA_SOURCES } from '../electron/quota/sources.ts'
 import { parseWholeUsage, USAGE_FORMATS } from './support/usage-parse.mts'
-import { removeTempTree } from './support/temp-dir.mts'
+import { tempDirectory } from './support/temp-dir.mts'
 
 // sourceEventId 是寫進 History 的去重鍵，改了就會重複計量。
 test('parsed records keep the exact ids and fields written to History', () => {
@@ -103,14 +102,10 @@ test('concurrent quota requests share one fetch, and a forced refresh inside the
 })
 
 test('the Claude CLI reading is used when present and the API is the fallback when it cannot run', { skip: process.platform === 'win32' || process.platform === 'darwin' }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pets-cli-'))
+  const root = tempDirectory(t, 'agent-pets-cli-')
   const saved = { ...process.env }
   const originalFetch = globalThis.fetch
-  t.after(() => {
-    process.env = saved
-    globalThis.fetch = originalFetch
-    removeTempTree(root)
-  })
+  t.after(() => { process.env = saved; globalThis.fetch = originalFetch })
   process.env = { HOME: root, PATH: root, CODEX_HOME: root, CLAUDE_CONFIG_DIR: root, CLAUDE_CODE_OAUTH_TOKEN: 'token', ANTHROPIC_API_KEY: 'blocked' }
   globalThis.fetch = (async () => new Response(JSON.stringify({ five_hour: { utilization: 80 } }))) as typeof fetch
   const claude = async () => {
