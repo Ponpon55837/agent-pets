@@ -2,7 +2,8 @@ import { computed, ref, shallowRef } from 'vue'
 import type { ElectronAPI } from '#shared/ipc/contract.ts'
 import { backend } from '#src/backend.ts'
 import { t, translateBackendError } from '#src/i18n.ts'
-import { isQuotaFamilyKey } from '#shared/types/agent.ts'
+import { isQuotaFamilyKey, QUOTA_FAMILY_KEYS } from '#shared/types/agent.ts'
+import { QUOTA_ERROR_KINDS, type QuotaErrorKind } from '#shared/types/quota.ts'
 import { forecastQuota, recordQuotaSample, type QuotaForecast, type QuotaSeries } from '#src/utils/quota-forecast.ts'
 
 // Kept at/below main's quota cache TTL; otherwise the two throttles stack and the meter lags.
@@ -15,8 +16,10 @@ const MAX_QUOTA_WINDOWS = 32
 const MAX_QUOTA_TEXT_LENGTH = 96
 
 type QuotaUsage = Awaited<ReturnType<ElectronAPI['getQuotaUsage']>>
-type QuotaProviderErrorKind = NonNullable<QuotaUsage['providers'][number]['errorKind']>
-const QUOTA_ERROR_KINDS = new Set<string>(['not-signed-in', 'expired', 'timeout', 'rate-limited', 'unavailable'])
+
+function isQuotaErrorKind(value: unknown): value is QuotaErrorKind {
+  return (QUOTA_ERROR_KINDS as readonly unknown[]).includes(value)
+}
 
 function normalizeQuotaUsage(value: unknown): QuotaUsage | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -26,7 +29,7 @@ function normalizeQuotaUsage(value: unknown): QuotaUsage | null {
 
   const providers: QuotaUsage['providers'] = []
   const seen = new Set<string>()
-  for (const candidate of raw.providers.slice(0, 2)) {
+  for (const candidate of raw.providers.slice(0, QUOTA_FAMILY_KEYS.length)) {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue
     const provider = candidate as Record<string, unknown>
     if (!isQuotaFamilyKey(provider.id) || seen.has(provider.id)) continue
@@ -60,7 +63,7 @@ function normalizeQuotaUsage(value: unknown): QuotaUsage | null {
       ...(typeof provider.plan === 'string' ? { plan: provider.plan.slice(0, MAX_QUOTA_TEXT_LENGTH) } : {}),
       windows,
       ...(typeof provider.error === 'string' ? { error: provider.error.slice(0, 240) } : {}),
-      ...(QUOTA_ERROR_KINDS.has(provider.errorKind as string) ? { errorKind: provider.errorKind as QuotaProviderErrorKind } : {}),
+      ...(isQuotaErrorKind(provider.errorKind) ? { errorKind: provider.errorKind } : {}),
       ...(typeof provider.fetchedAt === 'string' && Number.isFinite(Date.parse(provider.fetchedAt))
         ? { fetchedAt: new Date(provider.fetchedAt).toISOString() }
         : {}),

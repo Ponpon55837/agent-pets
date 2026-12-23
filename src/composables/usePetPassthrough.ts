@@ -1,7 +1,7 @@
 import { watch } from 'vue'
 import { backend } from '#src/backend.ts'
 import { useAgentStore } from '#src/stores/agentStore.ts'
-import { EDGE_HOVER_EXPAND_MS } from '#src/utils/pet-edge.ts'
+import { EDGE_HOVER_EXPAND_MS } from '#shared/types/pet-window.ts'
 import { HIT_DILATE_PX, decidePassthrough, hasOpaquePixel } from '#src/utils/pet-hit-test.ts'
 
 /** 寵物視窗的滑鼠穿透（透明處讓點擊穿過去）與貼邊時的停留展開。 */

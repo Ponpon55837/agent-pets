@@ -10,12 +10,9 @@ export interface QuotaWindow {
   overage?: boolean
 }
 
-export type QuotaErrorKind =
-  | 'not-signed-in'
-  | 'expired'
-  | 'timeout'
-  | 'rate-limited'
-  | 'unavailable'
+export const QUOTA_ERROR_KINDS = ['not-signed-in', 'expired', 'timeout', 'rate-limited', 'unavailable'] as const
+
+export type QuotaErrorKind = typeof QUOTA_ERROR_KINDS[number]
 
 export interface QuotaProvider {
   id: QuotaFamilyKey
