@@ -1,10 +1,10 @@
 import { createPluginPanelProtocolHandler, type PluginProtocolRequestLike } from './plugin-protocol.ts'
 import { pluginNoEgressProxy, PLUGIN_WEBRTC_IP_HANDLING_POLICY, type PluginNoEgressProxy } from './plugin-session-egress.ts'
 import { PLUGIN_PANEL_API_METHODS } from './plugin-panel-view-bridge.ts'
-import type { PluginPanelViewClosedEvent, PluginPanelViewCloseReason } from '#shared/types/plugin.ts'
-import { isIpcErrorCode, PLUGIN_PANEL_IPC_ERROR_CODES } from '#shared/types/ipc.ts'
+import type { PluginPanelResult, PluginPanelViewClosedEvent, PluginPanelViewCloseReason } from '#shared/types/plugin.ts'
+import { type IpcErrorCode, isIpcErrorCode, PLUGIN_PANEL_IPC_ERROR_CODES } from '#shared/types/ipc.ts'
 import { dispatchPluginUiMessage, PLUGIN_UI_MESSAGE_MAX_BYTES, PluginUiMessageGuard } from './plugin-ui-messages.ts'
-import { IPC_CHANNELS } from './ipc/channels.ts'
+import { PLUGIN_IPC } from '#shared/ipc/plugin-contract.ts'
 import type { PluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { layoutPluginPanelView, type PluginPanelInsets, type PluginPanelSize } from './plugin-panel-window.ts'
 import { isPluginId, isUuidV4 } from '#shared/types/id-patterns.ts'
@@ -157,7 +157,7 @@ function isJsonValue(value: unknown, depth = 0, seen = new Set<object>()): boole
   return valid
 }
 
-function errorResult(error: string): { ok: false; error: string } {
+function errorResult(error: string): { ok: false; error: IpcErrorCode } {
   return { ok: false, error: isIpcErrorCode(error) && PANEL_ERROR_CODES.has(error) ? error : 'invalid_request' }
 }
 
@@ -187,7 +187,7 @@ export class PluginPanelViewController {
     this.options = options
   }
 
-  async open(descriptor: PluginPanelViewDescriptor): Promise<{ ok: true; value: { opened: true; openToken: number } } | { ok: false; error: string }> {
+  async open(descriptor: PluginPanelViewDescriptor): Promise<PluginPanelResult<{ opened: true; openToken: number }>> {
     if (!isRecord(descriptor) || !isPluginId(descriptor.pluginId)
       || !isPanelEntry(descriptor.entry) || !isPluginStorageDirectory(descriptor.storageDirectory)
       || typeof descriptor.revision !== 'string' || !Number.isSafeInteger(descriptor.openToken)
@@ -366,14 +366,14 @@ export class PluginPanelViewController {
       value: data,
       guard: this.options.messageGuard,
       targetAvailable: available,
-      deliver: value => active!.view.webContents.send(IPC_CHANNELS.pluginPanelUiMessage, value),
+      deliver: value => active!.view.webContents.send(PLUGIN_IPC.uiMessage.channel, value),
     })
   }
 
   notifyThemeChanged(snapshot: PluginThemeSnapshot): void {
     const contents = this.active?.view.webContents
     if (!contents || contents.isDestroyed()) return
-    try { contents.send(IPC_CHANNELS.pluginPanelThemeChanged, snapshot) } catch {}
+    try { contents.send(PLUGIN_IPC.themeChanged.channel, snapshot) } catch {}
   }
 
   // 其他寄件者一律 null。

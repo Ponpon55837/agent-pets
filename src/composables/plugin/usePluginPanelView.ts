@@ -93,7 +93,7 @@ export function usePluginPanelView(deps: PluginPanelViewDeps) {
     const target = maximizedPluginPanelWindowSize(current, { width: window.screen.availWidth, height: window.screen.availHeight })
     if (target.width !== current.width || target.height !== current.height) {
       panelViewWindowSizeBeforeMaximize = current
-      window.electronAPI?.resizePanel(target.height, target.width)
+      window.electronAPI?.resizePanel({ height: target.height, width: target.width })
     }
     panelViewMaximized.value = true
     void nextTick(() => sendPluginPanelViewBounds())

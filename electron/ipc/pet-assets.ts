@@ -1,10 +1,10 @@
-import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
+import type { BrowserWindow } from 'electron'
 import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest.ts'
 import { t as translate } from '../i18n.ts'
 import { PET_IMPORT_TOKEN_PATTERN, parsePetZip, type PetImportStaging } from '../pet-import.ts'
 import { PET_ATLAS_WALK_ROW } from '#shared/types/pet-atlas.ts'
 import { detectSpriteAtlas, validateSpriteSheet } from '#shared/utils/pet-sprite-validation.ts'
-import { IPC_CHANNELS } from './channels.ts'
+import type { IpcGroupHandlers } from './register.ts'
 
 type OpenDialogResult = { canceled: boolean; filePaths: string[] }
 type OpenDialogOptions = {
@@ -17,14 +17,12 @@ type FileSystemPort = Pick<typeof import('node:fs/promises'), 'lstat' | 'readFil
 type PathPort = Pick<typeof import('node:path'), 'basename' | 'join'>
 
 export interface PetAssetIpcDependencies {
-  ipcMain: Pick<IpcMain, 'handle'>
-  assertTrustedIpcSender(event: IpcMainInvokeEvent, requiredWindow?: BrowserWindow | null): void
   getPanelWindow(): BrowserWindow | null
   getPetWindow(): BrowserWindow | null
   showOpenDialog(window: BrowserWindow, options: OpenDialogOptions): Promise<OpenDialogResult>
   customPetsRoot(): string
   safeJoin(base: string, ...parts: string[]): string | null
-  sanitizePetId(value: string): string | null
+  sanitizePetId(value: unknown): string | null
   ensureDir(path: string): void | Promise<void>
   writeFileEnsured(path: string, contents: string | Uint8Array): void | Promise<void>
   parsePetBehaviorManifest(value: unknown): SanitizedPetBehaviorManifest | undefined
@@ -40,169 +38,162 @@ export interface PetAssetIpcDependencies {
   maxPetImageBytes: number
 }
 
-export function registerPetAssetIpc(deps: PetAssetIpcDependencies): void {
-  deps.ipcMain.handle(IPC_CHANNELS.addCustomPet, async (event, petData: unknown) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    if (!petData || typeof petData !== 'object') return false
-    const data = petData as Record<string, unknown>
-    const safeId = deps.sanitizePetId(typeof data.id === 'string' ? data.id : '')
-    if (!safeId) return false
-    const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
-    if (!customDir) return false
+export function createPetAssetIpc(deps: PetAssetIpcDependencies): IpcGroupHandlers<'petAssets'> {
+  return {
+    addCustomPet: async (_context, petData) => {
+      if (!petData || typeof petData !== 'object') return false
+      const data = petData as Record<string, unknown>
+      const safeId = deps.sanitizePetId(typeof data.id === 'string' ? data.id : '')
+      if (!safeId) return false
+      const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
+      if (!customDir) return false
 
-    await deps.ensureDir(customDir)
-    const petJson = {
-      id: safeId,
-      displayName: String(data.displayName || safeId).slice(0, 64),
-      description: deps.customPetDescription(),
-      spritesheetPath: 'spritesheet.webp',
-      spriteVersionNumber: 2,
-      kind: 'person',
-    }
-    await deps.writeFileEnsured(deps.path.join(customDir, 'pet.json'), JSON.stringify(petJson, null, 2))
-    return true
-  })
-
-  deps.ipcMain.handle(IPC_CHANNELS.renameCustomPet, async (event, petId: string, newName: string) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const safeId = deps.sanitizePetId(petId)
-    if (!safeId) return false
-    if (typeof newName !== 'string' || newName.trim().length === 0) return false
-    const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
-    if (!customDir) return false
-    const petJsonPath = deps.safeJoin(customDir, 'pet.json')
-    if (!petJsonPath) return false
-    try {
-      const stat = await deps.fs.lstat(petJsonPath)
-      if (!stat.isFile() || stat.isSymbolicLink()) return false
-      const petData = JSON.parse(await deps.fs.readFile(petJsonPath, 'utf-8'))
-      petData.displayName = newName.trim().slice(0, 64)
-      await deps.writeFileEnsured(petJsonPath, JSON.stringify(petData, null, 2))
-      return true
-    } catch {
-      return false
-    }
-  })
-
-  deps.ipcMain.handle(IPC_CHANNELS.removeCustomPet, async (event, petId: string) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const safeId = deps.sanitizePetId(petId)
-    if (!safeId) return false
-    const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
-    if (!customDir) return false
-    try {
-      const stat = await deps.fs.lstat(customDir)
-      if (!stat.isDirectory() || stat.isSymbolicLink()) return false
-      await deps.fs.rm(customDir, { recursive: true, force: true })
-      return true
-    } catch { return false }
-  })
-
-  deps.ipcMain.handle(IPC_CHANNELS.getCustomPetSprite, async (event, petId: string) => {
-    deps.assertTrustedIpcSender(event)
-    const safeId = deps.sanitizePetId(petId)
-    if (!safeId) return null
-    const spritePath = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId, 'spritesheet.webp')
-    if (!spritePath) return null
-    try {
-      const stat = await deps.fs.lstat(spritePath)
-      if (stat.isFile() && !stat.isSymbolicLink()) {
-        // The mtime versions the URL so a re-import never serves the cached sheet.
-        const version = Number.isFinite(stat.mtimeMs) ? `?v=${Math.floor(stat.mtimeMs)}` : ''
-        return `agent-pets://custom/${encodeURIComponent(safeId)}/spritesheet.webp${version}`
+      await deps.ensureDir(customDir)
+      const petJson = {
+        id: safeId,
+        displayName: String(data.displayName || safeId).slice(0, 64),
+        description: deps.customPetDescription(),
+        spritesheetPath: 'spritesheet.webp',
+        spriteVersionNumber: 2,
+        kind: 'person',
       }
-    } catch {}
-    return null
-  })
+      await deps.writeFileEnsured(deps.path.join(customDir, 'pet.json'), JSON.stringify(petJson, null, 2))
+      return true
+    },
 
-  // Import is two-step: prepare stages the kit and returns a preview; commit installs it atomically after the user resolves any id conflict.
-  deps.ipcMain.handle(IPC_CHANNELS.prepareImportPetZip, async (event) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const owner = deps.getPanelWindow() ?? deps.getPetWindow()
-    if (!owner) return { ok: false, error: 'No window available' }
-
-    const result = await deps.showOpenDialog(owner, {
-      title: translate('pet.importZipTitle'),
-      filters: [{ name: 'Pet sprite kit', extensions: ['zip'] }],
-      properties: ['openFile'],
-    })
-    if (result.canceled || result.filePaths.length === 0) return { ok: false, error: 'cancelled' }
-
-    try {
-      const zipPath = result.filePaths[0]
-      const zipStat = await deps.fs.lstat(zipPath)
-      if (!zipStat.isFile() || zipStat.isSymbolicLink() || zipStat.size > deps.maxPetZipBytes) {
-        return { ok: false, error: 'Zip must be a regular file no larger than 10 MB' }
+    renameCustomPet: async (_context, petId, newName) => {
+      const safeId = deps.sanitizePetId(petId)
+      if (!safeId) return false
+      if (typeof newName !== 'string' || newName.trim().length === 0) return false
+      const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
+      if (!customDir) return false
+      const petJsonPath = deps.safeJoin(customDir, 'pet.json')
+      if (!petJsonPath) return false
+      try {
+        const stat = await deps.fs.lstat(petJsonPath)
+        if (!stat.isFile() || stat.isSymbolicLink()) return false
+        const petData = JSON.parse(await deps.fs.readFile(petJsonPath, 'utf-8'))
+        petData.displayName = newName.trim().slice(0, 64)
+        await deps.writeFileEnsured(petJsonPath, JSON.stringify(petData, null, 2))
+        return true
+      } catch {
+        return false
       }
-      const zipBuf = await deps.fs.readFile(zipPath)
-      const parsed = parsePetZip(new Uint8Array(zipBuf.buffer, zipBuf.byteOffset, zipBuf.byteLength), {
-        limits: {
-          maxZipBytes: deps.maxPetZipBytes,
-          maxEntries: deps.maxPetZipEntries,
-          maxUncompressedBytes: deps.maxPetUncompressedBytes,
-          maxJsonBytes: deps.maxPetJsonBytes,
-          maxImageBytes: deps.maxPetImageBytes,
-        },
-        sanitizePetId: deps.sanitizePetId,
-        parsePetBehaviorManifest: deps.parsePetBehaviorManifest,
-        isSupportedRasterImage: deps.isSupportedRasterImage,
+    },
+
+    removeCustomPet: async (_context, petId) => {
+      const safeId = deps.sanitizePetId(petId)
+      if (!safeId) return false
+      const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
+      if (!customDir) return false
+      try {
+        const stat = await deps.fs.lstat(customDir)
+        if (!stat.isDirectory() || stat.isSymbolicLink()) return false
+        await deps.fs.rm(customDir, { recursive: true, force: true })
+        return true
+      } catch { return false }
+    },
+
+    getCustomPetSprite: async (_context, petId) => {
+      const safeId = deps.sanitizePetId(petId)
+      if (!safeId) return null
+      const spritePath = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId, 'spritesheet.webp')
+      if (!spritePath) return null
+      try {
+        const stat = await deps.fs.lstat(spritePath)
+        if (stat.isFile() && !stat.isSymbolicLink()) {
+          // The mtime versions the URL so a re-import never serves the cached sheet.
+          const version = Number.isFinite(stat.mtimeMs) ? `?v=${Math.floor(stat.mtimeMs)}` : ''
+          return `agent-pets://custom/${encodeURIComponent(safeId)}/spritesheet.webp${version}`
+        }
+      } catch {}
+      return null
+    },
+
+    // Import is two-step: prepare stages the kit and returns a preview; commit installs it atomically after the user resolves any id conflict.
+    prepareImportPetZip: async () => {
+      const owner = deps.getPanelWindow() ?? deps.getPetWindow()
+      if (!owner) return { ok: false, error: 'No window available' }
+
+      const result = await deps.showOpenDialog(owner, {
+        title: translate('pet.importZipTitle'),
+        filters: [{ name: 'Pet sprite kit', extensions: ['zip'] }],
+        properties: ['openFile'],
       })
-      if (!parsed.ok) return parsed
-      return { ok: true, preview: await deps.petImport.stage(parsed.pet) }
-    } catch {
-      return { ok: false, error: 'Could not read this zip' }
-    }
-  })
+      if (result.canceled || result.filePaths.length === 0) return { ok: false, error: 'cancelled' }
 
-  deps.ipcMain.handle(IPC_CHANNELS.commitImportPetZip, async (event, token: unknown, decision: unknown, expectedState: unknown) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    if (typeof token !== 'string' || !PET_IMPORT_TOKEN_PATTERN.test(token)) {
-      return { ok: false, code: 'E_IMPORT_EXPIRED', error: 'This import preview has expired. Choose the zip again.' }
-    }
-    return deps.petImport.commit(token, decision, typeof expectedState === 'string' ? expectedState.slice(0, 64) : null)
-  })
+      try {
+        const zipPath = result.filePaths[0]
+        const zipStat = await deps.fs.lstat(zipPath)
+        if (!zipStat.isFile() || zipStat.isSymbolicLink() || zipStat.size > deps.maxPetZipBytes) {
+          return { ok: false, error: 'Zip must be a regular file no larger than 10 MB' }
+        }
+        const zipBuf = await deps.fs.readFile(zipPath)
+        const parsed = parsePetZip(new Uint8Array(zipBuf.buffer, zipBuf.byteOffset, zipBuf.byteLength), {
+          limits: {
+            maxZipBytes: deps.maxPetZipBytes,
+            maxEntries: deps.maxPetZipEntries,
+            maxUncompressedBytes: deps.maxPetUncompressedBytes,
+            maxJsonBytes: deps.maxPetJsonBytes,
+            maxImageBytes: deps.maxPetImageBytes,
+          },
+          sanitizePetId: deps.sanitizePetId,
+          parsePetBehaviorManifest: deps.parsePetBehaviorManifest,
+          isSupportedRasterImage: deps.isSupportedRasterImage,
+        })
+        if (!parsed.ok) return parsed
+        return { ok: true, preview: await deps.petImport.stage(parsed.pet) }
+      } catch {
+        return { ok: false, error: 'Could not read this zip' }
+      }
+    },
 
-  deps.ipcMain.handle(IPC_CHANNELS.cancelImportPetZip, async (event, token: unknown) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    if (typeof token !== 'string' || !PET_IMPORT_TOKEN_PATTERN.test(token)) return false
-    return deps.petImport.cancel(token)
-  })
+    commitImportPetZip: async (_context, token, decision, expectedState) => {
+      if (typeof token !== 'string' || !PET_IMPORT_TOKEN_PATTERN.test(token)) {
+        return { ok: false, code: 'E_IMPORT_EXPIRED', error: 'This import preview has expired. Choose the zip again.' }
+      }
+      return deps.petImport.commit(token, decision, typeof expectedState === 'string' ? expectedState.slice(0, 64) : null)
+    },
 
-  deps.ipcMain.handle(IPC_CHANNELS.importPetSprite, async (event, petId: string, displayName: string) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const safeId = deps.sanitizePetId(petId)
-    const owner = deps.getPanelWindow() ?? deps.getPetWindow()
-    if (!safeId || !owner) return null
-    const result = await deps.showOpenDialog(owner, {
-      title: translate('pet.importSpriteTitle'),
-      filters: [{ name: 'Images', extensions: ['webp', 'png', 'jpg'] }],
-      properties: ['openFile'],
-    })
-    if (result.canceled || result.filePaths.length === 0) return null
-    const src = result.filePaths[0]
-    const sourceStat = await deps.fs.lstat(src)
-    if (!sourceStat.isFile() || sourceStat.isSymbolicLink() || sourceStat.size > deps.maxPetImageBytes) return null
-    const sourceData = await deps.fs.readFile(src)
-    if (sourceData.length > deps.maxPetImageBytes || !deps.isSupportedRasterImage(sourceData)) return null
-    const sheetCheck = validateSpriteSheet(sourceData)
-    if (!sheetCheck.ok) return null
-    const atlas = detectSpriteAtlas(sheetCheck.size)
-    const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
-    if (!customDir) return null
-    await deps.ensureDir(customDir)
-    const dest = deps.path.join(customDir, 'spritesheet.webp')
-    await deps.writeFileEnsured(dest, sourceData)
-    const petJson = {
-      id: safeId,
-      displayName: String(displayName || safeId).slice(0, 64),
-      description: deps.customPetDescription(),
-      spritesheetPath: 'spritesheet.webp',
-      spriteVersionNumber: atlas.version,
-      kind: 'person',
-      ...(atlas.version === 2 ? { behaviorManifest: { walk: { row: PET_ATLAS_WALK_ROW } } } : {}),
-    }
-    await deps.writeFileEnsured(deps.path.join(customDir, 'pet.json'), JSON.stringify(petJson, null, 2))
-    return `agent-pets://custom/${encodeURIComponent(safeId)}/spritesheet.webp`
-  })
+    cancelImportPetZip: async (_context, token) => {
+      if (typeof token !== 'string' || !PET_IMPORT_TOKEN_PATTERN.test(token)) return false
+      return deps.petImport.cancel(token)
+    },
 
+    importPetSprite: async (_context, petId, displayName) => {
+      const safeId = deps.sanitizePetId(petId)
+      const owner = deps.getPanelWindow() ?? deps.getPetWindow()
+      if (!safeId || !owner) return null
+      const result = await deps.showOpenDialog(owner, {
+        title: translate('pet.importSpriteTitle'),
+        filters: [{ name: 'Images', extensions: ['webp', 'png', 'jpg'] }],
+        properties: ['openFile'],
+      })
+      if (result.canceled || result.filePaths.length === 0) return null
+      const src = result.filePaths[0]
+      const sourceStat = await deps.fs.lstat(src)
+      if (!sourceStat.isFile() || sourceStat.isSymbolicLink() || sourceStat.size > deps.maxPetImageBytes) return null
+      const sourceData = await deps.fs.readFile(src)
+      if (sourceData.length > deps.maxPetImageBytes || !deps.isSupportedRasterImage(sourceData)) return null
+      const sheetCheck = validateSpriteSheet(sourceData)
+      if (!sheetCheck.ok) return null
+      const atlas = detectSpriteAtlas(sheetCheck.size)
+      const customDir = deps.safeJoin(deps.customPetsRoot(), 'custom', safeId)
+      if (!customDir) return null
+      await deps.ensureDir(customDir)
+      const dest = deps.path.join(customDir, 'spritesheet.webp')
+      await deps.writeFileEnsured(dest, sourceData)
+      const petJson = {
+        id: safeId,
+        displayName: String(displayName || safeId).slice(0, 64),
+        description: deps.customPetDescription(),
+        spritesheetPath: 'spritesheet.webp',
+        spriteVersionNumber: atlas.version,
+        kind: 'person',
+        ...(atlas.version === 2 ? { behaviorManifest: { walk: { row: PET_ATLAS_WALK_ROW } } } : {}),
+      }
+      await deps.writeFileEnsured(deps.path.join(customDir, 'pet.json'), JSON.stringify(petJson, null, 2))
+      return `agent-pets://custom/${encodeURIComponent(safeId)}/spritesheet.webp`
+    },
+  }
 }

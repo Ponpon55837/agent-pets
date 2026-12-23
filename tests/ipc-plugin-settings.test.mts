@@ -5,16 +5,17 @@ import type { PluginSecretsStore } from '../electron/plugin-secrets.ts'
 import type { PluginSettingsStore } from '../electron/plugin-settings.ts'
 import type { PluginBrokerContext } from '../electron/plugin-broker.ts'
 import type { PluginPanelSettingsSnapshot } from '#shared/types/plugin.ts'
-import { registerPluginSettingsIpc, type PluginSettingsIpcDependencies } from '../electron/ipc/plugin-settings.ts'
-import { fakeIpcMainInvokeEvent } from './support/fake-electron.mts'
+import { createPluginSettingsIpc, type PluginSettingsIpcDependencies } from '../electron/ipc/plugin-settings.ts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { fakeService } from './support/fake-service.mts'
+import { registerIpc } from '../electron/ipc/register.ts'
+import { fakeIpcSource, ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
 
 function fixture() {
   const { ipcMain, handlers } = createFakeIpcMain()
   const calls: string[] = []
-  const panelEvent = fakeIpcMainInvokeEvent()
+  const panelEvent = ipcEvent('panel')
   let consented = false
   let secretConfigured = false
   // manifest 型別欄位龐大，這裡只放設定與 secrets 相關的欄位。
@@ -50,8 +51,6 @@ function fixture() {
     accept: () => { consented = true },
   }
   const deps: PluginSettingsIpcDependencies = {
-    ipcMain,
-    assertPluginPanelSender: event => { if (event !== panelEvent) throw new Error('untrusted panel') },
     isPluginPanelPluginId: value => value === 'sample-plugin',
     getPluginContext: () => context,
     getSettingsStore: () => fakeService<PluginSettingsStore>(settingsStore),
@@ -60,7 +59,7 @@ function fixture() {
     notifySettingsChanged: (_pluginId, values) => calls.push(`settings:notify:${Object.keys(values).join(',')}`),
     pluginPanelError: () => 'plugin_action_failed',
   }
-  registerPluginSettingsIpc(deps)
+  registerIpc(ipcMain, ipcWindows, { pluginSettings: createPluginSettingsIpc(deps) })
   return { handlers, panelEvent, calls, setConsented(value: boolean) { consented = value }, getSecretConfigured: () => secretConfigured }
 }
 
@@ -72,7 +71,7 @@ test('settings IPC returns public values and only secret configuration flags', (
     value: PluginPanelSettingsSnapshot
   }
   assert.deepEqual(result, { ok: true, value: { values: { theme: 'dark' }, secrets: { accessToken: false } } })
-  assert.throws(() => getSettings(fakeIpcMainInvokeEvent(), 'sample-plugin'), /untrusted panel/)
+  assert.throws(() => getSettings(fakeIpcSource(), 'sample-plugin'), /Unauthorized/)
 })
 
 test('secret IPC requires consent and reports only configured state after storing', () => {

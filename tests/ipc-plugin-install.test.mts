@@ -9,16 +9,18 @@ import type { PluginRegistry } from '../electron/plugin-registry.ts'
 import type { PluginSecretsStore } from '../electron/plugin-secrets.ts'
 import type { PluginPanelPlugin } from '#shared/types/plugin.ts'
 import type { PluginInstallIpcDependencies } from '../electron/ipc/plugin-install.ts'
-import { registerPluginInstallIpc } from '../electron/ipc/plugin-install.ts'
+import { createPluginInstallIpc } from '../electron/ipc/plugin-install.ts'
 import { isPluginPanelInstallConfirmation, isPluginPanelPluginId } from '../electron/plugin-panel-validation.ts'
-import { fakeBrowserWindow, fakeIpcMainInvokeEvent } from './support/fake-electron.mts'
+import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { fakeService } from './support/fake-service.mts'
+import { registerIpc } from '../electron/ipc/register.ts'
+import { ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
 function fixture() {
   const { ipcMain, handlers } = createFakeIpcMain()
   const calls: string[] = []
-  const panelEvent = fakeIpcMainInvokeEvent()
+  const panelEvent = ipcEvent('panel')
   const pendingPlanIds = new Map<string, string>()
   const pendingDeveloperFolders = new Map<string, string>()
   const developerSourceFolders = new Map<string, string>()
@@ -54,8 +56,6 @@ function fixture() {
   }
   const panelWindow = fakeBrowserWindow({ isDestroyed: () => false })
   const deps: PluginInstallIpcDependencies = {
-    ipcMain,
-    assertPluginPanelSender: event => { if (event !== panelEvent) throw new Error('untrusted panel') },
     getRegistry: () => fakeService<PluginRegistry>(registry),
     getPreferencesStore: () => fakeService<PluginPreferencesStore>(preferences),
     getPanelWindow: () => panelWindow,
@@ -85,7 +85,7 @@ function fixture() {
     syncPluginHost: () => { calls.push('host:sync') },
     pluginPanelSnapshot: () => ({ ok: true, value: { preferences: DEFAULT_PLUGIN_PREFERENCES, plugins: [panelPlugin] } }),
   }
-  registerPluginInstallIpc(deps)
+  registerIpc(ipcMain, ipcWindows, { pluginInstall: createPluginInstallIpc(deps) })
   return {
     handlers,
     panelEvent,

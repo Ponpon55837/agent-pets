@@ -508,7 +508,7 @@ Payload validation:
 - Options: `fit` / `position` enums; `dim` is a number with ≤ 2 decimals in [minOverlay, 0.95]; `blur` ∈ {0, 8, 16, 24}.
 - Unknown keys reject.
 
-Preload (`electron/preload.ts`, typed in `shared/types/electron-api.ts`): `getPanelThemeState()`, `setPanelThemeSlot(mode, ref)`, `importPanelThemeUserImage(ref, mode)`, `clearPanelThemeUserImage(ref, mode)`, `setPanelThemeUserImageOptions(ref, mode, options)`, `onPanelThemeChanged(cb) → unsubscribe`. Regenerate `docs/security/ipc-inventory.md` (`node scripts/generate-ipc-inventory.mjs --write`).
+Preload (`electron/preload.ts`, derived from `shared/ipc/contract.ts`): `getPanelThemeState()`, `setPanelThemeSlot(mode, ref)`, `importPanelThemeUserImage(ref, mode)`, `clearPanelThemeUserImage(ref, mode)`, `setPanelThemeUserImageOptions(ref, mode, options)`, `onPanelThemeChanged(cb) → unsubscribe`. Regenerate `docs/security/ipc-inventory.md` (`node scripts/generate-ipc-inventory.mjs --write`).
 
 Import flow (main):
 1. Check the sender, validate the payload, confirm the mode allows user images.
@@ -848,7 +848,7 @@ App 1.12.0 changes:
 ### Modify (agent-pets)
 - `shared/types/plugin.ts`: registry, value map
 - `shared/types/ipc.ts`: error codes `invalid_panel_theme`, `theme_unavailable`, `image_invalid`, `image_too_large`, `image_not_allowed`
-- `shared/types/electron-api.ts`, `electron/preload.ts`, `electron/ipc/channels.ts`
+- `shared/ipc/contract.ts`
 - `electron/main/runtime.ts`: protocol host, sync hook, broadcast, startup sweep; registrar wiring now lives in `electron/main/plugin-runtime.ts`
 - `electron/plugin-manifest.ts`: parse, workerless rule, error code
 - `electron/plugin-registry.ts`: extensions, asset limits, units, checks, diagnostic

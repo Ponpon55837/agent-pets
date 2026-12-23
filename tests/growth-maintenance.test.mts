@@ -5,12 +5,12 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { AchievementStore } from '../electron/achievements.ts'
 import { HistoryStore } from '../electron/history.ts'
-import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
+import { IPC } from '#shared/ipc/contract.ts'
 import {
   DB_MAINTENANCE_MIN_INTERVAL_MS,
   GROWTH_RESET_ARM_MIN_INTERVAL_MS,
   GROWTH_RESET_MIN_INTERVAL_MS,
-  registerGrowthMaintenanceIpc,
+  createGrowthMaintenanceIpc,
 } from '../electron/ipc/growth-maintenance.ts'
 import { createDbMaintenanceService } from '../electron/main/db-maintenance-service.ts'
 import { createGrowthService, type GrowthState } from '../electron/main/growth-service.ts'
@@ -18,9 +18,10 @@ import { ProgressionStore } from '../electron/progression.ts'
 import { SqliteBusyError, optimizeAndVacuum, sqliteFootprintBytes } from '../electron/sqlite-maintenance.ts'
 import { GROWTH_RESET_TOKEN_TTL_MS, type GrowthResetResult } from '#shared/types/growth-maintenance.ts'
 import { formatBytes } from '../src/utils/bytes-format.ts'
-import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { removeTempTree } from './support/temp-dir.mts'
+import { registerIpc } from '../electron/ipc/register.ts'
+import { ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
 const DAY = 24 * 60 * 60 * 1000
 const BASE = Date.UTC(2026, 5, 1, 12)
@@ -155,9 +156,9 @@ test('growth service reset reports failure, changes nothing, and broadcasts only
   h.progression.resetGrowth = original
   assert.deepEqual(service.resetGrowth(), { ok: true })
   const channels = sent.map(([channel]) => channel)
-  assert.equal(channels.filter(c => c === IPC_CHANNELS.progressionUpdated).length, 2)
-  assert.equal(channels.filter(c => c === IPC_CHANNELS.achievementsUpdated).length, 2)
-  assert.equal((sent.find(([c]) => c === IPC_CHANNELS.progressionUpdated)?.[1] as { totalXp: number }).totalXp, 0)
+  assert.equal(channels.filter(c => c === IPC.progression.onProgressionUpdated.channel).length, 2)
+  assert.equal(channels.filter(c => c === IPC.progression.onAchievementsUpdated.channel).length, 2)
+  assert.equal((sent.find(([c]) => c === IPC.progression.onProgressionUpdated.channel)?.[1] as { totalXp: number }).totalXp, 0)
   assert.deepEqual(service.resetGrowth(), { ok: true })
 })
 
@@ -364,22 +365,17 @@ test('maintenance proceeds when statfs itself fails, since VACUUM would roll bac
 
 function ipcHarness(overrides: { resetResult?: GrowthResetResult } = {}) {
   const { ipcMain, handlers } = createFakeIpcMain()
-  const panel = fakeBrowserWindow()
+  const panel = ipcEvent('panel')
   let resets = 0
   let runs = 0
   let clock = 1_000_000
-  registerGrowthMaintenanceIpc({
-    ipcMain,
-    assertTrustedIpcSender: (event, required) => {
-      if ((event as unknown as { sender: unknown }).sender !== required) throw new Error('untrusted sender')
-    },
-    getPanelWindow: () => panel,
+  registerIpc(ipcMain, ipcWindows, { growthMaintenance: createGrowthMaintenanceIpc({
     resetGrowth: () => { resets += 1; return overrides.resetResult ?? { ok: true } },
     runDbMaintenance: async () => { runs += 1; return { ok: true, beforeBytes: 2, afterBytes: 1, freedBytes: 1, prunedRows: 0 } },
     now: () => clock,
-  })
+  }) })
   return {
-    invoke: (channel: string, sender: unknown, ...args: unknown[]) => handlers.get(channel)?.({ sender }, ...args),
+    invoke: (channel: string, event: unknown, ...args: unknown[]) => handlers.get(channel)?.(event, ...args),
     panel,
     counts: () => ({ resets, runs }),
     advance: (ms: number) => { clock += ms },
@@ -389,26 +385,26 @@ function ipcHarness(overrides: { resetResult?: GrowthResetResult } = {}) {
 
 type ArmResult = { ok: true, token: string } | { ok: false, error: string }
 const arm = async (h: ReturnType<typeof ipcHarness>): Promise<string> => {
-  const result = await h.invoke(IPC_CHANNELS.growthResetArm, h.panel) as ArmResult
+  const result = await h.invoke(IPC.growthMaintenance.armGrowthReset.channel, h.panel) as ArmResult
   assert.equal(result.ok, true)
   return (result as { token: string }).token
 }
 
 test('growth reset IPC only serves the panel window and rejects missing or malformed tokens', async () => {
   const h = ipcHarness()
-  assert.deepEqual(h.channels, [IPC_CHANNELS.growthResetArm, IPC_CHANNELS.growthReset, IPC_CHANNELS.dbMaintenanceRun])
-  assert.throws(() => h.invoke(IPC_CHANNELS.growthResetArm, { id: 'pet' }), /untrusted/)
-  assert.throws(() => h.invoke(IPC_CHANNELS.growthReset, { id: 'pet' }, 'x'), /untrusted/)
+  assert.deepEqual(h.channels, [IPC.growthMaintenance.armGrowthReset.channel, IPC.growthMaintenance.resetGrowth.channel, IPC.growthMaintenance.runDbMaintenance.channel])
+  assert.throws(() => h.invoke(IPC.growthMaintenance.armGrowthReset.channel, { id: 'pet' }), /Unauthorized/)
+  assert.throws(() => h.invoke(IPC.growthMaintenance.resetGrowth.channel, { id: 'pet' }, 'x'), /Unauthorized/)
   assert.deepEqual(h.counts(), { resets: 0, runs: 0 })
   for (const bad of [undefined, null, 'reset-growth', 1]) {
     h.advance(GROWTH_RESET_MIN_INTERVAL_MS)
-    assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, bad), { ok: false, error: 'invalid_request' })
+    assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, bad), { ok: false, error: 'invalid_request' })
   }
   for (const bad of [undefined, null, true, 7, {}, [], '', 'short', 'x'.repeat(64), '0'.repeat(64)]) {
     const token = await arm(h)
     assert.notEqual(token, bad)
-    assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, bad), { ok: false, error: 'invalid_request' })
-    assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, token), { ok: false, error: 'invalid_request' })
+    assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, bad), { ok: false, error: 'invalid_request' })
+    assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, token), { ok: false, error: 'invalid_request' })
     h.advance(GROWTH_RESET_ARM_MIN_INTERVAL_MS)
   }
   assert.equal(h.counts().resets, 0)
@@ -418,10 +414,10 @@ test('growth reset IPC succeeds once after arm and the token is single-use', asy
   const h = ipcHarness()
   const token = await arm(h)
   assert.match(token, /^[0-9a-f]{64}$/)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, token), { ok: true })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, token), { ok: true })
   assert.equal(h.counts().resets, 1)
   h.advance(GROWTH_RESET_MIN_INTERVAL_MS)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, token), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, token), { ok: false, error: 'invalid_request' })
   assert.equal(h.counts().resets, 1)
 })
 
@@ -429,46 +425,46 @@ test('growth reset IPC token expires, only the newest token is valid, and a fail
   const h = ipcHarness({ resetResult: { ok: false, error: 'failed' } })
   const expired = await arm(h)
   h.advance(GROWTH_RESET_TOKEN_TTL_MS + 1)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, expired), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, expired), { ok: false, error: 'invalid_request' })
 
   const older = await arm(h)
   h.advance(GROWTH_RESET_ARM_MIN_INTERVAL_MS)
   const newer = await arm(h)
   assert.notEqual(older, newer)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, older), { ok: false, error: 'invalid_request' })
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, newer), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, older), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, newer), { ok: false, error: 'invalid_request' })
   assert.equal(h.counts().resets, 0)
 
   h.advance(GROWTH_RESET_ARM_MIN_INTERVAL_MS)
   const last = await arm(h)
   h.advance(GROWTH_RESET_TOKEN_TTL_MS)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, last), { ok: false, error: 'failed' })
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, last), { ok: false, error: 'invalid_request' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, last), { ok: false, error: 'failed' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, last), { ok: false, error: 'invalid_request' })
   assert.equal(h.counts().resets, 1)
 })
 
 test('growth reset IPC rate limits both arming and repeated resets', async () => {
   const h = ipcHarness()
   const token = await arm(h)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthResetArm, h.panel), { ok: false, error: 'rate_limited' })
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, token), { ok: true })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.armGrowthReset.channel, h.panel), { ok: false, error: 'rate_limited' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, token), { ok: true })
   h.advance(GROWTH_RESET_ARM_MIN_INTERVAL_MS)
   const second = await arm(h)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, second), { ok: false, error: 'rate_limited' })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, second), { ok: false, error: 'rate_limited' })
   assert.equal(h.counts().resets, 1)
   h.advance(GROWTH_RESET_MIN_INTERVAL_MS)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.growthReset, h.panel, await arm(h)), { ok: true })
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.resetGrowth.channel, h.panel, await arm(h)), { ok: true })
 })
 
 test('db maintenance IPC only serves the panel window and rate limits', async () => {
   const h = ipcHarness()
-  assert.throws(() => h.invoke(IPC_CHANNELS.dbMaintenanceRun, { id: 'pet' }), /untrusted/)
+  assert.throws(() => h.invoke(IPC.growthMaintenance.runDbMaintenance.channel, { id: 'pet' }), /Unauthorized/)
   assert.equal(h.counts().runs, 0)
-  assert.equal(((await h.invoke(IPC_CHANNELS.dbMaintenanceRun, h.panel)) as { ok: boolean }).ok, true)
-  assert.deepEqual(await h.invoke(IPC_CHANNELS.dbMaintenanceRun, h.panel), { ok: false, error: 'rate_limited' })
+  assert.equal(((await h.invoke(IPC.growthMaintenance.runDbMaintenance.channel, h.panel)) as { ok: boolean }).ok, true)
+  assert.deepEqual(await h.invoke(IPC.growthMaintenance.runDbMaintenance.channel, h.panel), { ok: false, error: 'rate_limited' })
   assert.equal(h.counts().runs, 1)
   h.advance(DB_MAINTENANCE_MIN_INTERVAL_MS)
-  assert.equal(((await h.invoke(IPC_CHANNELS.dbMaintenanceRun, h.panel)) as { ok: boolean }).ok, true)
+  assert.equal(((await h.invoke(IPC.growthMaintenance.runDbMaintenance.channel, h.panel)) as { ok: boolean }).ok, true)
 })
 
 test('formatBytes renders binary units with at most one decimal and tolerates bad input', () => {

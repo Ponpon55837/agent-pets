@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseClaudeCliUsage, parseClaudeResetTime, type QuotaErrorKind, type QuotaProvider } from '../electron/quota.ts'
+import { parseClaudeCliUsage, parseClaudeResetTime } from '../electron/quota.ts'
+import type { QuotaErrorKind, QuotaProvider } from '#shared/types/quota.ts'
 import { setLocale, translateBackendError } from '../electron/i18n.ts'
 
 const HOUR = 60 * 60_000
@@ -86,7 +87,7 @@ test('over-quota readings are clamped to [0, 100] with an overage flag instead o
 test('quota errors are classified, failures keep the last good reading, and failures are not cached for long', async () => {
   const quota = await import('../electron/quota.ts')
   quota.resetQuotaCacheForTests()
-  const ok = (): Promise<import('../electron/quota.ts').QuotaProvider[]> => Promise.resolve([
+  const ok = (): Promise<QuotaProvider[]> => Promise.resolve([
     { id: 'codex', name: 'Codex', windows: [{ id: 'main-0', label: 'Session', usedPercent: 36, remainingPercent: 64 }] },
     { id: 'claude', name: 'Claude Code', windows: [] , error: 'x', errorKind: 'not-signed-in' },
   ])

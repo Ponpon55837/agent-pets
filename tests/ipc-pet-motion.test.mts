@@ -2,14 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { PetMotionIpcDependencies } from '../electron/ipc/pet-motion.ts'
-import { registerPetMotionIpc } from '../electron/ipc/pet-motion.ts'
-import { fakeBrowserWindow, fakeIpcMainEvent } from './support/fake-electron.mts'
+import { createPetMotionIpc } from '../electron/ipc/pet-motion.ts'
+import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
+import { registerIpc } from '../electron/ipc/register.ts'
+import { fakeIpcSource, ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
 function fixture() {
   const { ipcMain, listeners } = createFakeIpcMain()
-  const petEvent = fakeIpcMainEvent()
-  const foreignEvent = fakeIpcMainEvent()
+  const petEvent = ipcEvent('pet')
+  const foreignEvent = fakeIpcSource()
   const calls: string[] = []
   let position: [number, number] = [100, 200]
   const size: [number, number] = [80, 80]
@@ -37,9 +39,7 @@ function fixture() {
   const panel = fakeBrowserWindow({ hide: () => { calls.push('panel:hide') } })
   const preferences = { shimejiEnabled: true, dndEnabled: false } as DesktopPreferences
   const deps: PetMotionIpcDependencies = {
-    ipcMain,
     getPetWindow: () => pet,
-    isTrustedIpcSender: event => event === petEvent,
     clearEdgeDwell: () => calls.push('edge:clear'),
     clearShimejiPersist: () => calls.push('persist:clear'),
     getDragPollHandle: () => dragHandle,
@@ -62,7 +62,7 @@ function fixture() {
     setNormalPetBounds: value => { bounds = value ?? bounds; calls.push('bounds:save') },
     scheduleShimejiPositionPersist: () => calls.push('shimeji:persist'),
   }
-  registerPetMotionIpc(deps)
+  registerIpc(ipcMain, ipcWindows, { petMotion: createPetMotionIpc(deps) })
   return {
     listeners,
     petEvent,

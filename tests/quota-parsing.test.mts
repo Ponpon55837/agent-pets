@@ -8,8 +8,8 @@ import {
   parseClaudeUsage,
   parseCodexUsage,
   resetQuotaCacheForTests,
-  type QuotaProvider,
 } from '../electron/quota.ts'
+import type { QuotaProvider } from '#shared/types/quota.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'

@@ -7,7 +7,7 @@ import {
   type GrowthState,
   type GrowthWindow,
 } from '../electron/main/growth-service.ts'
-import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
+import { IPC } from '#shared/ipc/contract.ts'
 import type { AchievementStore } from '../electron/achievements.ts'
 import type { HistoryStore } from '../electron/history.ts'
 import type { ProgressionStore } from '../electron/progression.ts'
@@ -229,13 +229,13 @@ test('granted awards are broadcast with level and stage transitions; an empty re
   const h = setup(t)
   const base = { snapshot: { ...snapshot(5), level: 2, evolutionStage: 'baby' as const }, levelBefore: 1, stageBefore: 'egg' as const } satisfies Omit<ProgressionEventResult, 'awards'>
   h.service.broadcastProgressionAwards({ ...base, awards: [] })
-  assert.equal(h.sent.filter(([channel]) => channel === IPC_CHANNELS.progressionAwarded).length, 0)
+  assert.equal(h.sent.filter(([channel]) => channel === IPC.progression.onProgressionAwarded.channel).length, 0)
 
   // 以變數傳入以保留額外欄位 extra：驗證 ledger 的其他欄位不會送出去。
   const award = { ruleId: 'task-success', amount: 3, extra: 'dropped' }
   const awards: ProgressionAward[] = [award]
   h.service.broadcastProgressionAwards({ ...base, awards })
-  const awarded = h.sent.filter(([channel]) => channel === IPC_CHANNELS.progressionAwarded)
+  const awarded = h.sent.filter(([channel]) => channel === IPC.progression.onProgressionAwarded.channel)
   assert.equal(awarded.length, 1)
   const payload = awarded[0][1] as Record<string, unknown>
   assert.deepEqual(payload.awards, [{ ruleId: 'task-success', amount: 3 }])

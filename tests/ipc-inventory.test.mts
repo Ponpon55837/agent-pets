@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
-import { analyzeIpcInventory, renderIpcInventory } from '../scripts/generate-ipc-inventory.mjs'
+import { IPC } from '#shared/ipc/contract.ts'
+import { ipcInventoryRows, renderIpcInventory } from '../scripts/generate-ipc-inventory.mjs'
 
 const mainSource = readFileSync(path.resolve('electron/main.ts'), 'utf8')
 const runtimeSource = readFileSync(path.resolve('electron/main/runtime.ts'), 'utf8')
@@ -14,47 +14,34 @@ const pluginUiPreloadSource = readFileSync(path.resolve('electron/plugin-ui-prel
 const pluginUiBridgeSource = readFileSync(path.resolve('electron/plugin-panel-view-bridge.ts'), 'utf8')
 const preloadSource = readFileSync(path.resolve('electron/preload.ts'), 'utf8')
 const pluginHostPreloadSource = readFileSync(path.resolve('electron/plugin-host-preload.ts'), 'utf8')
-const sharedElectronApiSource = readFileSync(path.resolve('shared/types/electron-api.ts'), 'utf8')
 
-test('IPC inventory matches main registrations, preload APIs, and sender guards', () => {
-  const inventory = analyzeIpcInventory()
-  assert.ok(inventory.rows.length >= 70)
-  assert.equal(inventory.rows.length, new Set(inventory.rows.map(row => row.channel)).size)
-  assert.equal(inventory.dynamicRegistrationCount, 0)
-  assert.deepEqual(inventory.missingPreloadChannels, [])
-  assert.deepEqual(inventory.unregisteredPreloadChannels, [])
-  assert.deepEqual(inventory.unguardedChannels, [])
-  assert.deepEqual(inventory.missingTypes, [])
-  assert.deepEqual(inventory.extraTypes, [])
-  assert.deepEqual(inventory.unknownChannelKeys, [])
-  assert.deepEqual(inventory.unusedChannelKeys, [])
-  const channelValues = Object.values(IPC_CHANNELS)
-  assert.ok(channelValues.length >= 105)
-  assert.equal(new Set(channelValues).size, channelValues.length)
-  assert.doesNotMatch(mainSource, /ipcMain\.(?:handle|on)\(\s*['"]/)
-  assert.doesNotMatch(preloadSource, /ipcRenderer\.(?:invoke|send|on|removeListener)\(\s*['"]/)
-  assert.doesNotMatch(pluginHostPreloadSource, /ipcRenderer\.(?:invoke|send|on|removeListener)\(\s*['"]/)
-  assert.doesNotMatch(pluginUiPreloadSource, /ipcRenderer\.(?:invoke|send|on|removeListener)\(\s*['"]/)
+const electronSources = (readdirSync(path.resolve('electron'), { recursive: true }) as string[])
+  .filter(file => file.endsWith('.ts'))
+  .map(file => ({ file: file.replaceAll('\\', '/'), text: readFileSync(path.resolve('electron', file), 'utf8') }))
+
+test('the generated IPC inventory is up to date', () => {
   assert.equal(readFileSync(path.resolve('docs/security/ipc-inventory.md'), 'utf8'), renderIpcInventory())
-  assert.match(sharedElectronApiSource, /export interface ElectronAPI \{/)
+  assert.ok(ipcInventoryRows().length >= 150)
+})
+
+test('IPC is registered, sent and exposed only through the contract', () => {
+  const using = (pattern: RegExp) => electronSources.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort()
+  assert.deepEqual(using(/ipcMain\??\.(?:handle|handleOnce|on|once|addListener)\(/), ['ipc/plugin-view.ts', 'ipc/register.ts'])
+  assert.deepEqual(using(/[wW]ebContents\??\.(?:send|sendToFrame)\(|\bcontents\??\.send\(/), ['ipc/emit.ts', 'plugin-panel-view.ts'])
+  assert.deepEqual(using(/\.postMessage\(PLUGIN_IPC/), ['plugin-host-window.ts'])
+  assert.deepEqual(using(/\bipcRenderer\b/), ['plugin-host-preload.ts', 'plugin-ui-preload.ts', 'preload.ts'])
+  assert.match(preloadSource, /exposeInMainWorld\('electronAPI', createRendererApi\(ipcRenderer\)\)/)
+  assert.doesNotMatch(pluginHostPreloadSource, /ipcRenderer\.(?:invoke|send|on|removeListener)\(\s*['"]/)
+  assert.doesNotMatch(pluginUiPreloadSource, /ipcRenderer\.(?:invoke|send|sendSync|on|removeListener)\(\s*['"]/)
   assert.match(pluginUiPreloadSource, /contextBridge\.executeInMainWorld\(\{ func: installPluginPanelApi, args: \[api, PLUGIN_ERROR_CODES\] \}\)/)
   assert.doesNotMatch(pluginUiPreloadSource, /exposeInMainWorld/)
   assert.match(pluginUiBridgeSource, /export interface PluginPanelPublicApi/)
 })
 
-test('growth reset and database maintenance IPC are panel-only handlers with preload APIs', () => {
-  const inventory = analyzeIpcInventory()
-  for (const channel of [IPC_CHANNELS.growthResetArm, IPC_CHANNELS.growthReset, IPC_CHANNELS.dbMaintenanceRun]) {
-    const row = inventory.rows.find(item => item.channel === channel)
-    assert.ok(row, channel)
-    assert.match(row.sender, /設定面板 main frame/)
-    assert.equal(row.hasSenderGuard, true)
-    assert.equal(row.hasPreloadApi, true)
+test('growth reset and database maintenance IPC are panel-only', () => {
+  for (const { sender } of [IPC.growthMaintenance.armGrowthReset, IPC.growthMaintenance.resetGrowth, IPC.growthMaintenance.runDbMaintenance]) {
+    assert.equal(sender, 'panel')
   }
-  const registrar = readFileSync(path.resolve('electron/ipc/growth-maintenance.ts'), 'utf8')
-  assert.match(registrar, /handleTrusted\(deps\.ipcMain, IPC_CHANNELS\.growthResetArm, deps\.getPanelWindow/)
-  assert.match(registrar, /handleTrusted\(deps\.ipcMain, IPC_CHANNELS\.growthReset, deps\.getPanelWindow/)
-  assert.match(registrar, /handleTrusted\(deps\.ipcMain, IPC_CHANNELS\.dbMaintenanceRun, deps\.getPanelWindow/)
 })
 
 test('renderer windows and plugin views explicitly retain Electron security defaults', () => {

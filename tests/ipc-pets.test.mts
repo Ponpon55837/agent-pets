@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
-import { loadPets, registerPetsIpc, type PetLoadItem, type PetsIpcDependencies } from '../electron/ipc/pets.ts'
-import { fakeIpcMainInvokeEvent } from './support/fake-electron.mts'
+import { IPC } from '#shared/ipc/contract.ts'
+import { loadPets, createPetsIpc, type PetLoadItem, type PetsIpcDependencies } from '../electron/ipc/pets.ts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
-
-const trustedEvent = fakeIpcMainInvokeEvent()
+import { registerIpc } from '../electron/ipc/register.ts'
+import { fakeIpcSource, ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
 function makeDeps(): { deps: PetsIpcDependencies; files: Map<string, string> } {
   const files = new Map<string, string>([
@@ -29,8 +28,6 @@ function makeDeps(): { deps: PetsIpcDependencies; files: Map<string, string> } {
     }],
   ])
   const deps: PetsIpcDependencies = {
-    ipcMain: createFakeIpcMain().ipcMain,
-    assertTrustedIpcSender: event => { assert.equal(event, trustedEvent) },
     // fs/promises 的 readFile/lstat/readdir 有大量多載與完整 Stats/Dirent，這裡只實作載入寵物會用到的最小欄位。
     fs: {
       readFile: async (filePath: string) => {
@@ -49,7 +46,7 @@ function makeDeps(): { deps: PetsIpcDependencies; files: Map<string, string> } {
     builtinPetsPath: () => '/pets.json',
     customPetsPath: () => '/deploy',
     parseBehaviorManifest: () => undefined,
-    sanitizePetId: value => /^[a-z-]+$/.test(value) ? value : null,
+    sanitizePetId: value => typeof value === 'string' && /^[a-z-]+$/.test(value) ? value : null,
     safeJoin: (base, ...parts) => `${base}/${parts.join('/')}`,
     pluginsEnabled: () => true,
     pluginContexts: () => contexts,
@@ -92,10 +89,14 @@ test('loadPets skips plugin skins without a readable supported image or enabled 
 
 test('pets IPC checks the trusted sender before reading pet data', async () => {
   const { deps } = makeDeps()
-  let senderChecked = false
+  let reads = 0
   const { ipcMain, handlers } = createFakeIpcMain()
-  registerPetsIpc({ ...deps, ipcMain, assertTrustedIpcSender: event => { senderChecked = event === trustedEvent } })
-  const result = await handlers.get(IPC_CHANNELS.loadPets)!(trustedEvent) as PetLoadItem[]
-  assert.equal(senderChecked, true)
+  registerIpc(ipcMain, ipcWindows, { pets: createPetsIpc({
+    ...deps, builtinPetsPath: () => { reads += 1; return deps.builtinPetsPath() },
+  }) })
+  assert.throws(() => handlers.get(IPC.pets.loadPets.channel)!(fakeIpcSource()), /Unauthorized/)
+  assert.equal(reads, 0)
+  const result = await handlers.get(IPC.pets.loadPets.channel)!(ipcEvent('pet')) as PetLoadItem[]
+  assert.equal(reads, 1)
   assert.deepEqual(result.map(pet => pet.id), ['built-in', 'custom-one', 'plugin-skin:skin-plugin:blue-cat'])
 })

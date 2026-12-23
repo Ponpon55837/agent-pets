@@ -1,4 +1,4 @@
-import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
+import type { BrowserWindow } from 'electron'
 import type { ProjectMcpRegistryStore } from '../project-mcp-registry.ts'
 import {
   installProjectMcp,
@@ -6,25 +6,16 @@ import {
   removeProjectMcp,
   type ProjectMcpInstallOptions,
 } from '../project-mcp-setup.ts'
-import type {
-  ProjectMcpApplyRequest,
-  ProjectMcpClientId,
-  ProjectMcpPlan,
-  ProjectMcpRegistrySnapshot,
-  ProjectMcpRemovalSummary,
-  ProjectMcpSetupSummary,
-} from '#shared/types/project-mcp.ts'
+import type { ProjectMcpApplyRequest, ProjectMcpClientId, ProjectMcpSetupSummary } from '#shared/types/project-mcp.ts'
 import type { AppLocale } from '#shared/types/locale.ts'
 import { PROJECT_MCP_CLIENTS } from '#shared/types/project-mcp.ts'
-import { IPC_CHANNELS } from './channels.ts'
+import type { IpcGroupHandlers } from './register.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 
 type DirectoryDialogResult = { canceled: boolean; filePaths: string[] }
 type DirectoryDialogOptions = { title: string; message: string; properties: Array<'openDirectory' | 'createDirectory'> }
 
 export interface ProjectMcpIpcDependencies {
-  ipcMain: Pick<IpcMain, 'handle'>
-  assertTrustedIpcSender(event: IpcMainInvokeEvent, requiredWindow?: BrowserWindow | null): void
   getPanelWindow(): BrowserWindow | null
   getPetWindow(): BrowserWindow | null
   isDialogOpen(): boolean
@@ -59,7 +50,7 @@ function parseApplyRequest(value: unknown): ProjectMcpApplyRequest | null {
   }
 }
 
-export function registerProjectMcpIpc(deps: ProjectMcpIpcDependencies): void {
+export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHandlers<'projectMcp'> {
   // The renderer may only apply to folders the user picked in the native dialog during this run
   // (or that are already tracked); it can never name an arbitrary path to write into.
   const pickedProjects: string[] = []
@@ -70,118 +61,115 @@ export function registerProjectMcpIpc(deps: ProjectMcpIpcDependencies): void {
     if (pickedProjects.length > MAX_REMEMBERED_PICKS) pickedProjects.shift()
   }
 
-  deps.ipcMain.handle(IPC_CHANNELS.projectMcpSetup, async (event): Promise<ProjectMcpPlan> => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const owner = deps.getPanelWindow() ?? deps.getPetWindow()
-    if (!owner || owner.isDestroyed()) return { ok: false, error: 'No settings window is available' }
-    if (deps.isDialogOpen()) return { ok: false, error: 'Another dialog is already open' }
+  return {
+    setupProjectMcp: async () => {
+      const owner = deps.getPanelWindow() ?? deps.getPetWindow()
+      if (!owner || owner.isDestroyed()) return { ok: false, error: 'No settings window is available' }
+      if (deps.isDialogOpen()) return { ok: false, error: 'Another dialog is already open' }
 
-    const english = deps.getLocale?.() === 'en-US'
-    let result: DirectoryDialogResult
-    try {
-      result = await deps.showOpenDialog(owner, {
-        title: english ? 'Set up Agent Pets MCP for a project' : '為專案設定 Agent Pets MCP',
-        message: english ? 'Choose a local project folder' : '選擇本機專案資料夾',
-        properties: ['openDirectory', 'createDirectory'],
-      })
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-
-    if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true }
-
-    try {
-      deps.ensurePresentationMcpScript()
-      const plan = deps.planProjectMcp(result.filePaths[0]!, deps.installOptions())
-      if (plan.projectPath) rememberPick(plan.projectPath)
-      return plan
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  })
-
-  deps.ipcMain.handle(IPC_CHANNELS.projectMcpApply, (event, request: unknown): ProjectMcpSetupSummary => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const parsed = parseApplyRequest(request)
-    if (!parsed) return { ok: false, results: [], error: 'Invalid project MCP request' }
-    const registry = deps.getRegistry()
-    const known = pickedProjects.includes(parsed.projectPath) || registry?.has(parsed.projectPath) === true
-    if (!known) return { ok: false, results: [], error: 'Project folder was not chosen in this session' }
-
-    try {
-      deps.ensurePresentationMcpScript()
-      const alreadyTracked = registry?.has(parsed.projectPath) === true
-      // Track first: if the registry cannot be written nothing has been changed yet.
-      if (registry && !alreadyTracked) registry.register(parsed.projectPath)
-      let summary: ProjectMcpSetupSummary
+      const english = deps.getLocale?.() === 'en-US'
+      let result: DirectoryDialogResult
       try {
-        summary = deps.installProjectMcp(parsed.projectPath, deps.installOptions(true), {
-          clients: parsed.clients,
-          localOnly: parsed.localOnly,
-          updateStale: parsed.updateStale,
+        result = await deps.showOpenDialog(owner, {
+          title: english ? 'Set up Agent Pets MCP for a project' : '為專案設定 Agent Pets MCP',
+          message: english ? 'Choose a local project folder' : '選擇本機專案資料夾',
+          properties: ['openDirectory', 'createDirectory'],
         })
       } catch (error) {
-        if (registry && !alreadyTracked) registry.forget(parsed.projectPath)
-        throw error
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
-      const configured = summary.results.some(item => item.status === 'installed' || item.status === 'already_configured')
-      if (registry && summary.projectPath) {
-        if (!configured && !alreadyTracked) registry.forget(parsed.projectPath)
-        else if (summary.projectPath !== parsed.projectPath) {
-          registry.forget(parsed.projectPath)
-          registry.register(summary.projectPath)
-        } else if (alreadyTracked) registry.register(summary.projectPath)
+
+      if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true }
+
+      try {
+        deps.ensurePresentationMcpScript()
+        const plan = deps.planProjectMcp(result.filePaths[0]!, deps.installOptions())
+        if (plan.projectPath) rememberPick(plan.projectPath)
+        return plan
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
-      return summary
-    } catch (error) {
-      return { ok: false, results: [], error: error instanceof Error ? error.message : String(error) }
-    }
-  })
+    },
 
-  deps.ipcMain.handle(IPC_CHANNELS.projectMcpList, (event): ProjectMcpRegistrySnapshot => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const registry = deps.getRegistry()
-    if (!registry) return { ok: false, projects: [], error: 'Project MCP registry is unavailable' }
-    try {
-      deps.ensurePresentationMcpScript()
-      return registry.list(deps.installOptions())
-    } catch (error) {
-      return { ok: false, projects: [], error: error instanceof Error ? error.message : String(error) }
-    }
-  })
+    applyProjectMcp: (_context, request) => {
+      const parsed = parseApplyRequest(request)
+      if (!parsed) return { ok: false, results: [], error: 'Invalid project MCP request' }
+      const registry = deps.getRegistry()
+      const known = pickedProjects.includes(parsed.projectPath) || registry?.has(parsed.projectPath) === true
+      if (!known) return { ok: false, results: [], error: 'Project folder was not chosen in this session' }
 
-  deps.ipcMain.handle(IPC_CHANNELS.projectMcpRemove, (event, projectPath: unknown): ProjectMcpRemovalSummary => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const requestedPath = typeof projectPath === 'string' ? projectPath : ''
-    const registry = deps.getRegistry()
-    if (!registry) return { ok: false, projectPath: requestedPath, results: [], error: 'Project MCP registry is unavailable' }
-    // Removal, like apply, may only act on folders that are already tracked.
-    if (!registry.has(requestedPath)) {
-      return { ok: false, projectPath: requestedPath, results: [], error: 'Project folder is not tracked' }
-    }
-    try {
-      deps.ensurePresentationMcpScript()
-      const summary = deps.removeProjectMcp(requestedPath, deps.installOptions())
-      if (summary.ok) registry.forget(summary.projectPath)
-      return summary
-    } catch (error) {
-      return {
-        ok: false,
-        projectPath: requestedPath,
-        results: [],
-        error: error instanceof Error ? error.message : String(error),
+      try {
+        deps.ensurePresentationMcpScript()
+        const alreadyTracked = registry?.has(parsed.projectPath) === true
+        // Track first: if the registry cannot be written nothing has been changed yet.
+        if (registry && !alreadyTracked) registry.register(parsed.projectPath)
+        let summary: ProjectMcpSetupSummary
+        try {
+          summary = deps.installProjectMcp(parsed.projectPath, deps.installOptions(true), {
+            clients: parsed.clients,
+            localOnly: parsed.localOnly,
+            updateStale: parsed.updateStale,
+          })
+        } catch (error) {
+          if (registry && !alreadyTracked) registry.forget(parsed.projectPath)
+          throw error
+        }
+        const configured = summary.results.some(item => item.status === 'installed' || item.status === 'already_configured')
+        if (registry && summary.projectPath) {
+          if (!configured && !alreadyTracked) registry.forget(parsed.projectPath)
+          else if (summary.projectPath !== parsed.projectPath) {
+            registry.forget(parsed.projectPath)
+            registry.register(summary.projectPath)
+          } else if (alreadyTracked) registry.register(summary.projectPath)
+        }
+        return summary
+      } catch (error) {
+        return { ok: false, results: [], error: error instanceof Error ? error.message : String(error) }
       }
-    }
-  })
+    },
 
-  deps.ipcMain.handle(IPC_CHANNELS.projectMcpForget, (event, projectPath: unknown) => {
-    deps.assertTrustedIpcSender(event, deps.getPanelWindow())
-    const registry = deps.getRegistry()
-    if (!registry || typeof projectPath !== 'string') return { ok: false, removed: false }
-    try {
-      return { ok: true, removed: registry.forget(projectPath) }
-    } catch (error) {
-      return { ok: false, removed: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  })
+    listProjectMcp: () => {
+      const registry = deps.getRegistry()
+      if (!registry) return { ok: false, projects: [], error: 'Project MCP registry is unavailable' }
+      try {
+        deps.ensurePresentationMcpScript()
+        return registry.list(deps.installOptions())
+      } catch (error) {
+        return { ok: false, projects: [], error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+
+    removeProjectMcp: (_context, projectPath) => {
+      const requestedPath = typeof projectPath === 'string' ? projectPath : ''
+      const registry = deps.getRegistry()
+      if (!registry) return { ok: false, projectPath: requestedPath, results: [], error: 'Project MCP registry is unavailable' }
+      // Removal, like apply, may only act on folders that are already tracked.
+      if (!registry.has(requestedPath)) {
+        return { ok: false, projectPath: requestedPath, results: [], error: 'Project folder is not tracked' }
+      }
+      try {
+        deps.ensurePresentationMcpScript()
+        const summary = deps.removeProjectMcp(requestedPath, deps.installOptions())
+        if (summary.ok) registry.forget(summary.projectPath)
+        return summary
+      } catch (error) {
+        return {
+          ok: false,
+          projectPath: requestedPath,
+          results: [],
+          error: error instanceof Error ? error.message : String(error),
+        }
+      }
+    },
+
+    forgetProjectMcp: (_context, projectPath) => {
+      const registry = deps.getRegistry()
+      if (!registry || typeof projectPath !== 'string') return { ok: false, removed: false }
+      try {
+        return { ok: true, removed: registry.forget(projectPath) }
+      } catch (error) {
+        return { ok: false, removed: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+  }
 }

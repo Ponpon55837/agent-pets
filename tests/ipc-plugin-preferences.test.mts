@@ -3,17 +3,18 @@ import test from 'node:test'
 import type { PluginPreferencesStore } from '../electron/plugin-preferences.ts'
 import type { PluginRegistry } from '../electron/plugin-registry.ts'
 import type { PluginPreferencesIpcDependencies } from '../electron/ipc/plugin-preferences.ts'
-import { registerPluginPreferencesIpc } from '../electron/ipc/plugin-preferences.ts'
+import { createPluginPreferencesIpc } from '../electron/ipc/plugin-preferences.ts'
 import { isPluginPanelPluginId, isPluginPanelPreferencePatch } from '../electron/plugin-panel-validation.ts'
-import { fakeIpcMainInvokeEvent } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
 import { fakeService } from './support/fake-service.mts'
+import { registerIpc } from '../electron/ipc/register.ts'
+import { ipcEvent, ipcWindows } from './support/ipc-harness.mts'
 
 
 function fixture() {
   const { ipcMain, handlers } = createFakeIpcMain()
   const calls: string[] = []
-  const panelEvent = fakeIpcMainInvokeEvent()
+  const panelEvent = ipcEvent('panel')
   const pluginEnableOrder = new Map<string, number>()
   const sequence = { value: 0 }
   let enabledCount = 0
@@ -40,8 +41,6 @@ function fixture() {
     },
   }
   const deps: PluginPreferencesIpcDependencies = {
-    ipcMain,
-    assertPluginPanelSender: event => { if (event !== panelEvent) throw new Error('untrusted panel') },
     isPluginPanelPluginId,
     isPluginPanelPreferencePatch,
     getPreferencesStore: () => fakeService<PluginPreferencesStore>(store),
@@ -56,7 +55,7 @@ function fixture() {
     syncPluginHost: () => { calls.push('host:sync') },
     pluginPanelError: () => 'plugin_action_failed',
   }
-  registerPluginPreferencesIpc(deps)
+  registerIpc(ipcMain, ipcWindows, { pluginPreferences: createPluginPreferencesIpc(deps) })
   return { handlers, panelEvent, calls, pluginEnableOrder, sequence, setEnabledCount: (value: number) => { enabledCount = value }, setMaxEnabled: (value: number) => { maxEnabled = value } }
 }
 

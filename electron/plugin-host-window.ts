@@ -1,7 +1,7 @@
 import { app, BrowserWindow, MessageChannelMain, session } from 'electron'
 import { pluginNoEgressProxy, PLUGIN_WEBRTC_IP_HANDLING_POLICY } from './plugin-session-egress.ts'
 import type { MessagePortMain } from 'electron'
-import { IPC_CHANNELS } from './ipc/channels.ts'
+import { PLUGIN_IPC } from '#shared/ipc/plugin-contract.ts'
 import { createPluginHostProtocolHandler } from './plugin-protocol.ts'
 import { isPluginHostRequestAllowed, pluginHostAssets } from './plugin-host-assets.ts'
 import { PluginHostFailureTracker, pluginHostRetryDelay, shouldRetryPluginHost } from './plugin-host-recovery.ts'
@@ -234,7 +234,7 @@ export class PluginHostWindowController {
     this.hostPort = channel.port1
     this.hostPort.on('message', event => this.handleHostMessage(event.data))
     this.hostPort.start()
-    window.webContents.postMessage(IPC_CHANNELS.pluginHostPort, null, [channel.port2])
+    window.webContents.postMessage(PLUGIN_IPC.hostPort.channel, null, [channel.port2])
     this.portReady = true
     this.memoryMonitor.setBaseline(this.readHostMemoryMb(window))
     this.syncWorkers()

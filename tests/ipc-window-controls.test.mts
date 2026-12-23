@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
-import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
-import { registerWindowControlsIpc, type WindowControlsIpcDependencies } from '../electron/ipc/window-controls.ts'
-import { fakeBrowserWindow, fakeIpcMainEvent } from './support/fake-electron.mts'
+import { IPC } from '#shared/ipc/contract.ts'
+import { createWindowControlsIpc, type WindowControlsIpcDependencies } from '../electron/ipc/window-controls.ts'
+import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
+import { registerIpc } from '../electron/ipc/register.ts'
+import { ipcEvent, ipcWindows, trustedIpcEvent } from './support/ipc-harness.mts'
 
-type FakeIpcMainPort = WindowControlsIpcDependencies['ipcMain']
-
-function createDeps(ipcMain: FakeIpcMainPort, overrides: Partial<WindowControlsIpcDependencies>): WindowControlsIpcDependencies {
+function createDeps(overrides: Partial<WindowControlsIpcDependencies>): WindowControlsIpcDependencies {
   return {
-    ipcMain,
-    isTrustedIpcSender: () => true,
-    assertTrustedIpcSender: () => undefined,
     getPetWindow: () => null,
     getPanelWindow: () => null,
     // DesktopPreferences 欄位很多，受測程式只讀右鍵隱藏開關。
@@ -65,12 +62,9 @@ test('window control IPC keeps sender scopes, bounds clamps, and hidden-pet pref
     setBounds: () => assert.fail('renderer resize must use the programmatic size path'),
   })
   let status: unknown = null
-  registerWindowControlsIpc({
+  registerIpc(ipcMain, ipcWindows, { windowControls: createWindowControlsIpc({
     // Click-through is disabled on Linux (PET-06); pin a supporting platform so CI on ubuntu matches.
     platform: 'darwin',
-    ipcMain,
-    isTrustedIpcSender: (_event, window) => window === petWindow || window === panelWindow,
-    assertTrustedIpcSender: () => undefined,
     getPetWindow: () => petWindow,
     getPanelWindow: () => panelWindow,
     // DesktopPreferences 欄位很多，受測程式只讀右鍵隱藏開關。
@@ -101,38 +95,38 @@ test('window control IPC keeps sender scopes, bounds clamps, and hidden-pet pref
     exit: code => calls.push(`exit:${code}`),
     setPresentationStatus: value => { status = value },
     updatePluginAgentStatus: () => calls.push('plugin-status'),
-  })
-  const send = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(fakeIpcMainEvent(), ...args)
+  }) })
+  const send = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)
   assert.equal(handlers.size, 12)
   const arrayWithFields = Object.assign([], { ignore: true, release: true, pinned: true, modal: true, width: 300, height: 300 })
   for (const malformed of [null, undefined, 'x', 7, true, [], arrayWithFields]) {
     for (const channel of [
-      IPC_CHANNELS.petMousePassthrough,
-      IPC_CHANNELS.panelResize,
-      IPC_CHANNELS.panelBlurLock,
-      IPC_CHANNELS.petResize,
-      IPC_CHANNELS.petContentHeight,
+      IPC.windowControls.setMousePassthrough.channel,
+      IPC.windowControls.resizePanel.channel,
+      IPC.windowControls.setPanelBlurLock.channel,
+      IPC.windowControls.resizeWindow.channel,
+      IPC.windowControls.reportContentHeight.channel,
     ]) send(channel, malformed)
   }
   assert.deepEqual(calls, [])
-  send(IPC_CHANNELS.petMousePassthrough, { ignore: true })
-  send(IPC_CHANNELS.petHideRequest)
-  send(IPC_CHANNELS.panelResize, { width: 960, height: 800 })
-  send(IPC_CHANNELS.panelResize, { width: 460, height: 720 })
-  send(IPC_CHANNELS.panelResize, { width: 9_999, height: -1 })
-  send(IPC_CHANNELS.panelResize, { width: 460, height: Number.NaN })
-  send(IPC_CHANNELS.panelResize, { release: true })
-  send(IPC_CHANNELS.panelResize, { release: 'yes' })
-  send(IPC_CHANNELS.panelResetSize)
-  send(IPC_CHANNELS.panelBlurLock, { pinned: true, modal: 'yes', extra: 1 })
-  send(IPC_CHANNELS.panelBlurLock, { modal: false })
-  send(IPC_CHANNELS.panelBlurLock, { pinned: 'x' })
-  send(IPC_CHANNELS.panelHide)
-  send(IPC_CHANNELS.petResize, { width: 2_000, height: 20 })
-  send(IPC_CHANNELS.petContentHeight, { height: 1_800 })
-  send(IPC_CHANNELS.petQuit)
-  send(IPC_CHANNELS.petRestart)
-  send(IPC_CHANNELS.presentationStatusUpdate, { dnd: true, activePets: [] })
+  send(IPC.windowControls.setMousePassthrough.channel, { ignore: true })
+  send(IPC.windowControls.requestPetHide.channel)
+  send(IPC.windowControls.resizePanel.channel, { width: 960, height: 800 })
+  send(IPC.windowControls.resizePanel.channel, { width: 460, height: 720 })
+  send(IPC.windowControls.resizePanel.channel, { width: 9_999, height: -1 })
+  send(IPC.windowControls.resizePanel.channel, { width: 460, height: Number.NaN })
+  send(IPC.windowControls.resizePanel.channel, { release: true })
+  send(IPC.windowControls.resizePanel.channel, { release: 'yes' })
+  send(IPC.windowControls.resetPanelSize.channel)
+  send(IPC.windowControls.setPanelBlurLock.channel, { pinned: true, modal: 'yes', extra: 1 })
+  send(IPC.windowControls.setPanelBlurLock.channel, { modal: false })
+  send(IPC.windowControls.setPanelBlurLock.channel, { pinned: 'x' })
+  send(IPC.windowControls.hidePanel.channel)
+  send(IPC.windowControls.resizeWindow.channel, { width: 2_000, height: 20 })
+  send(IPC.windowControls.reportContentHeight.channel, { height: 1_800 })
+  send(IPC.windowControls.quitApp.channel)
+  send(IPC.windowControls.restartApp.channel)
+  send(IPC.windowControls.publishPresentationStatus.channel, { dnd: true, activePets: [] })
   assert.deepEqual(calls, [
     'passthrough:true',
     'hide-pet',
@@ -155,18 +149,18 @@ test('window control IPC keeps sender scopes, bounds clamps, and hidden-pet pref
   ])
   assert.deepEqual(status, { activePets: [], dnd: true, enabled: true })
   assert.deepEqual([...handlers.keys()], [
-    IPC_CHANNELS.petMousePassthrough,
-    IPC_CHANNELS.petHideRequest,
-    IPC_CHANNELS.panelToggle,
-    IPC_CHANNELS.panelResize,
-    IPC_CHANNELS.panelResetSize,
-    IPC_CHANNELS.panelBlurLock,
-    IPC_CHANNELS.panelHide,
-    IPC_CHANNELS.petResize,
-    IPC_CHANNELS.petContentHeight,
-    IPC_CHANNELS.petQuit,
-    IPC_CHANNELS.petRestart,
-    IPC_CHANNELS.presentationStatusUpdate,
+    IPC.windowControls.setMousePassthrough.channel,
+    IPC.windowControls.requestPetHide.channel,
+    IPC.windowControls.togglePanel.channel,
+    IPC.windowControls.resizePanel.channel,
+    IPC.windowControls.resetPanelSize.channel,
+    IPC.windowControls.setPanelBlurLock.channel,
+    IPC.windowControls.hidePanel.channel,
+    IPC.windowControls.resizeWindow.channel,
+    IPC.windowControls.reportContentHeight.channel,
+    IPC.windowControls.quitApp.channel,
+    IPC.windowControls.restartApp.channel,
+    IPC.windowControls.publishPresentationStatus.channel,
   ])
 })
 
@@ -177,23 +171,23 @@ test('click-through is never enabled on Linux where mouse-move cannot be forward
   const petWindow = fakeBrowserWindow({
     setIgnoreMouseEvents: (ignore: boolean) => { calls.push(`passthrough:${ignore}`) },
   })
-  registerWindowControlsIpc(createDeps(ipcMain, {
+  registerIpc(ipcMain, ipcWindows, { windowControls: createWindowControlsIpc(createDeps({
     platform: 'linux',
     getPetWindow: () => petWindow,
-  }))
-  const handler = listeners.get(IPC_CHANNELS.petMousePassthrough)
-  handler?.(fakeIpcMainEvent(), { ignore: true })
-  handler?.(fakeIpcMainEvent(), { ignore: false })
+  })) })
+  const handler = listeners.get(IPC.windowControls.setMousePassthrough.channel)
+  handler?.(ipcEvent('pet'), { ignore: true })
+  handler?.(ipcEvent('pet'), { ignore: false })
   assert.deepEqual(calls, ['passthrough:false'])
 })
 
 test('toggling the panel recreates it when no panel window exists yet or it was lost', () => {
   const { ipcMain, listeners } = createFakeIpcMain()
   const calls: string[] = []
-  registerWindowControlsIpc(createDeps(ipcMain, {
+  registerIpc(ipcMain, ipcWindows, { windowControls: createWindowControlsIpc(createDeps({
     getPetWindow: () => fakeBrowserWindow(),
     showPanelWindow: view => { calls.push(`show:${view}`) },
-  }))
-  listeners.get(IPC_CHANNELS.panelToggle)?.(fakeIpcMainEvent())
+  })) })
+  listeners.get(IPC.windowControls.togglePanel.channel)?.(ipcEvent('pet'))
   assert.deepEqual(calls, ['show:restore'])
 })

@@ -27,9 +27,7 @@ test('adapter ids and public metadata are driven by the shared registry', async 
   // AgentAdapterId 由家族表推導；型別只擋多出的 id，少登記的在這裡擋。
   assert.deepEqual([...expected].sort(), [...Object.values(AGENT_FAMILY_REGISTRY).map(family => family.adapterId), 'generic-http'].sort())
   assert.match(read('electron/agent-adapter.ts'), /AGENT_ADAPTER_REGISTRY\.map\(definition => createAdapter/)
-  assert.match(read('electron/ipc/adapters.ts'), /AdapterDiagnoseIpcResult/)
-  assert.match(read('electron/preload.ts'), /AdapterDiagnoseIpcResult/)
-  assert.match(read('shared/types/electron-api.ts'), /AdapterDiagnoseIpcResult/)
+  assert.match(read('shared/ipc/contract.ts'), /AdapterDiagnoseIpcResult/)
 })
 
 test('plugin contribution registry matches manifest schema, public types, implementation files and docs', () => {
@@ -102,11 +100,8 @@ test('remaining production double assertions document narrow external API seams'
 
 test('Electron preload and renderer use one shared API type contract', () => {
   const env = read('src/env.d.ts')
-  const preload = read('electron/preload.ts')
-  const shared = read('shared/types/electron-api.ts')
   assert.match(env, /electronAPI\?: ElectronAPI/)
-  assert.match(env, /#shared\/types\/electron-api\.ts/)
-  assert.match(preload, /const electronAPI: ElectronAPI = \{/)
-  assert.match(shared, /export interface ElectronAPI \{/)
+  assert.match(env, /#shared\/ipc\/contract\.ts/)
+  assert.match(read('shared/ipc/renderer-api.ts'), /createRendererApi\(port: IpcRendererPort\): ElectronAPI/)
   assert.equal((env.match(/electronAPI\?: \{/g) ?? []).length, 0)
 })

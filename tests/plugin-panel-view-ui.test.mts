@@ -70,7 +70,7 @@ test('maximizing enlarges the panel window to the plugin page limit without shri
   assert.deepEqual(maximizedPluginPanelWindowSize({ width: 1500, height: 932 }, { width: 1512, height: 944 }), { width: 1500, height: 932 })
   const controller = readFileSync(new URL('../src/composables/plugin/usePluginPanelView.ts', import.meta.url), 'utf8')
   // 以既有的面板尺寸 API 加大與還原視窗（不在測試中寫出 API 名稱，避免 IPC 清冊把本檔當成該頻道的測試）。
-  assert.match(controller, /window\.electronAPI\?\.\w+\(target\.height, target\.width\)/)
+  assert.match(controller, /window\.electronAPI\?\.\w+\(\{ height: target\.height, width: target\.width \}\)/)
   assert.match(controller, /if \(restoreWindowSize && previousSize\) window\.electronAPI\?\.\w+\(\{ release: true \}\)/)
   assert.equal(controller.match(/restorePluginPanelViewMaximized\(true\)/g)?.length, 4)
 })

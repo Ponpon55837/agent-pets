@@ -1,7 +1,8 @@
 import type { AchievementStore } from '../achievements.ts'
 import type { ProgressionStore } from '../progression.ts'
 import { createProgressionChangeGate, createVisibleSender } from '../ipc/progression-broadcast-gate.ts'
-import { IPC_CHANNELS } from '../ipc/channels.ts'
+import { IPC } from '#shared/ipc/contract.ts'
+import { broadcast, emit } from '../ipc/emit.ts'
 import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
 import type { AchievementUnlock } from '#shared/types/achievement.ts'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
@@ -75,7 +76,7 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
 
   function sendProgressionTo(window: GrowthWindow): void {
     const snapshot = state.progressionStore?.getSnapshot()
-    if (snapshot) window.webContents.send(IPC_CHANNELS.progressionUpdated, snapshot)
+    if (snapshot) emit(window, IPC.progression.onProgressionUpdated, snapshot)
   }
 
   function resyncProgression(window: GrowthWindow): void {
@@ -87,7 +88,7 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
     if (!next) return
     progressionGate.record(next)
     for (const window of deps.getWindows()) {
-      progressionSender.send(window, w => w.webContents.send(IPC_CHANNELS.progressionUpdated, next))
+      progressionSender.send(window, w => emit(w, IPC.progression.onProgressionUpdated, next))
     }
   }
 
@@ -108,11 +109,7 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
       stageBefore: result.stageBefore,
       stageAfter: result.snapshot.evolutionStage,
     }
-    for (const window of deps.getWindows()) {
-      if (window && !window.isDestroyed()) {
-        window.webContents.send(IPC_CHANNELS.progressionAwarded, payload)
-      }
-    }
+    broadcast(deps.getWindows(), IPC.progression.onProgressionAwarded, payload)
   }
 
   function broadcastAchievements(petId?: string): void {
@@ -122,16 +119,12 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
       state.progressionStore?.getSnapshot(targetPet),
     )
     if (!snapshot) return
-    for (const window of deps.getWindows()) {
-      if (window && !window.isDestroyed()) window.webContents.send(IPC_CHANNELS.achievementsUpdated, snapshot)
-    }
+    broadcast(deps.getWindows(), IPC.progression.onAchievementsUpdated, snapshot)
   }
 
   function broadcastAchievementUnlock(unlock: AchievementUnlock): void {
     state.desktopNotifications?.showAchievement(unlock)
-    for (const window of deps.getWindows()) {
-      if (window && !window.isDestroyed()) window.webContents.send(IPC_CHANNELS.achievementUnlocked, unlock)
-    }
+    broadcast(deps.getWindows(), IPC.progression.onAchievementUnlocked, unlock)
     // The gallery must stay scoped to the selected pet rather than jumping to the routed background pet.
     broadcastAchievements()
   }

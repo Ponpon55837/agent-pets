@@ -1,8 +1,8 @@
-import { IPC_CHANNELS } from '../ipc/channels.ts'
+import { IPC } from '#shared/ipc/contract.ts'
+import { broadcast, emit } from '../ipc/emit.ts'
 import { sanitizePetId } from '../pet-id.ts'
 import { rasterContentType } from '#shared/utils/pet-sprite-validation.ts'
-import { app, BrowserWindow, WebContentsView, screen, ipcMain, dialog, net, session, protocol, globalShortcut, powerMonitor, shell, safeStorage, Notification, nativeTheme } from 'electron'
-import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, WebContentsView, screen, dialog, net, session, protocol, globalShortcut, powerMonitor, shell, safeStorage, Notification, nativeTheme } from 'electron'
 import { attachRendererRecovery, type RendererRecovery } from './renderer-recovery.ts'
 import { logMain, mainLogger } from '../diagnostics/main-log.ts'
 import { buildDiagnosticsReport, registerDiagnosticsSection } from '../diagnostics/report.ts'
@@ -74,7 +74,6 @@ import { createDbMaintenanceService } from './db-maintenance-service.ts'
 import { createGrowthService } from './growth-service.ts'
 
 import { type IntegrationTestSource } from '../ipc/integrations.ts'
-
 
 import { mainState, type PluginSkinFallbackInfo } from './state.ts'
 import { appUserDataPaths } from './app-user-data.ts'
@@ -261,32 +260,6 @@ export function secureRendererWindow(window: BrowserWindow): void {
   window.webContents.on('will-attach-webview', (event) => {
     event.preventDefault()
   })
-}
-
-export function isTrustedIpcSender(
-  event: IpcMainEvent | IpcMainInvokeEvent,
-  requiredWindow?: BrowserWindow | null,
-): boolean {
-  const frame = event.senderFrame
-  if (!frame || frame !== event.sender.mainFrame || !isTrustedRendererUrl(frame.url)) return false
-  if (requiredWindow) return event.sender === requiredWindow.webContents
-  return [mainState.petWindow, mainState.panelWindow].some((window) => window?.webContents === event.sender)
-}
-
-export function assertTrustedIpcSender(
-  event: IpcMainEvent | IpcMainInvokeEvent,
-  requiredWindow?: BrowserWindow | null,
-): void {
-  if (!isTrustedIpcSender(event, requiredWindow)) {
-    throw new Error('Unauthorized IPC sender')
-  }
-}
-
-export function assertPluginPanelSender(event: IpcMainEvent | IpcMainInvokeEvent): void {
-  if (!mainState.panelWindow || mainState.panelWindow.isDestroyed() || event.sender !== mainState.panelWindow.webContents) {
-    throw new Error('Unauthorized plugin panel IPC sender')
-  }
-  assertTrustedIpcSender(event, mainState.panelWindow)
 }
 
 export function pluginPanelError(error: unknown): IpcErrorCode {
@@ -610,9 +583,7 @@ export function enabledPluginSkinRecords(): Map<string, PluginSkinFallbackInfo &
 
 export function broadcastPluginSkinsChanged(removedPetIds: string[]): void {
   const petIds = [...new Set(removedPetIds)]
-  for (const window of [mainState.petWindow, mainState.panelWindow]) {
-    if (window && !window.isDestroyed()) window.webContents.send(IPC_CHANNELS.pluginSkinsChanged, petIds)
-  }
+  broadcast([mainState.petWindow, mainState.panelWindow], IPC.pluginFeed.onPluginSkinsChanged, petIds)
 }
 
 export function syncPanelThemes(): void {
@@ -708,22 +679,16 @@ export function broadcastPluginFeedUnreadCount(count = mainState.pluginFeedContr
 }
 
 const queuePluginFeedUnreadCountBroadcast = createLatestValueCoalescer((count: number) => {
-  for (const window of [mainState.petWindow, mainState.panelWindow]) {
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(IPC_CHANNELS.pluginFeedUnreadCount, count)
-      window.webContents.send(IPC_CHANNELS.pluginNotificationsChanged)
-    }
-  }
+  broadcast([mainState.petWindow, mainState.panelWindow], IPC.pluginFeed.onPluginFeedUnreadCount, count)
+  broadcast([mainState.petWindow, mainState.panelWindow], IPC.pluginFeed.onPluginNotificationsChanged)
 })
 
 const queuePluginEventSourceBroadcast = createLatestValueCoalescer((statuses: PluginEventSourceStatusView[]) => {
-  if (mainState.panelWindow && !mainState.panelWindow.isDestroyed()) {
-    mainState.panelWindow.webContents.send(IPC_CHANNELS.pluginEventSourceUpdated, statuses)
-  }
+  emit(mainState.panelWindow, IPC.pluginFeed.onPluginEventSourceChanged, statuses)
 })
 
 export function broadcastPluginBadges(badges = mainState.pluginBadgeController?.list() ?? []): void {
-  if (mainState.petWindow && !mainState.petWindow.isDestroyed()) mainState.petWindow.webContents.send(IPC_CHANNELS.pluginBadgesUpdated, badges)
+  emit(mainState.petWindow, IPC.pluginFeed.onPluginBadgesChanged, badges)
 }
 
 export function isPluginFeedVisible(): boolean {
@@ -841,7 +806,7 @@ export const pluginRuntime = createPluginRuntime({
   userDataPaths: appUserDataPaths,
   pluginUiPreloadPath: join(__dirname, 'plugin-ui-preload.js'),
   tokensCss,
-  electron: { ipcMain, session, safeStorage, nativeTheme, shell, app },
+  electron: { session, safeStorage, nativeTheme, shell, app },
   nativeDialogs,
   agentPetsPorts: () => Object.values(localPorts()),
   createWebContentsView: options => new WebContentsView(options),
@@ -849,12 +814,10 @@ export const pluginRuntime = createPluginRuntime({
   translate: (key, params) => t(key, params),
   locale,
   logMain,
-  createMainPluginCatalogGateway,
   refreshPluginRuntimeContexts: () => refreshPluginRuntimeContexts(),
   syncPluginHost: () => syncPluginHost(),
   syncPanelThemes: () => syncPanelThemes(),
   enabledPluginRoot: pluginId => enabledPluginRoot(pluginId),
-  enabledPluginSkinRecords: () => enabledPluginSkinRecords(),
   currentDesktopPreferences: () => currentDesktopPreferences(),
   isPluginFeedVisible: () => isPluginFeedVisible(),
   isPluginLinkHostAllowed: (pluginId, host) => isPluginLinkHostAllowed(pluginId, host),
@@ -864,15 +827,6 @@ export const pluginRuntime = createPluginRuntime({
   requestPluginNetwork: (networkSession, url, init) => requestPluginNetwork(networkSession, url, init),
   readRegularFileWithin: (root, relativePath, maxBytes) => readRegularFileWithin(root, relativePath, maxBytes),
   panelRendererOrigin: () => panelRendererOrigin(),
-  assertTrustedIpcSender: (event, requiredWindow) => assertTrustedIpcSender(event, requiredWindow),
-  assertPluginPanelSender: event => assertPluginPanelSender(event),
-  isTrustedIpcSender: (event, requiredWindow) => isTrustedIpcSender(event, requiredWindow),
-  pluginPanelError: error => pluginPanelError(error),
-  pluginPanelSnapshot: () => pluginPanelSnapshot(),
-  openPluginPanelViewForPlugin: (pluginId, openToken, frame, content) => openPluginPanelViewForPlugin(pluginId, openToken, frame, content),
-  showPanelWindow: (view, pluginViewPluginId) => showPanelWindow(view, pluginViewPluginId),
-  finiteNumber: value => finiteNumber(value),
-  readPluginPanelRect: value => readPluginPanelRect(value),
 })
 export const createPluginServices = pluginRuntime.start
 
@@ -958,9 +912,7 @@ export function serverHealthTracker(): ServerHealthTracker {
   if (!mainState.serverHealth) {
     mainState.serverHealth = createServerHealthTracker({
       onChange: snapshot => {
-        for (const window of [mainState.petWindow, mainState.panelWindow]) {
-          if (window && !window.isDestroyed()) window.webContents.send(IPC_CHANNELS.serverHealthChanged, snapshot)
-        }
+        broadcast([mainState.petWindow, mainState.panelWindow], IPC.reliability.onServerHealthChanged, snapshot)
       },
       onPersistentFailure: health => {
         try {
@@ -1228,7 +1180,7 @@ export async function openPluginPanelViewForPlugin(
   openToken: number,
   frameValue: unknown,
   contentValue: unknown,
-) {
+): Promise<PluginPanelResult<{ opened: true; openToken: number }>> {
   const context = mainState.pluginRuntimeContexts.get(pluginId)
   const panelView = context?.manifest.contributes.panelView
   if (!isPluginPanelPluginId(pluginId) || !panelView || !context?.pluginsEnabled || !context.enabled
@@ -1365,9 +1317,9 @@ export function showPanelWindow(view: 'sessions' | 'settings' | 'restore' = 'ses
 
   const notifyRenderer = () => {
     if (!mainState.panelWindow || mainState.panelWindow.isDestroyed()) return
-    mainState.panelWindow.webContents.send(IPC_CHANNELS.panelOpened, { restore })
-    if (view === 'settings') mainState.panelWindow.webContents.send(IPC_CHANNELS.panelOpenSettings)
-    if (view === 'settings' && pluginViewPluginId) mainState.panelWindow.webContents.send(IPC_CHANNELS.panelOpenPluginView, pluginViewPluginId)
+    emit(mainState.panelWindow, IPC.windowControls.onPanelOpened, { restore })
+    if (view === 'settings') emit(mainState.panelWindow, IPC.windowControls.onPanelOpenSettings)
+    if (view === 'settings' && pluginViewPluginId) emit(mainState.panelWindow, IPC.pluginFeed.onPanelOpenPluginView, pluginViewPluginId)
   }
   if (mainState.panelWindow.webContents.isLoading()) {
     mainState.panelWindow.webContents.once('did-finish-load', notifyRenderer)
@@ -1411,11 +1363,7 @@ export function currentDesktopPreferences(): DesktopPreferences {
 }
 
 export function broadcastDesktopPreferences(preferences: DesktopPreferences): void {
-  for (const window of [mainState.petWindow, mainState.panelWindow]) {
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(IPC_CHANNELS.desktopPreferencesUpdated, preferences)
-    }
-  }
+  broadcast([mainState.petWindow, mainState.panelWindow], IPC.desktop.onDesktopPreferencesUpdated, preferences)
 }
 
 export function currentPowerSaveState(): boolean {
@@ -1428,11 +1376,7 @@ export function currentPowerSaveState(): boolean {
 
 export function broadcastPowerSaveState(): void {
   const powerSave = currentPowerSaveState()
-  for (const window of [mainState.petWindow, mainState.panelWindow]) {
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(IPC_CHANNELS.powerSaveStateUpdated, powerSave)
-    }
-  }
+  broadcast([mainState.petWindow, mainState.panelWindow], IPC.desktop.onPowerSaveStateUpdated, powerSave)
 }
 
 export function currentDesktopVisibilityCapabilities() {
@@ -1651,17 +1595,13 @@ export function broadcastPermissionRequests(): void {
     )
     : null
   const requests = attachHotkeyInfo(listed, hotkeyInfo)
-  for (const window of [mainState.petWindow, mainState.panelWindow]) {
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(IPC_CHANNELS.permissionRequestsUpdated, requests)
-    }
-  }
+  broadcast([mainState.petWindow, mainState.panelWindow], IPC.permission.onPermissionRequestsUpdated, requests)
 }
 
 const historySender = createVisibleSender<BrowserWindow>()
 
 function sendHistoryUpdatedTo(window: BrowserWindow): void {
-  window.webContents.send(IPC_CHANNELS.historyUpdated)
+  emit(window, IPC.history.onHistoryUpdated)
 }
 
 function attachBroadcastResync(window: BrowserWindow): void {
@@ -1722,11 +1662,7 @@ export function broadcastHistoryUpdated(): void {
 }
 
 export function broadcastPresentationIntent(intent: PresentationIntent): void {
-  for (const window of [mainState.petWindow, mainState.panelWindow]) {
-    if (window && !window.isDestroyed()) {
-      window.webContents.send(IPC_CHANNELS.presentationIntent, intent)
-    }
-  }
+  broadcast([mainState.petWindow, mainState.panelWindow], IPC.agentEvents.onPresentationIntent, intent)
 }
 
 export function createPresentationServices(presentationToken: string): void {

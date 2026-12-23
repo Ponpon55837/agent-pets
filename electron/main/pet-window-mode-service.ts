@@ -1,5 +1,6 @@
 import type { BrowserWindow, Display, Point, Rectangle } from 'electron'
-import { IPC_CHANNELS } from '../ipc/channels.ts'
+import { IPC } from '#shared/ipc/contract.ts'
+import { broadcast } from '../ipc/emit.ts'
 import {
   EDGE_DWELL_MS,
   EDGE_REDOCK_AFTER_MS,
@@ -86,9 +87,7 @@ export function createPetWindowModeService(deps: PetWindowModeDeps): PetWindowMo
   function broadcastMode(): void {
     deps.onVisibilityChanged()
     const payload = modeState()
-    for (const window of [state.petWindow, state.panelWindow]) {
-      if (liveWindow(window)) window.webContents.send(IPC_CHANNELS.petWindowModeUpdated, payload)
-    }
+    broadcast([state.petWindow, state.panelWindow], IPC.desktop.onPetWindowModeUpdated, payload)
   }
 
   function displayForBounds(bounds: WindowBounds): Display {

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { ElectronAPI } from '#shared/types/electron-api.ts'
+import type { ElectronAPI } from '#shared/ipc/contract.ts'
 
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'

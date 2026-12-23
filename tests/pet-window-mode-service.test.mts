@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { fakeBrowserWindow, fakeDisplay, fakeWebContents } from './support/fake-electron.mts'
-import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
+import { IPC } from '#shared/ipc/contract.ts'
 import { createPetWindowModeService, type PetWindowModeServiceState } from '../electron/main/pet-window-mode-service.ts'
 import { EDGE_DWELL_MS, EDGE_REDOCK_AFTER_MS, edgeWindowBounds, miniWindowBounds, type WindowBounds } from '../electron/pet-window-mode.ts'
 
@@ -87,8 +87,8 @@ test('mini mode keeps the normal bounds and runs the mode-change side effects in
     'repositionPanel',
     'writeWindowState',
     'visibilityChanged',
-    `pet.send:${IPC_CHANNELS.petWindowModeUpdated}`,
-    `panel.send:${IPC_CHANNELS.petWindowModeUpdated}`,
+    `pet.send:${IPC.desktop.onPetWindowModeUpdated.channel}`,
+    `panel.send:${IPC.desktop.onPetWindowModeUpdated.channel}`,
     'modeApplied',
   ])
   assert.deepEqual(writes.at(-1), {

@@ -1,9 +1,9 @@
-import type { BrowserWindow, IpcMain, IpcMainEvent } from 'electron'
+import type { BrowserWindow } from 'electron'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { PresentationStatusSnapshot } from '#shared/types/presentation.ts'
 import type { PetWindowMode } from '#shared/types/pet-window.ts'
 import { normalizePresentationStatus } from '../presentation-controller.ts'
-import { IPC_CHANNELS } from './channels.ts'
+import type { IpcGroupHandlers } from './register.ts'
 import { recordOrEmpty } from '#shared/utils/value-guards.ts'
 import { clamp } from '#shared/utils/number.ts'
 import { clampPetWindowDimension } from '#shared/utils/pet-window-size.ts'
@@ -11,9 +11,6 @@ import { clampPetWindowDimension } from '#shared/utils/pet-window-size.ts'
 type Bounds = { x: number; y: number; width: number; height: number }
 
 export interface WindowControlsIpcDependencies {
-  ipcMain: Pick<IpcMain, 'on'>
-  isTrustedIpcSender(event: IpcMainEvent, requiredWindow?: BrowserWindow | null): boolean
-  assertTrustedIpcSender(event: IpcMainEvent, requiredWindow?: BrowserWindow | null): void
   platform?: NodeJS.Platform
   getPetWindow(): BrowserWindow | null
   getPanelWindow(): BrowserWindow | null
@@ -47,139 +44,135 @@ export interface WindowControlsIpcDependencies {
   updatePluginAgentStatus(status: PresentationStatusSnapshot): void
 }
 
-export function registerWindowControlsIpc(deps: WindowControlsIpcDependencies): void {
-  deps.ipcMain.on(IPC_CHANNELS.petMousePassthrough, (event, payload: unknown) => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    const data = recordOrEmpty(payload)
-    const ignore = data.ignore
-    if (typeof ignore !== 'boolean') return
-    // Electron cannot forward mouse-move over an ignored window on Linux, so click-through could never be switched off again.
-    if (ignore && (deps.platform ?? process.platform) === 'linux') return
-    if (ignore) petWindow.setIgnoreMouseEvents(true, { forward: true })
-    else petWindow.setIgnoreMouseEvents(false)
-  })
+export function createWindowControlsIpc(deps: WindowControlsIpcDependencies): IpcGroupHandlers<'windowControls'> {
+  return {
+    setMousePassthrough: (_context, payload) => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      const data = recordOrEmpty(payload)
+      const ignore = data.ignore
+      if (typeof ignore !== 'boolean') return
+      // Electron cannot forward mouse-move over an ignored window on Linux, so click-through could never be switched off again.
+      if (ignore && (deps.platform ?? process.platform) === 'linux') return
+      if (ignore) petWindow.setIgnoreMouseEvents(true, { forward: true })
+      else petWindow.setIgnoreMouseEvents(false)
+    },
 
-  deps.ipcMain.on(IPC_CHANNELS.petHideRequest, event => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    if (!deps.getDesktopPreferences().rightClickHideEnabled) return
-    deps.hidePetWindow()
-  })
+    requestPetHide: () => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      if (!deps.getDesktopPreferences().rightClickHideEnabled) return
+      deps.hidePetWindow()
+    },
 
-  deps.ipcMain.on(IPC_CHANNELS.panelToggle, event => {
-    if (!deps.isTrustedIpcSender(event, deps.getPetWindow())) return
-    const panelWindow = deps.getPanelWindow()
-    if (panelWindow && panelWindow.isDestroyed?.() !== true && panelWindow.isVisible()) {
+    togglePanel: () => {
+      const panelWindow = deps.getPanelWindow()
+      if (panelWindow && panelWindow.isDestroyed?.() !== true && panelWindow.isVisible()) {
+        deps.setPanelFullscreenAutoHidden(false)
+        panelWindow.hide()
+        return
+      }
+      deps.showPanelWindow('restore')
+    },
+
+    resizePanel: (_context, payload) => {
+      const panelWindow = deps.getPanelWindow()
+      if (!panelWindow) return
+      const data = recordOrEmpty(payload)
+      if (data.release === true) {
+        deps.requestPanelMinimum(null)
+        return
+      }
+      const height = deps.finiteNumber(data.height)
+      if (height === null) return
+      const requestedWidth = deps.finiteNumber(data.width)
+      deps.requestPanelMinimum({
+        width: requestedWidth === null ? 0 : Math.round(clamp(requestedWidth, 0, 20_000)),
+        height: Math.round(clamp(height, 0, 20_000)),
+      })
+    },
+
+    resetPanelSize: () => {
+      deps.resetPanelSize()
+    },
+
+    setPanelBlurLock: (_context, payload) => {
+      const data = recordOrEmpty(payload)
+      const lock: { pinned?: boolean; modal?: boolean } = {}
+      if (typeof data.pinned === 'boolean') lock.pinned = data.pinned
+      if (typeof data.modal === 'boolean') lock.modal = data.modal
+      if (Object.keys(lock).length > 0) deps.setPanelBlurLock(lock)
+    },
+
+    hidePanel: () => {
       deps.setPanelFullscreenAutoHidden(false)
-      panelWindow.hide()
-      return
-    }
-    deps.showPanelWindow('restore')
-  })
+      deps.getPanelWindow()?.hide()
+    },
 
-  deps.ipcMain.on(IPC_CHANNELS.panelResize, (event, payload: unknown) => {
-    const panelWindow = deps.getPanelWindow()
-    if (!panelWindow || !deps.isTrustedIpcSender(event, panelWindow)) return
-    const data = recordOrEmpty(payload)
-    if (data.release === true) {
-      deps.requestPanelMinimum(null)
-      return
-    }
-    const height = deps.finiteNumber(data.height)
-    if (height === null) return
-    const requestedWidth = deps.finiteNumber(data.width)
-    deps.requestPanelMinimum({
-      width: requestedWidth === null ? 0 : Math.round(clamp(requestedWidth, 0, 20_000)),
-      height: Math.round(clamp(height, 0, 20_000)),
-    })
-  })
+    resizeWindow: (_context, payload) => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      const data = recordOrEmpty(payload)
+      const rawWidth = deps.finiteNumber(data.width)
+      const rawHeight = deps.finiteNumber(data.height)
+      if (rawWidth === null || rawHeight === null) return
+      const width = clampPetWindowDimension(rawWidth)
+      const height = clampPetWindowDimension(rawHeight)
+      if (deps.getPetWindowMode() !== 'normal') {
+        const current = deps.getEdgeRestoreBounds() ?? deps.getNormalPetBounds() ?? petWindow.getBounds()
+        const next = { ...current, width, height }
+        deps.setNormalPetBounds(next)
+        if (deps.getEdgeRestoreBounds()) deps.setEdgeRestoreBounds({ ...next })
+        deps.persistCurrentPetWindowState()
+        return
+      }
+      const workArea = deps.getDisplayWorkArea(petWindow.getBounds())
 
-  deps.ipcMain.on(IPC_CHANNELS.panelResetSize, event => {
-    if (!deps.isTrustedIpcSender(event, deps.getPanelWindow())) return
-    deps.resetPanelSize()
-  })
+      let anchorBottomCenter = deps.getAnchorBottomCenter()
+      if (!anchorBottomCenter) {
+        const [x, y] = petWindow.getPosition()
+        const [curW, curH] = petWindow.getSize()
+        anchorBottomCenter = { x: x + Math.round(curW / 2), y: y + curH }
+      }
 
-  deps.ipcMain.on(IPC_CHANNELS.panelBlurLock, (event, payload: unknown) => {
-    if (!deps.isTrustedIpcSender(event, deps.getPanelWindow())) return
-    const data = recordOrEmpty(payload)
-    const lock: { pinned?: boolean; modal?: boolean } = {}
-    if (typeof data.pinned === 'boolean') lock.pinned = data.pinned
-    if (typeof data.modal === 'boolean') lock.modal = data.modal
-    if (Object.keys(lock).length > 0) deps.setPanelBlurLock(lock)
-  })
+      let newX = anchorBottomCenter.x - Math.round(width / 2)
+      let newY = anchorBottomCenter.y - height
+      const maxX = Math.max(workArea.x, workArea.x + workArea.width - width)
+      const maxY = Math.max(workArea.y, workArea.y + workArea.height - height)
+      newX = clamp(newX, workArea.x, maxX)
+      newY = clamp(newY, workArea.y, maxY)
+      deps.animateBounds({ x: newX, y: newY, width, height })
+      deps.setAnchorBottomCenter({ x: newX + Math.round(width / 2), y: newY + height })
+      deps.persistPetBounds(newX, newY, width, height)
+    },
 
-  deps.ipcMain.on(IPC_CHANNELS.panelHide, event => {
-    if (!deps.isTrustedIpcSender(event, deps.getPanelWindow())) return
-    deps.setPanelFullscreenAutoHidden(false)
-    deps.getPanelWindow()?.hide()
-  })
+    reportContentHeight: (_context, payload) => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      const data = recordOrEmpty(payload)
+      const rawHeight = deps.finiteNumber(data.height)
+      if (rawHeight === null) return
+      const next = Math.round(clamp(rawHeight, 40, 1_600))
+      if (next === deps.getPetContentHeight()) return
+      deps.setPetContentHeight(next)
+      deps.repositionVisiblePanel()
+    },
 
-  deps.ipcMain.on(IPC_CHANNELS.petResize, (event, payload: unknown) => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    const data = recordOrEmpty(payload)
-    const rawWidth = deps.finiteNumber(data.width)
-    const rawHeight = deps.finiteNumber(data.height)
-    if (rawWidth === null || rawHeight === null) return
-    const width = clampPetWindowDimension(rawWidth)
-    const height = clampPetWindowDimension(rawHeight)
-    if (deps.getPetWindowMode() !== 'normal') {
-      const current = deps.getEdgeRestoreBounds() ?? deps.getNormalPetBounds() ?? petWindow.getBounds()
-      const next = { ...current, width, height }
-      deps.setNormalPetBounds(next)
-      if (deps.getEdgeRestoreBounds()) deps.setEdgeRestoreBounds({ ...next })
-      deps.persistCurrentPetWindowState()
-      return
-    }
-    const workArea = deps.getDisplayWorkArea(petWindow.getBounds())
+    quitApp: () => {
+      deps.quit()
+    },
 
-    let anchorBottomCenter = deps.getAnchorBottomCenter()
-    if (!anchorBottomCenter) {
-      const [x, y] = petWindow.getPosition()
-      const [curW, curH] = petWindow.getSize()
-      anchorBottomCenter = { x: x + Math.round(curW / 2), y: y + curH }
-    }
+    restartApp: () => {
+      deps.relaunch()
+      deps.exit(0)
+    },
 
-    let newX = anchorBottomCenter.x - Math.round(width / 2)
-    let newY = anchorBottomCenter.y - height
-    const maxX = Math.max(workArea.x, workArea.x + workArea.width - width)
-    const maxY = Math.max(workArea.y, workArea.y + workArea.height - height)
-    newX = clamp(newX, workArea.x, maxX)
-    newY = clamp(newY, workArea.y, maxY)
-    deps.animateBounds({ x: newX, y: newY, width, height })
-    deps.setAnchorBottomCenter({ x: newX + Math.round(width / 2), y: newY + height })
-    deps.persistPetBounds(newX, newY, width, height)
-  })
-
-  deps.ipcMain.on(IPC_CHANNELS.petContentHeight, (event, payload: unknown) => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    const data = recordOrEmpty(payload)
-    const rawHeight = deps.finiteNumber(data.height)
-    if (rawHeight === null) return
-    const next = Math.round(clamp(rawHeight, 40, 1_600))
-    if (next === deps.getPetContentHeight()) return
-    deps.setPetContentHeight(next)
-    deps.repositionVisiblePanel()
-  })
-
-  deps.ipcMain.on(IPC_CHANNELS.petQuit, event => {
-    deps.assertTrustedIpcSender(event)
-    deps.quit()
-  })
-
-  deps.ipcMain.on(IPC_CHANNELS.petRestart, event => {
-    deps.assertTrustedIpcSender(event)
-    deps.relaunch()
-    deps.exit(0)
-  })
-
-  deps.ipcMain.on(IPC_CHANNELS.presentationStatusUpdate, (event, payload: unknown) => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    const status = normalizePresentationStatus(payload)
-    deps.setPresentationStatus(status)
-    deps.updatePluginAgentStatus(status)
-  })
+    publishPresentationStatus: (_context, payload) => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      const status = normalizePresentationStatus(payload)
+      deps.setPresentationStatus(status)
+      deps.updatePluginAgentStatus(status)
+    },
+  }
 }

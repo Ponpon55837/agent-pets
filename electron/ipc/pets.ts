@@ -1,9 +1,7 @@
-import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import type { SanitizedPetBehaviorManifest } from '../pet-behavior-manifest.ts'
 import { petAtlasGridFromSize, type PetAtlasGrid } from '#shared/types/pet-atlas.ts'
 import { readImageSize } from '#shared/utils/pet-sprite-validation.ts'
-import { handleWithSenderGuard } from './trusted.ts'
-import { IPC_CHANNELS } from './channels.ts'
+import type { IpcGroupHandlers } from './register.ts'
 
 type PetSkinKind = 'person' | 'animal'
 type PetSkinContribution = {
@@ -39,8 +37,6 @@ type PetLoadFileSystem = Pick<typeof import('node:fs/promises'), 'readFile' | 'l
 type PetLoadPath = Pick<typeof import('node:path'), 'resolve'>
 
 export interface PetsIpcDependencies {
-  ipcMain: Pick<IpcMain, 'handle'>
-  assertTrustedIpcSender(event: IpcMainInvokeEvent): void
   fs: PetLoadFileSystem
   path: PetLoadPath
   builtinPetsPath(): string
@@ -142,8 +138,10 @@ export async function loadPets(deps: Omit<PetsIpcDependencies, 'ipcMain' | 'asse
   return [...builtin, ...custom, ...pluginSkins]
 }
 
-export function registerPetsIpc(deps: PetsIpcDependencies): void {
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.loadPets, deps.assertTrustedIpcSender, async () => {
-    return await loadPets(deps)
-  })
+export function createPetsIpc(deps: PetsIpcDependencies): IpcGroupHandlers<'pets'> {
+  return {
+    loadPets: async () => {
+      return await loadPets(deps)
+    },
+  }
 }

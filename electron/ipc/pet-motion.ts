@@ -1,18 +1,16 @@
-import type { BrowserWindow, IpcMain, IpcMainEvent } from 'electron'
+import type { BrowserWindow } from 'electron'
 import type { DesktopPreferences } from '#shared/types/desktop.ts'
 import type { PetWindowMode } from '#shared/types/pet-window.ts'
 import type { WindowBounds } from '../pet-window-mode.ts'
 import { clampDraggedBounds, spriteRect } from '../pet-drag.ts'
-import { IPC_CHANNELS } from './channels.ts'
+import type { IpcGroupHandlers } from './register.ts'
 import { asRecord, recordOrEmpty } from '#shared/utils/value-guards.ts'
 
 type CursorPoint = { x: number; y: number }
 type WorkArea = { x: number; y: number; width: number; height: number }
 
 export interface PetMotionIpcDependencies {
-  ipcMain: Pick<IpcMain, 'on'>
   getPetWindow(): BrowserWindow | null
-  isTrustedIpcSender(event: IpcMainEvent, requiredWindow?: BrowserWindow | null): boolean
   clearEdgeDwell(): void
   clearShimejiPersist(): void
   getDragPollHandle(): ReturnType<typeof setInterval> | null
@@ -44,130 +42,132 @@ const WALK_TWEEN_MS = 700
 const DRAG_POLL_MS = 16
 const PANEL_FOLLOW_MS = 60
 
-export function registerPetMotionIpc(deps: PetMotionIpcDependencies): void {
+export function createPetMotionIpc(deps: PetMotionIpcDependencies): IpcGroupHandlers<'petMotion'> {
   let walkTween: ReturnType<typeof setInterval> | null = null
   const stopWalkTween = () => {
     if (walkTween) deps.clearInterval(walkTween)
     walkTween = null
   }
 
-  deps.ipcMain.on(IPC_CHANNELS.petDragStart, event => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    stopWalkTween()
-    deps.clearEdgeDwell()
-    deps.clearShimejiPersist()
-    if (deps.getPetWindowMode() !== 'normal') deps.applyNormalPetBounds()
-    deps.setEdgeRestoreBounds(null)
-    const previousHandle = deps.getDragPollHandle()
-    if (previousHandle) deps.clearInterval(previousHandle)
-    const startCursor = deps.getCursorScreenPoint()
-    const [startX, startY] = petWindow.getPosition()
-    // Fixed for the whole drag: setPosition can grow a window on mixed-DPI setups, setBounds with the original size cannot.
-    const [startWidth, startHeight] = petWindow.getSize()
-    let lastAppliedX = startX
-    let lastAppliedY = startY
-    let lastPanelFollowAt = 0
-    deps.setAnchorBottomCenter(null)
-    if (!deps.repositionVisiblePanel) deps.getPanelWindow()?.hide()
+  return {
+    startDrag: () => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      stopWalkTween()
+      deps.clearEdgeDwell()
+      deps.clearShimejiPersist()
+      if (deps.getPetWindowMode() !== 'normal') deps.applyNormalPetBounds()
+      deps.setEdgeRestoreBounds(null)
+      const previousHandle = deps.getDragPollHandle()
+      if (previousHandle) deps.clearInterval(previousHandle)
+      const startCursor = deps.getCursorScreenPoint()
+      const [startX, startY] = petWindow.getPosition()
+      // Fixed for the whole drag: setPosition can grow a window on mixed-DPI setups, setBounds with the original size cannot.
+      const [startWidth, startHeight] = petWindow.getSize()
+      let lastAppliedX = startX
+      let lastAppliedY = startY
+      let lastPanelFollowAt = 0
+      deps.setAnchorBottomCenter(null)
+      if (!deps.repositionVisiblePanel) deps.getPanelWindow()?.hide()
 
-    const dragPollHandle = deps.setInterval(() => {
-      const currentPetWindow = deps.getPetWindow()
-      if (!currentPetWindow) {
-        const handle = deps.getDragPollHandle()
-        if (handle) deps.clearInterval(handle)
-        deps.setDragPollHandle(null)
-        return
-      }
-      const cursor = deps.getCursorScreenPoint()
-      const desired = {
-        x: startX + (cursor.x - startCursor.x),
-        y: startY + (cursor.y - startCursor.y),
-        width: startWidth,
-        height: startHeight,
-      }
-      const display = deps.displayForBounds(spriteRect(desired))
-      const target = clampDraggedBounds(desired, display.workArea)
-      if (target.x === lastAppliedX && target.y === lastAppliedY) return
-      lastAppliedX = target.x
-      lastAppliedY = target.y
-      currentPetWindow.setBounds(target)
-      if (deps.repositionVisiblePanel) {
-        const now = Date.now()
-        if (now - lastPanelFollowAt >= PANEL_FOLLOW_MS) {
-          lastPanelFollowAt = now
-          deps.repositionVisiblePanel()
+      const dragPollHandle = deps.setInterval(() => {
+        const currentPetWindow = deps.getPetWindow()
+        if (!currentPetWindow) {
+          const handle = deps.getDragPollHandle()
+          if (handle) deps.clearInterval(handle)
+          deps.setDragPollHandle(null)
+          return
         }
+        const cursor = deps.getCursorScreenPoint()
+        const desired = {
+          x: startX + (cursor.x - startCursor.x),
+          y: startY + (cursor.y - startCursor.y),
+          width: startWidth,
+          height: startHeight,
+        }
+        const display = deps.displayForBounds(spriteRect(desired))
+        const target = clampDraggedBounds(desired, display.workArea)
+        if (target.x === lastAppliedX && target.y === lastAppliedY) return
+        lastAppliedX = target.x
+        lastAppliedY = target.y
+        currentPetWindow.setBounds(target)
+        if (deps.repositionVisiblePanel) {
+          const now = Date.now()
+          if (now - lastPanelFollowAt >= PANEL_FOLLOW_MS) {
+            lastPanelFollowAt = now
+            deps.repositionVisiblePanel()
+          }
+        }
+      }, DRAG_POLL_MS)
+      deps.setDragPollHandle(dragPollHandle)
+    },
+
+    notifyDragEnd: (_context, payload) => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      const handle = deps.getDragPollHandle()
+      if (handle) deps.clearInterval(handle)
+      deps.setDragPollHandle(null)
+      const [x, y] = petWindow.getPosition()
+      const [width, height] = petWindow.getSize()
+      deps.setNormalPetBounds({ x, y, width, height })
+      deps.setEdgeRestoreBounds(null)
+      deps.repositionVisiblePanel?.()
+      deps.persistCurrentPetWindowState()
+      if (asRecord(payload)?.moved === true) deps.scheduleEdgeDwell()
+    },
+
+    notifyPetHover: () => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      if (deps.getPetWindowMode() === 'edge') {
+        deps.applyNormalPetBounds()
+        deps.scheduleEdgeRedock?.()
       }
-    }, DRAG_POLL_MS)
-    deps.setDragPollHandle(dragPollHandle)
-  })
+    },
 
-  deps.ipcMain.on(IPC_CHANNELS.petDragEnd, (event, payload: unknown) => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    const handle = deps.getDragPollHandle()
-    if (handle) deps.clearInterval(handle)
-    deps.setDragPollHandle(null)
-    const [x, y] = petWindow.getPosition()
-    const [width, height] = petWindow.getSize()
-    deps.setNormalPetBounds({ x, y, width, height })
-    deps.setEdgeRestoreBounds(null)
-    deps.repositionVisiblePanel?.()
-    deps.persistCurrentPetWindowState()
-    if (asRecord(payload)?.moved === true) deps.scheduleEdgeDwell()
-  })
+    shimejiWalkStep: (_context, payload) => {
+      const petWindow = deps.getPetWindow()
+      if (!petWindow) return
+      const data = recordOrEmpty(payload)
+      const rawDelta = data.deltaX
+      if (typeof rawDelta !== 'number' || !Number.isFinite(rawDelta)) return
+      const preferences = deps.getDesktopPreferences()
+      if (!preferences.shimejiEnabled || preferences.dndEnabled) return
+      if (deps.getPetWindowMode() !== 'normal' || deps.getDragPollHandle() || deps.hasActivePermissionRequests()) return
+      if (deps.currentPowerSaveState()) return
 
-  deps.ipcMain.on(IPC_CHANNELS.petWindowHover, event => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    if (deps.getPetWindowMode() === 'edge') {
-      deps.applyNormalPetBounds()
-      deps.scheduleEdgeRedock?.()
-    }
-  })
-
-  deps.ipcMain.on(IPC_CHANNELS.shimejiWalkStep, (event, payload: unknown) => {
-    const petWindow = deps.getPetWindow()
-    if (!petWindow || !deps.isTrustedIpcSender(event, petWindow)) return
-    const data = recordOrEmpty(payload)
-    const rawDelta = data.deltaX
-    if (typeof rawDelta !== 'number' || !Number.isFinite(rawDelta)) return
-    const preferences = deps.getDesktopPreferences()
-    if (!preferences.shimejiEnabled || preferences.dndEnabled) return
-    if (deps.getPetWindowMode() !== 'normal' || deps.getDragPollHandle() || deps.hasActivePermissionRequests()) return
-    if (deps.currentPowerSaveState()) return
-
-    const deltaX = Math.round(Math.max(-24, Math.min(24, rawDelta)))
-    if (deltaX === 0) return
-    const current = petWindow.getBounds()
-    const display = deps.displayForBounds(current)
-    const target = deps.clampWindowBounds({ ...current, x: current.x + deltaX }, display.workArea)
-    const targetDisplay = deps.displayForBounds(target)
-    if (targetDisplay.id !== display.id) return
-    if (target.x === current.x && target.y === current.y) return
-    stopWalkTween()
-    if (!deps.smoothWalk) {
-      petWindow.setPosition(target.x, target.y)
-      deps.setNormalPetBounds(target)
-      deps.scheduleShimejiPositionPersist()
-      return
-    }
-    const startedAt = Date.now()
-    const fromX = current.x
-    walkTween = deps.setInterval(() => {
-      const progress = Math.min(1, (Date.now() - startedAt) / WALK_TWEEN_MS)
-      const x = Math.round(fromX + (target.x - fromX) * progress)
-      if (deps.getDragPollHandle() || petWindow.isDestroyed()) {
-        stopWalkTween()
-        return
-      }
-      petWindow.setBounds({ x, y: target.y, width: target.width, height: target.height })
-      if (progress >= 1) {
-        stopWalkTween()
+      const deltaX = Math.round(Math.max(-24, Math.min(24, rawDelta)))
+      if (deltaX === 0) return
+      const current = petWindow.getBounds()
+      const display = deps.displayForBounds(current)
+      const target = deps.clampWindowBounds({ ...current, x: current.x + deltaX }, display.workArea)
+      const targetDisplay = deps.displayForBounds(target)
+      if (targetDisplay.id !== display.id) return
+      if (target.x === current.x && target.y === current.y) return
+      stopWalkTween()
+      if (!deps.smoothWalk) {
+        petWindow.setPosition(target.x, target.y)
         deps.setNormalPetBounds(target)
         deps.scheduleShimejiPositionPersist()
+        return
       }
-    }, 16)
-  })
+      const startedAt = Date.now()
+      const fromX = current.x
+      walkTween = deps.setInterval(() => {
+        const progress = Math.min(1, (Date.now() - startedAt) / WALK_TWEEN_MS)
+        const x = Math.round(fromX + (target.x - fromX) * progress)
+        if (deps.getDragPollHandle() || petWindow.isDestroyed()) {
+          stopWalkTween()
+          return
+        }
+        petWindow.setBounds({ x, y: target.y, width: target.width, height: target.height })
+        if (progress >= 1) {
+          stopWalkTween()
+          deps.setNormalPetBounds(target)
+          deps.scheduleShimejiPositionPersist()
+        }
+      }, 16)
+    },
+  }
 }

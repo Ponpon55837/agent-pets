@@ -523,7 +523,7 @@ test('Escape restores a maximized panel first, then closes it, but yields to an 
   await harness.flush()
   controller.togglePluginPanelViewMaximized()
   assert.equal(controller.panelViewMaximized.value, true)
-  assert.deepEqual(harness.callsOf('resizePanel').map(call => call.args), [[932, 1500]])
+  assert.deepEqual(harness.callsOf('resizePanel').map(call => call.args), [[{ height: 932, width: 1500 }]])
   scroll.scrollTop = 0
 
   const escape = () => {

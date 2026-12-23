@@ -1,10 +1,9 @@
-import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
+import type { BrowserWindow } from 'electron'
 import { USER_PANEL_THEME_MAX_BYTES, isUserPanelThemeId, type PanelThemeValidation, type UserPanelThemeRecord } from '#shared/types/panel-theme-user.ts'
 import type { IpcErrorCode } from '#shared/types/ipc.ts'
 import { UserPanelThemeStoreError, type UserPanelThemeStore, type UserPanelThemeStoreErrorCode } from '../panel-theme-user-store.ts'
 import { parseUserPanelThemeExport, USER_PANEL_THEME_NAME_INPUT_MAX, userPanelThemeExport } from '#shared/panel-theme/user-theme.ts'
-import { handleWithSenderGuard } from './trusted.ts'
-import { IPC_CHANNELS } from './channels.ts'
+import type { IpcGroupHandlers } from './register.ts'
 
 // 每個頻道都只接受設定面板的 main frame；payload 有大小上限並在主程序嚴格解析，寫入前一律經過與插件主題相同的驗證器。
 
@@ -26,8 +25,6 @@ export interface UserPanelThemeRuntime {
 }
 
 export interface UserPanelThemeIpcDependencies {
-  ipcMain: Pick<IpcMain, 'handle'>
-  assertPluginPanelSender(event: IpcMainInvokeEvent): void
   getRuntime(): UserPanelThemeRuntime | null
   getPanelWindow(): BrowserWindow | null
   isDialogOpen(): boolean
@@ -77,7 +74,7 @@ function failure(error: unknown) {
   return { ok: false as const, error: 'write_failed' as const }
 }
 
-export function registerUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): void {
+export function createUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): IpcGroupHandlers<'userPanelTheme'> {
   const jsonFilter = () => [{ name: deps.translate('design.themeEditor.fileFilter'), extensions: ['json'] }]
   const listResult = (runtime: UserPanelThemeRuntime, id?: string) => ({
     ok: true as const,
@@ -97,51 +94,6 @@ export function registerUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): 
     return listResult(runtime, id)
   }
 
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeValidate, deps.assertPluginPanelSender, (_event, definition: unknown, ...rest: unknown[]) => {
-    const runtime = deps.getRuntime()
-    if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
-    if (rest.length > 0 || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
-    return { ok: true, value: runtime.validate(definition) }
-  })
-
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserList, deps.assertPluginPanelSender, (_event, ...rest: unknown[]) => {
-    const runtime = deps.getRuntime()
-    if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
-    if (rest.length > 0) return { ok: false, error: 'invalid_request' }
-    return listResult(runtime)
-  })
-
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserCreate, deps.assertPluginPanelSender, (_event, name: unknown, definition: unknown, ...rest: unknown[]) => {
-    if (rest.length > 0 || !isNameArgument(name) || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
-    return mutate(runtime => runtime.userThemes.create(name, definition).id)
-  })
-
-  // `name` 與定義一次原子寫入，「儲存」不會只改到一半。
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserUpdate, deps.assertPluginPanelSender, (_event, id: unknown, definition: unknown, ...rest: unknown[]) => {
-    const [name, ...extra] = rest
-    if (extra.length > 0 || !isUserPanelThemeId(id) || (name !== undefined && !isNameArgument(name)) || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
-    return mutate(runtime => runtime.userThemes.update(id, definition, name).id)
-  })
-
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserRename, deps.assertPluginPanelSender, (_event, id: unknown, name: unknown, ...rest: unknown[]) => {
-    if (rest.length > 0 || !isUserPanelThemeId(id) || !isNameArgument(name)) return { ok: false, error: 'invalid_request' }
-    return mutate(runtime => runtime.userThemes.rename(id, name).id)
-  })
-
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserDuplicate, deps.assertPluginPanelSender, (_event, id: unknown, name: unknown, ...rest: unknown[]) => {
-    if (rest.length > 0 || !isUserPanelThemeId(id) || !isNameArgument(name)) return { ok: false, error: 'invalid_request' }
-    return mutate(runtime => runtime.userThemes.duplicate(id, name).id)
-  })
-
-  // refreshUserThemes 的修剪會清掉指向它的插槽與背景圖。
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserDelete, deps.assertPluginPanelSender, (_event, id: unknown, ...rest: unknown[]) => {
-    if (rest.length > 0 || !isUserPanelThemeId(id)) return { ok: false, error: 'invalid_request' }
-    return mutate(runtime => {
-      if (!runtime.userThemes.delete(id)) throw new UserPanelThemeStoreError('not_found')
-      return undefined
-    })
-  })
-
   const withDialog = async <T>(run: (window: BrowserWindow) => Promise<T>): Promise<T | { ok: false; error: IpcErrorCode }> => {
     const window = deps.getPanelWindow()
     if (!window || window.isDestroyed()) return { ok: false, error: 'plugin_service_unavailable' }
@@ -153,41 +105,88 @@ export function registerUserPanelThemeIpc(deps: UserPanelThemeIpcDependencies): 
     }
   }
 
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserExport, deps.assertPluginPanelSender, async (_event, id: unknown, ...rest: unknown[]) => {
-    const runtime = deps.getRuntime()
-    if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
-    if (rest.length > 0 || !isUserPanelThemeId(id)) return { ok: false, error: 'invalid_request' }
-    const record = runtime.userThemes.get(id)
-    if (!record) return { ok: false, error: 'theme_not_found' }
-    const selection = await withDialog(window => deps.showSaveDialog(window, {
-      title: deps.translate('design.themeEditor.exportDialogTitle'),
-      defaultPath: exportFileName(record.name),
-      filters: jsonFilter(),
-    }))
-    if ('ok' in selection) return selection
-    if (selection.canceled || typeof selection.filePath !== 'string' || selection.filePath.length === 0) return { ok: false, error: 'cancelled', cancelled: true }
-    try {
-      deps.writeExportFile(selection.filePath, `${JSON.stringify(userPanelThemeExport(record), null, 2)}\n`)
-    } catch {
-      return { ok: false, error: 'write_failed' }
-    }
-    return listResult(runtime, id)
-  })
+  return {
+    validatePanelTheme: (_context, definition, ...rest: unknown[]) => {
+      const runtime = deps.getRuntime()
+      if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
+      if (rest.length > 0 || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
+      return { ok: true, value: runtime.validate(definition) }
+    },
 
-  handleWithSenderGuard(deps.ipcMain, IPC_CHANNELS.panelThemeUserImport, deps.assertPluginPanelSender, async (_event, ...rest: unknown[]) => {
-    if (!deps.getRuntime()) return { ok: false, error: 'plugin_service_unavailable' }
-    if (rest.length > 0) return { ok: false, error: 'invalid_request' }
-    const selection = await withDialog(window => deps.showOpenDialog(window, {
-      title: deps.translate('design.themeEditor.importDialogTitle'),
-      filters: jsonFilter(),
-      properties: ['openFile'],
-    }))
-    if ('ok' in selection) return selection
-    if (selection.canceled || typeof selection.filePaths[0] !== 'string') return { ok: false, error: 'cancelled', cancelled: true }
-    const read = deps.readImportFile(selection.filePaths[0])
-    if (!read.ok) return { ok: false, error: 'theme_import_invalid' }
-    const parsed = parseUserPanelThemeExport(read.value)
-    if (!parsed.ok) return { ok: false, error: 'theme_import_invalid' }
-    return mutate(runtime => runtime.userThemes.create(parsed.value.name, parsed.value.definition).id)
-  })
+    listUserPanelThemes: (_context, ...rest: unknown[]) => {
+      const runtime = deps.getRuntime()
+      if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
+      if (rest.length > 0) return { ok: false, error: 'invalid_request' }
+      return listResult(runtime)
+    },
+
+    createUserPanelTheme: (_context, name, definition, ...rest: unknown[]) => {
+      if (rest.length > 0 || !isNameArgument(name) || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
+      return mutate(runtime => runtime.userThemes.create(name, definition).id)
+    },
+
+    // `name` 與定義一次原子寫入，「儲存」不會只改到一半。
+    updateUserPanelTheme: (_context, id, definition, ...rest: unknown[]) => {
+      const [name, ...extra] = rest
+      if (extra.length > 0 || !isUserPanelThemeId(id) || (name !== undefined && !isNameArgument(name)) || !withinLimit(definition)) return { ok: false, error: 'invalid_request' }
+      return mutate(runtime => runtime.userThemes.update(id, definition, name).id)
+    },
+
+    renameUserPanelTheme: (_context, id, name, ...rest: unknown[]) => {
+      if (rest.length > 0 || !isUserPanelThemeId(id) || !isNameArgument(name)) return { ok: false, error: 'invalid_request' }
+      return mutate(runtime => runtime.userThemes.rename(id, name).id)
+    },
+
+    duplicateUserPanelTheme: (_context, id, name, ...rest: unknown[]) => {
+      if (rest.length > 0 || !isUserPanelThemeId(id) || !isNameArgument(name)) return { ok: false, error: 'invalid_request' }
+      return mutate(runtime => runtime.userThemes.duplicate(id, name).id)
+    },
+
+    // refreshUserThemes 的修剪會清掉指向它的插槽與背景圖。
+    deleteUserPanelTheme: (_context, id, ...rest: unknown[]) => {
+      if (rest.length > 0 || !isUserPanelThemeId(id)) return { ok: false, error: 'invalid_request' }
+      return mutate(runtime => {
+        if (!runtime.userThemes.delete(id)) throw new UserPanelThemeStoreError('not_found')
+        return undefined
+      })
+    },
+
+    exportUserPanelTheme: async (_context, id, ...rest: unknown[]) => {
+      const runtime = deps.getRuntime()
+      if (!runtime) return { ok: false, error: 'plugin_service_unavailable' }
+      if (rest.length > 0 || !isUserPanelThemeId(id)) return { ok: false, error: 'invalid_request' }
+      const record = runtime.userThemes.get(id)
+      if (!record) return { ok: false, error: 'theme_not_found' }
+      const selection = await withDialog(window => deps.showSaveDialog(window, {
+        title: deps.translate('design.themeEditor.exportDialogTitle'),
+        defaultPath: exportFileName(record.name),
+        filters: jsonFilter(),
+      }))
+      if ('ok' in selection) return selection
+      if (selection.canceled || typeof selection.filePath !== 'string' || selection.filePath.length === 0) return { ok: false, error: 'cancelled', cancelled: true }
+      try {
+        deps.writeExportFile(selection.filePath, `${JSON.stringify(userPanelThemeExport(record), null, 2)}\n`)
+      } catch {
+        return { ok: false, error: 'write_failed' }
+      }
+      return listResult(runtime, id)
+    },
+
+    importUserPanelTheme: async (_context, ...rest: unknown[]) => {
+      if (!deps.getRuntime()) return { ok: false, error: 'plugin_service_unavailable' }
+      if (rest.length > 0) return { ok: false, error: 'invalid_request' }
+      const selection = await withDialog(window => deps.showOpenDialog(window, {
+        title: deps.translate('design.themeEditor.importDialogTitle'),
+        filters: jsonFilter(),
+        properties: ['openFile'],
+      }))
+      if ('ok' in selection) return selection
+      if (selection.canceled || typeof selection.filePaths[0] !== 'string') return { ok: false, error: 'cancelled', cancelled: true }
+      const read = deps.readImportFile(selection.filePaths[0])
+      if (!read.ok) return { ok: false, error: 'theme_import_invalid' }
+      const parsed = parseUserPanelThemeExport(read.value)
+      if (!parsed.ok) return { ok: false, error: 'theme_import_invalid' }
+      return mutate(runtime => runtime.userThemes.create(parsed.value.name, parsed.value.definition).id)
+    },
+  }
 }

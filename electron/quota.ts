@@ -1,3 +1,4 @@
+import type { QuotaErrorKind, QuotaProvider, QuotaUsageResult, QuotaWindow } from '#shared/types/quota.ts'
 import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -7,7 +8,6 @@ import { currentAgentConfigDirs } from './agent-config-dirs.ts'
 import { asRecord } from '#shared/utils/value-guards.ts'
 import { promisify } from 'node:util'
 import { translateBackendError } from './i18n.ts'
-import type { QuotaFamilyKey } from '#shared/types/agent.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -54,41 +54,6 @@ const ALLOWED_ENDPOINTS = new Set([
   CODEX_REFRESH_URL,
   CLAUDE_USAGE_URL,
 ])
-
-export interface QuotaWindow {
-  id: string
-  label: string
-  usedPercent: number
-  remainingPercent: number
-  resetsAt?: string
-  // The percentages are clamped to [0, 100]; this preserves the fact of the overage.
-  overage?: boolean
-}
-
-export type QuotaErrorKind =
-  | 'not-signed-in'
-  | 'expired'
-  | 'timeout'
-  | 'rate-limited'
-  | 'unavailable'
-
-export interface QuotaProvider {
-  id: QuotaFamilyKey
-  name: string
-  plan?: string
-  windows: QuotaWindow[]
-  error?: string
-  errorKind?: QuotaErrorKind
-  fetchedAt?: string
-  /** `windows` are the last good reading kept after a failure. */
-  stale?: boolean
-}
-
-export interface QuotaUsageResult {
-  updatedAt: string
-  providers: QuotaProvider[]
-  throttled?: { retryInSec: number }
-}
 
 interface ClaudeCredential {
   root: Record<string, unknown>

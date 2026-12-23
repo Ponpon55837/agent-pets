@@ -3,7 +3,8 @@ import type { BrowserWindow } from 'electron'
 import { app } from 'electron'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import { createOrderedBatchCoalescer } from './ipc/broadcast-coalescer.ts'
-import { IPC_CHANNELS } from './ipc/channels.ts'
+import { IPC } from '#shared/ipc/contract.ts'
+import { emit } from './ipc/emit.ts'
 import { createEventRateLimiter } from './event-rate-limit.ts'
 import { eventPipelineStats } from './event-stats.ts'
 import { hasJsonContentType, readBoundedJson, sendJson, tokenMatches } from './loopback-http.ts'
@@ -49,7 +50,7 @@ export function createEventServer(
     }
     for (const [window, events] of eventsByWindow) {
       if (window.isDestroyed()) continue
-      try { window.webContents.send(IPC_CHANNELS.agentStatusEvent, events) } catch (error) {
+      try { emit(window, IPC.agentEvents.onAgentStatusEvent, events) } catch (error) {
         eventPipelineStats.sendFailures += events.length
         const current = Date.now()
         if (current - lastSendFailureLogAt >= SEND_FAILURE_LOG_INTERVAL_MS) {

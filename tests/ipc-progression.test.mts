@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IPC_CHANNELS } from '../electron/ipc/channels.ts'
-import { registerProgressionIpc } from '../electron/ipc/progression.ts'
+import { IPC } from '#shared/ipc/contract.ts'
+import { createProgressionIpc } from '../electron/ipc/progression.ts'
 import type { AchievementStore } from '../electron/achievements.ts'
 import type { AchievementSnapshot } from '#shared/types/achievement.ts'
 import type { ProgressionInsights, ProgressionSnapshot } from '#shared/types/progression.ts'
-import { fakeIpcMainInvokeEvent } from './support/fake-electron.mts'
 import { fakeService } from './support/fake-service.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
+import { registerIpc } from '../electron/ipc/register.ts'
+import { ipcWindows, trustedIpcEvent } from './support/ipc-harness.mts'
 
 function progressionSnapshot(petId: string): ProgressionSnapshot {
   return { petId, totalXp: 0, level: 1, xpIntoLevel: 0, xpToNext: 100, evolutionStage: 'egg', currentStreak: 0, longestStreak: 0, updatedAt: 0 }
@@ -23,34 +24,30 @@ function achievementSnapshot(petId: string): AchievementSnapshot {
 
 test('progression IPC registration delegates validation and pet-scoped snapshots', async () => {
   const { ipcMain, handlers } = createFakeIpcMain()
-  const senders: unknown[] = []
   const selectedPets: string[] = []
   const achievementSnapshots: string[] = []
-  registerProgressionIpc({
-    ipcMain,
-    assertTrustedIpcSender: event => senders.push(event),
+  registerIpc(ipcMain, ipcWindows, { progression: createProgressionIpc({
     isProgressionPetId: (value): value is string => typeof value === 'string' && value.startsWith('pet-'),
     setActiveProgressionPet: petId => { selectedPets.push(petId); return progressionSnapshot(petId) },
     getProgressionStore: () => ({ getActivePetId: () => 'pet-active', getInsights: progressionInsights, getSnapshot: progressionSnapshot }),
     getAchievementStore: () => fakeService<AchievementStore>({ getSnapshot: (petId: string) => { achievementSnapshots.push(petId); return achievementSnapshot(petId) } }),
-  })
-  const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(fakeIpcMainInvokeEvent(), ...args)
+  }) })
+  const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)
 
   assert.deepEqual([...handlers.keys()], [
-    IPC_CHANNELS.progressionInit,
-    IPC_CHANNELS.progressionSetPet,
-    IPC_CHANNELS.progressionInsights,
-    IPC_CHANNELS.achievementsInit,
+    IPC.progression.initializeProgression.channel,
+    IPC.progression.setProgressionPet.channel,
+    IPC.progression.getProgressionInsights.channel,
+    IPC.progression.initializeAchievements.channel,
   ])
-  assert.deepEqual(await invoke(IPC_CHANNELS.progressionInit), progressionSnapshot('aang-airbender'))
-  assert.equal(await invoke(IPC_CHANNELS.progressionInit, 'not-a-pet'), null)
-  assert.deepEqual(await invoke(IPC_CHANNELS.progressionSetPet, 'pet-next'), progressionSnapshot('pet-next'))
-  assert.deepEqual(await invoke(IPC_CHANNELS.progressionInsights), progressionInsights('pet-active'))
-  assert.deepEqual(await invoke(IPC_CHANNELS.progressionInsights, 'pet-other'), progressionInsights('pet-other'))
-  assert.equal(await invoke(IPC_CHANNELS.progressionInsights, 'bad'), null)
-  assert.deepEqual(await invoke(IPC_CHANNELS.achievementsInit), achievementSnapshot('pet-active'))
-  assert.deepEqual(await invoke(IPC_CHANNELS.achievementsInit, 'invalid'), null)
+  assert.deepEqual(await invoke(IPC.progression.initializeProgression.channel), progressionSnapshot('aang-airbender'))
+  assert.equal(await invoke(IPC.progression.initializeProgression.channel, 'not-a-pet'), null)
+  assert.deepEqual(await invoke(IPC.progression.setProgressionPet.channel, 'pet-next'), progressionSnapshot('pet-next'))
+  assert.deepEqual(await invoke(IPC.progression.getProgressionInsights.channel), progressionInsights('pet-active'))
+  assert.deepEqual(await invoke(IPC.progression.getProgressionInsights.channel, 'pet-other'), progressionInsights('pet-other'))
+  assert.equal(await invoke(IPC.progression.getProgressionInsights.channel, 'bad'), null)
+  assert.deepEqual(await invoke(IPC.progression.initializeAchievements.channel), achievementSnapshot('pet-active'))
+  assert.deepEqual(await invoke(IPC.progression.initializeAchievements.channel, 'invalid'), null)
   assert.deepEqual(selectedPets, ['aang-airbender', 'pet-next'])
   assert.deepEqual(achievementSnapshots, ['pet-active'])
-  assert.equal(senders.length, 8)
 })
