@@ -64,3 +64,36 @@ test('every theme-editor key is used: literally, or through the colour, pill, st
   const unused = keys.filter(key => !dynamic.has(key) && !text.includes(`'${key}'`))
   assert.deepEqual(unused, [])
 })
+
+// 原始碼裡用樣板字串組出來的 key；`template` 必須仍在原始碼中，避免過期的豁免。
+const DYNAMIC_KEYS: ReadonlyArray<{ template: string; keys: RegExp }> = [
+  { template: 'reliability.server.name.${', keys: /^reliability\.server\.name\./ },
+  { template: 'onboarding.outcome.${', keys: /^onboarding\.outcome\./ },
+  { template: 'plugins.cap.${', keys: /^plugins\.cap\./ },
+  { template: 'design.theme.${', keys: /^design\.theme\.(auto|light|dark)$/ },
+  { template: '} does not point to a usable folder, so nothing was written.', keys: / does not point to a usable folder, so nothing was written\.$/ },
+  { template: 'Project MCP registry supports at most ${', keys: /^Project MCP registry supports at most \d+ projects$/ },
+  { template: 'Spritesheet needs at least ${', keys: /^Spritesheet needs at least \d+ animation rows$/ },
+  { template: 'Spritesheet size must be a multiple of the ${', keys: /^Spritesheet size must be a multiple of the .+ and within the maximum dimensions$/ },
+]
+
+test('every UI and backend-error key outside the theme editor is referenced by the source', () => {
+  const files: string[] = []
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name)
+      if (full === root || name === 'node_modules') continue
+      if (statSync(full).isDirectory()) walk(full)
+      else if (/\.(vue|ts|mts|js|mjs|cjs)$/.test(name)) files.push(full)
+    }
+  }
+  for (const dir of ['src', 'electron', 'shared', 'integrations', 'scripts']) walk(join(import.meta.dirname, '..', dir))
+  const text = files.map((file) => readFileSync(file, 'utf8')).join('\n')
+  for (const { template } of DYNAMIC_KEYS) assert.ok(text.includes(template), `stale dynamic key pattern: ${template}`)
+
+  const literal = (key: string) => ['\'', '"', '`'].some((quote) => text.includes(`${quote}${key}${quote}`))
+  const catalogs = ['errors.zh-TW.json', 'zh-TW.json', ...domains.filter((domain) => domain !== 'themeEditor').map((domain) => `${domain}/zh-TW.json`)]
+  const unused = catalogs.flatMap((file) => Object.keys(read(join(root, file))))
+    .filter((key) => !literal(key) && !literal(key.replace(/\.(one|other)$/, '')) && !DYNAMIC_KEYS.some((entry) => entry.keys.test(key)))
+  assert.deepEqual(unused, [])
+})
