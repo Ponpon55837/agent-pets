@@ -27,6 +27,13 @@ export class PluginFeedAdmission {
     evictOldest(this.recentDedupe, PLUGIN_FEED_MAX_DEDUPE_KEYS)
   }
 
+  clearPlugin(pluginId: string): void {
+    this.recentByPlugin.forget(pluginId)
+    for (const identity of this.recentDedupe.keys()) {
+      if (identity.startsWith(`${pluginId}\u0000`)) this.recentDedupe.delete(identity)
+    }
+  }
+
   private pruneDedupe(now: number): void {
     for (const [identity, timestamp] of this.recentDedupe) {
       if (now - timestamp >= PLUGIN_FEED_DEDUPE_WINDOW_MS) this.recentDedupe.delete(identity)

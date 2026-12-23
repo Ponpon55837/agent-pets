@@ -3,6 +3,7 @@ import test from 'node:test'
 import { createPluginOperations } from '../electron/main/plugin-operations.ts'
 import type { PluginSuite } from '../electron/main/plugin-suite.ts'
 import { PluginCommandController } from '../electron/plugin-commands.ts'
+import { PluginFeedController } from '../electron/plugin-feed.ts'
 import { PluginExternalLinkController } from '../electron/plugin-external-links.ts'
 import { PluginHostGrantController } from '../electron/plugin-host-grants.ts'
 import { PluginNetworkClient } from '../electron/plugin-net.ts'
@@ -31,8 +32,18 @@ function createControllers() {
       now,
     }),
     messageGuard: new PluginUiMessageGuard(now),
+    feed: new PluginFeedController({
+      emit: () => {},
+      isPetVisible: () => true,
+      getGlobalState: () => ({ pluginsEnabled: true, dndEnabled: false, rateLimitPer10Min: 300 }),
+      getPluginState: () => ({ enabled: true, muted: false, rateLimitPer10Min: 2, name: { 'zh-TW': 'x', 'en-US': 'x' } }),
+      isLinkHostAllowed: () => false,
+      now,
+    }),
   }
 }
+
+const resultError = (result: { accepted: boolean; error?: string }) => (result.accepted ? null : result.error)
 
 /** 把每個控制器用到被拒絕為止，再回報下一次是否還被拒絕。 */
 async function isBlocked(controllers: ReturnType<typeof createControllers>, pluginId: string) {
@@ -41,12 +52,15 @@ async function isBlocked(controllers: ReturnType<typeof createControllers>, plug
     commands: !controllers.commands.invoke(pluginId, 'start').ok,
     externalLinks: !(await controllers.externalLinks.open(pluginId, `https://${HOST}/`, true)).ok,
     network: !(await controllers.network.fetch(pluginId, `https://${HOST}/`, undefined, [HOST], LIMITS)).ok,
+    feedDuplicate: resultError(controllers.feed.submit(pluginId, { title: 'x', body: 'x', dedupeKey: 'once' })) === 'duplicate',
+    feedRate: resultError(controllers.feed.submit(pluginId, { title: 'y', body: 'y' })) === 'rate_limited',
     toPanel: controllers.messageGuard.consume(pluginId, 'worker-to-panel', 1) !== null,
     toWorker: controllers.messageGuard.consume(pluginId, 'panel-to-worker', 1) !== null,
   }
 }
 
 const every = (value: boolean) => ({
+  feedDuplicate: value, feedRate: value,
   hostGrants: value, commands: value, externalLinks: value, network: value, toPanel: value, toWorker: value,
 })
 

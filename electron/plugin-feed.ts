@@ -188,6 +188,11 @@ export class PluginFeedController {
     return this.center.markAllRead(pluginId)
   }
 
+  /** 忘掉限流與去重的紀錄；鈴鐺裡的通知不動。 */
+  clearPlugin(pluginId: string): void {
+    this.admission.clearPlugin(pluginId)
+  }
+
   clear(pluginId?: string): number {
     return this.center.clear(pluginId)
   }

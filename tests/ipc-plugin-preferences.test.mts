@@ -119,3 +119,17 @@ test('a status that cannot be written is reported instead of answering ok', asyn
     'plugin:update:sample-plugin:false',
   ], 'the preference goes back and nothing else is applied')
 })
+
+test('a plugin can still be disabled when its status cannot be written', async () => {
+  const state = fixture()
+  state.breakStatusWrites()
+  const handler = state.handlers.get('plugin-preferences-instance-set')!
+  const result = await handler(state.panelEvent, 'sample-plugin', { enabled: false }) as { ok: boolean }
+  assert.equal(result.ok, true)
+  assert.deepEqual(state.calls, [
+    'plugin:update:sample-plugin:false',
+    'status:sample-plugin:installed',
+    'order:disabled:sample-plugin',
+    'host:sync',
+  ])
+})

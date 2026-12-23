@@ -91,6 +91,11 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
         report(refused)
         return
       }
+      // 讀資料夾期間可能被移除，或改裝成別的來源。
+      if (developerSourceFolders.get(pluginId) !== sourceFolder) {
+        suite.registry.discardPlan(token)
+        return
+      }
       if (!suite.registry.install(token).ok) {
         suite.registry.discardPlan(token)
         report('invalid_request')

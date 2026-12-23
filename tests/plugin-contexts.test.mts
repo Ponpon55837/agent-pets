@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { PluginInstancePreferences } from '#shared/types/plugin.ts'
@@ -123,6 +124,19 @@ test('losing a skin is reported once with its name, and regaining it clears the 
   h.state.plugins['demo-one'] = pluginPreference()
   await h.contexts.refresh()
   assert.deepEqual(h.contexts.takeSkinFallbacks([petId]), [], 'a skin that came back has no fallback left')
+})
+
+test('updating a plugin that keeps the same skin file still announces the change', async t => {
+  const h = setup(t)
+  const contributes = { skins: [SKIN] }
+  h.install('demo-one', { contributes })
+  await h.contexts.refresh()
+  mkdirSync(join(h.root, 'demo-one', '2.0.0'), { recursive: true })
+  const manifest = JSON.parse(readFileSync(join(h.root, 'demo-one', '1.0.0', 'plugin.json'), 'utf8')) as object
+  writeFileSync(join(h.root, 'demo-one', '2.0.0', 'plugin.json'), JSON.stringify({ ...manifest, version: '2.0.0' }))
+  h.state.entries[0] = registryEntry('demo-one', { currentVersion: '2.0.0', installedAt: 2 })
+  assert.deepEqual(await h.contexts.refresh(), { removedPetIds: [], catalogChanged: true })
+  assert.deepEqual(await h.contexts.refresh(), { removedPetIds: [], catalogChanged: false })
 })
 
 test('reading host descriptors or tray commands changes neither the selection nor the enable order', async t => {

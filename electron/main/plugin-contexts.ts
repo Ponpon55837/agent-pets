@@ -106,6 +106,8 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   let refreshTail: Promise<unknown> = Promise.resolve()
   let enableOrder: readonly string[] = []
   let selectedHosts: PluginHostDescriptor[] = []
+  // 上次重新整理的結果；事後重算會讀到新的版號，看不出外觀更新過。
+  let skins: ReadonlyMap<string, PluginSkinRecord> = new Map()
   const pendingSkinFallbacks = new Map<string, PluginSkinFallbackInfo>()
   const reportTooManyEnabled = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.limit'))
   const reportTrayOverflow = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.tray'))
@@ -155,8 +157,10 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     return records
   }
 
-  function trackSkinChanges(previous: ReadonlyMap<string, PluginSkinRecord>): PluginSkinChanges {
+  function trackSkinChanges(): PluginSkinChanges {
+    const previous = skins
     const next = skinRecords()
+    skins = next
     const removed = [...previous].filter(([petId]) => !next.has(petId))
     for (const [petId, info] of removed) pendingSkinFallbacks.set(petId, info)
     for (const petId of next.keys()) pendingSkinFallbacks.delete(petId)
@@ -171,7 +175,6 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   }
 
   async function reload(): Promise<PluginSkinChanges> {
-    const previousSkins = skinRecords()
     let latest: PluginPreferences | null = null
     try { latest = deps.stores()?.preferences.get() ?? null } catch {}
     const next = new Map<string, PluginContext>()
@@ -201,7 +204,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     preferences = latest
     contexts = next
     selectHosts()
-    return trackSkinChanges(previousSkins)
+    return trackSkinChanges()
   }
 
   // 排隊執行：後開始的一定讀到較新的偏好，不會被較早開始、較晚讀完的結果蓋掉。
@@ -323,7 +326,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     hostDescriptors,
     trayCommands,
     reportTrayOverflow,
-    skinPetIds: () => new Set(skinRecords().keys()),
+    skinPetIds: () => new Set(skins.keys()),
     takeSkinFallbacks,
     markEnabled,
     markDisabled,
@@ -333,6 +336,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
       contexts = new Map()
       preferences = null
       selectedHosts = []
+      skins = new Map()
     },
   }
 }

@@ -30,6 +30,8 @@ import { pluginHostAssets } from '../plugin-host-assets.ts'
 import { PluginHostWindowController } from '../plugin-host-window.ts'
 import { handlePluginProtocolRequest } from '../plugin-protocol.ts'
 import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
+import { createProcessControl } from '../port-inventory-process-control.ts'
+import { createPortInventory } from '../port-inventory.ts'
 import { ProgressionStore } from '../progression.ts'
 import { ProjectMcpRegistryStore } from '../project-mcp-registry.ts'
 import { createProjectMcpService } from '../project-mcp-service.ts'
@@ -335,10 +337,11 @@ export function createMainServices(options: MainServicesOptions) {
       windows,
       contexts,
       live,
-      showDialog: messageBox => dialogs.showMessageBox(null, messageBox),
+      showDialog: (parent, messageBox) => dialogs.showMessageBox(parent, messageBox),
       createWebContentsView: viewOptions => new WebContentsView(viewOptions),
       createHostWindow: hostOptions => new PluginHostWindowController(hostOptions),
       requestNetwork: requestPluginNetwork,
+      ports: { inventory: createPortInventory(), processControl: createProcessControl() },
       translate: t,
       locale,
       log: logMain,

@@ -94,6 +94,11 @@ export class RecoverableJsonFile<T> {
     return this.state === 'unsafe'
   }
 
+  /** 檔案存在但內容讀不出來；此時讀到的「空的」不代表真的沒有資料。 */
+  get unreadable(): boolean {
+    return this.state !== 'clean'
+  }
+
   read(): T | null {
     const read = readRegularJson(this.filePath, this.maxBytes)
     const parsed = read.status === 'ok' ? this.parse(read.value) : null

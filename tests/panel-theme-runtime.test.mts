@@ -206,3 +206,14 @@ test('writes publish by themselves and a shared image file lives until its last 
   context.runtime.removePlugin('theme-pack')
   assert.equal(fs.existsSync(file), false)
 })
+
+test('the startup sweep keeps every image while the theme file cannot be read', (t) => {
+  const { userData, runtime } = setup(t)
+  const directory = path.join(userData, 'panel-theme-images', 'theme-pack')
+  const image = path.join(directory, `${'a'.repeat(64)}.png`)
+  fs.mkdirSync(directory, { recursive: true })
+  fs.writeFileSync(image, png(64, 64))
+  fs.writeFileSync(path.join(userData, 'panel-theme.json'), '{ broken')
+  assert.equal(runtime.sweep(), 0)
+  assert.equal(fs.existsSync(image), true)
+})

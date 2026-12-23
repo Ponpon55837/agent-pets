@@ -251,6 +251,12 @@ export class PanelThemeStore {
     return removed.filter(file => !stillReferenced.has(file))
   }
 
+  /** 檔案讀不出來時引用清單是空的，不能拿它來判斷哪些圖片沒人用。 */
+  isUnreadable(): boolean {
+    this.load()
+    return this.file.unreadable
+  }
+
   referencedFiles(): Set<string> {
     return new Set(userImageEntries(this.load()).map(entry => `${entry.pluginId}/${entry.image.file}`))
   }

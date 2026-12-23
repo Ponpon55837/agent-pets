@@ -394,6 +394,7 @@ export class PanelThemeRuntime {
   }
 
   sweep(): number {
+    if (this.store.isUnreadable()) return 0
     return sweepOrphanUserImages(this.options.userDataDirectory, this.store.referencedFiles())
   }
 

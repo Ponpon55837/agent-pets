@@ -1,6 +1,6 @@
 import { e2eFixtures } from '../e2e-fixtures.ts'
 import { randomUUID } from 'node:crypto'
-import type { App, MessageBoxOptions, MessageBoxReturnValue, NativeTheme, SafeStorage, Session, Shell, WebContentsView } from 'electron'
+import type { App, BrowserWindow, MessageBoxOptions, MessageBoxReturnValue, NativeTheme, SafeStorage, Session, Shell, WebContentsView } from 'electron'
 import type { TranslationKey, TranslationParams } from '#shared/i18n.ts'
 import type { AppLocale } from '#shared/types/locale.ts'
 import type { PanelThemeState, PetThemeState } from '#shared/types/panel-theme.ts'
@@ -19,7 +19,7 @@ import { PluginHostGrantController, sanitizePluginHostRequestReason } from '../p
 import type { PluginHostWindowController } from '../plugin-host-window.ts'
 import type { TerminateConfirmRequest } from '../plugin-local-ports-terminate.ts'
 import { PluginLocalPortsController } from '../plugin-local-ports.ts'
-import { filterPluginRequestHeaders, isPublicPluginNetworkHost, PluginNetworkClient, stripPluginSetCookieHeaders } from '../plugin-net.ts'
+import { filterPluginRequestHeaders, isPublicPluginNetworkHost, PluginNetworkClient, stripPluginSetCookieHeaders, type PluginNetDependencies } from '../plugin-net.ts'
 import { PluginPanelViewController, type PluginPanelNativeView, type PluginPanelViewSession } from '../plugin-panel-view.ts'
 import { pluginHostMemoryBudgetMb, PluginPreferencesStore } from '../plugin-preferences.ts'
 import { PluginRegistry } from '../plugin-registry.ts'
@@ -27,8 +27,8 @@ import { PluginSecretConsentStore } from '../plugin-secret-consent.ts'
 import { PluginSecretsStore } from '../plugin-secrets.ts'
 import { PluginSettingsStore } from '../plugin-settings.ts'
 import { PluginUiMessageGuard } from '../plugin-ui-messages.ts'
-import { createProcessControl } from '../port-inventory-process-control.ts'
-import { createPortInventory } from '../port-inventory.ts'
+import type { ProcessControl } from '../port-inventory-process-control.ts'
+import type { PortInventory } from '../port-inventory.ts'
 import type { PresentationController } from '../presentation-controller.ts'
 import { denySessionPermissions } from '../plugin-isolation.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
@@ -80,10 +80,13 @@ export interface PluginSuiteDeps {
   contexts: PluginContexts
   /** 整組釋放後是 null；控制器互相呼叫一律經過它，晚到的回呼就不會碰到已釋放的物件。 */
   live(): PluginSuite | null
-  showDialog(options: MessageBoxOptions): Promise<MessageBoxReturnValue>
+  showDialog(parent: BrowserWindow | null, options: MessageBoxOptions): Promise<MessageBoxReturnValue>
   createWebContentsView(options: ConstructorParameters<typeof WebContentsView>[0]): WebContentsView
   createHostWindow(options: ConstructorParameters<typeof PluginHostWindowController>[0]): PluginHostWindowController
   requestNetwork(networkSession: Session, url: string, init: RequestInit): Promise<Response>
+  /** 省略時查系統 DNS。 */
+  lookupAll?: PluginNetDependencies['lookupAll']
+  ports: { inventory: PortInventory; processControl: ProcessControl }
   translate(key: TranslationKey, params?: TranslationParams): string
   locale: { readonly value: AppLocale }
   log(level: LogLevel, channel: string, message: string, detail?: unknown): void
@@ -134,6 +137,11 @@ function createRootTokens(contexts: PluginContexts) {
   }
 }
 
+// 面板與寵物都在最上層，沒有父視窗的對話框會被它們蓋住。
+function askUser(deps: PluginSuiteDeps, options: MessageBoxOptions): Promise<MessageBoxReturnValue> {
+  return deps.showDialog(liveWindow(deps.windows.panel()) ?? liveWindow(deps.windows.pet()), options)
+}
+
 function createHostRequest(deps: PluginSuiteDeps): RequestHost {
   return async (pluginId, rawHost, rawReason) => {
     const suite = deps.live()
@@ -142,16 +150,17 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
     const reason = sanitizePluginHostRequestReason(rawReason)
     if (!reason || !suite) return { ok: false, error: 'invalid_request' }
     const { hostGrants, preferences } = suite
+    const installation = deps.contexts.revision(pluginId)
     const decision = hostGrants.begin(pluginId, rawHost, reason, context.grantedHosts)
     if (!decision.ok) return decision
     if (decision.alreadyGranted) return { granted: true, host: decision.host }
-    if (!await isPublicPluginNetworkHost(decision.host)) {
+    if (!await isPublicPluginNetworkHost(decision.host, deps.lookupAll)) {
       hostGrants.finish(pluginId, decision.host, true)
       return { ok: false, error: 'host_not_allowed' }
     }
     try {
       const name = context.manifest.name[deps.locale.value]
-      const { response } = await deps.showDialog({
+      const { response } = await askUser(deps, {
         type: 'question',
         title: deps.translate('pluginNetworkRequestTitle'),
         message: deps.translate('pluginNetworkRequestMessage', { name, host: decision.host, reason }),
@@ -163,6 +172,11 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
       if (response !== 0) {
         hostGrants.finish(pluginId, decision.host, false)
         return { ok: false, error: 'denied' }
+      }
+      // 同意只給提出請求的那次安裝；等待期間被移除、更新或重裝都作廢，否則會留給下一次安裝。
+      if (deps.contexts.revision(pluginId) !== installation) {
+        hostGrants.finish(pluginId, decision.host, true)
+        return { ok: false, error: 'disabled' }
       }
       const { grantedHosts } = preferences.getPlugin(pluginId)
       preferences.updatePlugin(pluginId, { grantedHosts: [...new Set([...grantedHosts, decision.host])] })
@@ -208,7 +222,7 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
 
   async function confirmPortTerminate(request: TerminateConfirmRequest): Promise<boolean> {
     const force = request.stage === 'force'
-    const { response } = await deps.showDialog({
+    const { response } = await askUser(deps, {
       type: 'warning',
       title: t('pluginPortsTerminateTitle'),
       message: t(force ? 'pluginPortsForceMessage' : 'pluginPortsTerminateMessage', {
@@ -317,7 +331,7 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
   })
 
   const networkSession = createNetworkSession(deps)
-  const network = new PluginNetworkClient({ request: (url, init) => deps.requestNetwork(networkSession, url, init) })
+  const network = new PluginNetworkClient({ lookupAll: deps.lookupAll, request: (url, init) => deps.requestNetwork(networkSession, url, init) })
 
   const broker = new PluginBroker({
     userDataDirectory,
@@ -453,11 +467,11 @@ export function createPluginSuite(deps: PluginSuiteDeps): PluginSuite {
         terminate: grants?.terminate === true,
       }
     }),
-    inventory: createPortInventory(),
+    inventory: deps.ports.inventory,
     ownPids: () => [process.pid, process.ppid, ...app.getAppMetrics().map(metric => metric.pid)],
     ownPorts: deps.ownPorts,
     terminate: {
-      processControl: createProcessControl(),
+      processControl: deps.ports.processControl,
       confirm: confirmPortTerminate,
       audit: record => deps.log('info', 'plugin-ports', `terminate plugin=${record.pluginId} port=${record.port ?? '-'} process=${record.processName ?? '-'} result=${record.result}`),
     },

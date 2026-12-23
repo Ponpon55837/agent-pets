@@ -69,7 +69,7 @@ function fixture() {
       },
     },
     broker: { removePlugin: (id: string, keepData: boolean) => { calls.push(`broker:remove:${id}:${keepData}`) }, listLogs: () => [], listDiagnostics: () => [] },
-    feed: { clear: (id: string) => { calls.push(`feed:clear:${id}`); return 1 } },
+    feed: { clear: (id: string) => { calls.push(`feed:clear:${id}`); return 1 }, clearPlugin: () => {} },
     hostGrants: memory, localPorts: memory, externalLinks: memory, network: memory, commands: memory, messageGuard: memory,
     themes: { removePlugin: (id: string) => { calls.push(`forget:${id}`) } },
   } as unknown as PluginSuite

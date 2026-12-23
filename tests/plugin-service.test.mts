@@ -69,7 +69,7 @@ function setup(t: TestContext) {
     onSkinsChanged: () => { calls.push('skins') },
     onSynced: () => { calls.push('synced') },
   })
-  return { service, calls, state, plan, crash: () => disableCrashed!(ID), created: () => created, change: async () => { await watched?.() } }
+  return { service, calls, state, plan, suite, crash: () => disableCrashed!(ID), created: () => created, change: async () => { await watched?.() } }
 }
 
 test('dispose releases the controllers in the established order and can run twice', async t => {
@@ -162,6 +162,28 @@ test('developer folders are watched only in developer mode and reload without as
     `diagnostic:${ID}:invalid_request:developer.reload`,
     `diagnostic:${ID}:invalid_request:developer.reload`,
   ])
+})
+
+test('a plugin removed while its developer folder is being read is not installed again', async t => {
+  const { service, calls, state, suite, change } = setup(t)
+  state.developerMode = true
+  await service.start()
+  await service.install('plan', { permissions: false, signature: false })
+  const planned = Promise.withResolvers<void>()
+  const read = suite.registry.planInstallDirectory.bind(suite.registry)
+  suite.registry.planInstallDirectory = async folder => { await planned.promise; return read(folder) }
+  Object.assign(suite.registry, { remove: () => ({ ok: true, value: { removed: true, keptData: true } }) })
+  Object.assign(suite.broker, { removePlugin: () => {} })
+  Object.assign(suite, { secrets: { remove: () => {} } })
+  for (const name of ['hostGrants', 'externalLinks', 'network', 'commands', 'messageGuard', 'feed']) Object.assign(suite, { [name]: { clearPlugin: () => {} } })
+  Object.assign(suite.themes, { removePlugin: () => {} })
+  calls.length = 0
+  const reloading = change()
+  assert.equal((await service.remove(ID, true)).ok, true)
+  planned.resolve()
+  await reloading
+  assert.ok(!calls.includes('install'))
+  assert.ok(calls.includes('discardPlan:plan'))
 })
 
 test('a crashed plugin is disabled even when its status cannot be written, and the failure is reported', async t => {

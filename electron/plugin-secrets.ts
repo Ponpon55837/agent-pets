@@ -1,6 +1,7 @@
 import { CodedError } from './coded-error.ts'
 import * as path from 'node:path'
 import { ensurePluginDataDirectory, PluginDataFileError, readPluginDataJson, removePluginDataFile, writePluginDataJson } from './plugin-data-file.ts'
+import { isErrorCode } from './storage/json-file.ts'
 import { hasControlCharacter } from '#shared/utils/plain-text.ts'
 
 export const PLUGIN_SECRETS_FILENAME = 'secrets.json'
@@ -97,7 +98,11 @@ export class PluginSecretsStore {
   }
 
   remove(pluginId: string): void {
-    const directory = ensurePluginDataDirectory(this.userDataDirectory, pluginId, false)
+    let directory: string
+    try { directory = ensurePluginDataDirectory(this.userDataDirectory, pluginId, false) } catch (error) {
+      if (isErrorCode(error, 'ENOENT')) return
+      throw error
+    }
     removePluginDataFile(path.join(directory, PLUGIN_SECRETS_FILENAME))
   }
 

@@ -40,8 +40,8 @@ function isInstalled(suite: PluginSuite, pluginId: string): boolean {
 
 /** 插件移除後，各控制器不留任何以它的 id 記住的限流、冷卻或佈景；重新安裝等於第一次安裝。 */
 function forgetPlugin(suite: PluginSuite, pluginId: string): void {
-  const { hostGrants, localPorts, externalLinks, network, commands, messageGuard, themes } = suite
-  for (const memory of [hostGrants, localPorts, externalLinks, network, commands, messageGuard]) memory.clearPlugin(pluginId)
+  const { hostGrants, localPorts, externalLinks, network, commands, messageGuard, feed, themes } = suite
+  for (const memory of [hostGrants, localPorts, externalLinks, network, commands, messageGuard, feed]) memory.clearPlugin(pluginId)
   themes.removePlugin(pluginId)
 }
 
@@ -58,7 +58,13 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
     if (!plan || plan.kind === 'incompatible') return { ok: false, error: 'plan_not_found' }
     const { pluginId } = plan
     // 空的更新只確認偏好檔寫得進去，避免裝好了卻無法啟用。
-    try { suite.preferences.updatePlugin(pluginId, {}) } catch (error) { return failure(error) }
+    try {
+      suite.preferences.updatePlugin(pluginId, {})
+      // 沒安裝的插件不該有秘密；上次移除時沒刪成的在這裡補刪，刪不掉就不裝。
+      if (!isInstalled(suite, pluginId)) suite.secrets.remove(pluginId)
+    } catch (error) {
+      return failure(error)
+    }
     const installed = suite.registry.install(token, consent.permissions, consent.signature)
     if (!installed.ok) return { ok: false, error: installed.error }
     if (installed.sourceFolder) sourceFolders.set(pluginId, installed.sourceFolder)
@@ -108,7 +114,8 @@ export function createPluginOperations(deps: PluginOperationsDeps): PluginOperat
       const previous = suite.preferences.getPlugin(pluginId)
       const preferences = suite.preferences.updatePlugin(pluginId, patch)
       if (typeof patch.enabled === 'boolean') {
-        if (!suite.registry.setStatus(pluginId, patch.enabled ? 'enabled' : 'installed')) {
+        // 執行需要偏好開啟，而且 registry 不是停用：啟用要兩邊都寫成，停用只要偏好寫成就已生效。
+        if (!suite.registry.setStatus(pluginId, patch.enabled ? 'enabled' : 'installed') && patch.enabled) {
           suite.preferences.updatePlugin(pluginId, previous)
           return { ok: false, error: 'registry_unavailable' }
         }
