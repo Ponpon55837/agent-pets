@@ -5,7 +5,10 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import { HistoryStore, safeModelId, trimQueuedEvents } from '../electron/history.ts'
+import { directSink } from '../electron/history/aggregates.ts'
+import type { SqliteStore } from '../electron/storage/sqlite.ts'
 import type { AgentState, AgentStatusEvent } from '#shared/types/agent.ts'
+import type { HistoryTokenQuality } from '#shared/types/history.ts'
 import { removeTempTree } from './support/temp-dir.mts'
 
 interface RawDatabase {
@@ -458,11 +461,18 @@ test('single-statement daily upsert accumulates, floors at zero and merges quali
   const database = databasePath()
   const store = new HistoryStore(database.filePath)
   t.after(() => { store.close(); removeTempTree(database.directory) })
-  // updateDailyStat 是 private；這個測試直接驗證單一 upsert 陳述式的累加與下限，不經過事件流程。
-  const priv = store as unknown as { updateDailyStat(...a: unknown[]): void }
-  priv.updateDailyStat('2026-01-01', 'p', '', 'codex', 'success', 1000, 10, 5, 'estimated', 2, 3)
-  priv.updateDailyStat('2026-01-01', 'p', '', 'codex', 'error', 500, 1, 1, 'exact', 0, 0)
-  priv.updateDailyStat('2026-01-01', 'p', '', 'codex', null, 0, -100, -1, 'none', -1, -50)
+  // 直接驗證單一 upsert 陳述式的累加與下限，不經過事件流程。
+  const sink = directSink(rawDatabase(store) as unknown as SqliteStore)
+  const fact = (
+    completed: number, failed: number, activeMs: number, tokenInput: number, tokenOutput: number,
+    tokenQuality: HistoryTokenQuality, tokenCacheRead: number, tokenCacheWrite: number,
+  ) => sink.daily({
+    localDate: '2026-01-01', petId: 'p', projectId: '', adapterId: 'codex',
+    completed, failed, activeMs, tokenInput, tokenOutput, tokenCacheRead, tokenCacheWrite, tokenQuality,
+  })
+  fact(1, 0, 1000, 10, 5, 'estimated', 2, 3)
+  fact(0, 1, 500, 1, 1, 'exact', 0, 0)
+  fact(0, 0, 0, -100, -1, 'none', -1, -50)
   const row = rawDatabase(store).prepare('SELECT * FROM daily_stats WHERE pet_id = ?').get('p')
   assert.ok(row)
   assert.equal(row.sessions_completed, 1)
@@ -698,7 +708,7 @@ test('a failed batch commit re-queues events in order, sheds heartbeats first an
   const database = databasePath()
   const store = new HistoryStore(database.filePath, { now: () => 2_000_000 })
   t.after(() => { store.close(); removeTempTree(database.directory) })
-  const priv = store as unknown as { database: { transaction: (work: () => unknown) => unknown }, queuedEvents: unknown[] }
+  const priv = store as unknown as { database: { transaction: (work: () => unknown) => unknown }, queue: { size: number } }
   const original = priv.database.transaction.bind(priv.database)
   let failures = 1
   priv.database.transaction = (work) => {
@@ -712,7 +722,7 @@ test('a failed batch commit re-queues events in order, sheds heartbeats first an
   store.queueEvent({ ...base, state: 'thinking', timestamp: 1_000_000 })
   store.queueEvent({ ...base, state: 'success', timestamp: 1_001_000 })
   assert.equal(store.flushQueued(), 0)
-  assert.equal(priv.queuedEvents.length, 2, 'events survive the failed commit')
+  assert.equal(priv.queue.size, 2, 'events survive the failed commit')
   assert.equal(store.flushQueued(), 2, 'retry persists them')
   assert.equal(store.getSummary('aang-airbender', undefined, 7).totals.sessionsCompleted, 1)
 })
