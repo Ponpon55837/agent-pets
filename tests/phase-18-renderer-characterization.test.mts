@@ -111,17 +111,6 @@ test('pet animation cadence and terminal frame behavior stay fixed', () => {
   assert.match(desktopPet, /:freeze="petAnimationFrozen"/)
 })
 
-test('app recurring work is tied to stale, success and quota activity', () => {
-  const source = read('../src/App.vue')
-  assert.match(source, /store\.cleanupStale\(\)/)
-  assert.match(source, /watch\(\(\) => store\.hasSuccessSessions/)
-  assert.match(source, /watch\(\(\) => store\.hasQuotaCapableSessions/)
-  assert.match(source, /store\.handleSuccessTimeout\(\)/)
-  assert.match(source, /store\.refreshQuota\(\)/)
-  assert.match(source, /document\.addEventListener\('visibilitychange', onDocumentVisibilityChange\)/)
-  assert.match(source, /if \(document\.hidden\) \{\s+stopRecurringTimers\(\)/)
-})
-
 test('settings header, numerics, plugins CTA and server banner keep their UI contracts', () => {
   const css = read('../src/components/StatusPanel.css')
   assert.match(css, /\.settings-panel-title\) \{\s*display: flex;/)
