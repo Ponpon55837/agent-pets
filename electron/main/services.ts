@@ -20,8 +20,9 @@ import { logMain, mainLogger } from '../diagnostics/main-log.ts'
 import { eventPipelineStats } from '../event-stats.ts'
 import { HistoryStore } from '../history.ts'
 import { locale, setLocale, t } from '../i18n.ts'
-import { syncClaudePermissionRespondOptIn } from '../integrations/hook-script.ts'
-import { hookScriptDeployPath } from '../integrations/paths.ts'
+import { ensurePresentationMcpScript, syncClaudePermissionRespondOptIn } from '../integrations/hook-script.ts'
+import { requireNodeBin, resolveNodeBin } from '../integrations/node-runtime.ts'
+import { hookScriptDeployPath, presentationMcpScriptPath } from '../integrations/paths.ts'
 import { LocalUsageReader } from '../local-usage.ts'
 import { PanelSizeStore } from '../panel-size-store.ts'
 import { PetImportStaging } from '../pet-import/staging.ts'
@@ -32,6 +33,8 @@ import { handlePluginProtocolRequest } from '../plugin-protocol.ts'
 import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
 import { ProgressionStore } from '../progression.ts'
 import { ProjectMcpRegistryStore } from '../project-mcp-registry.ts'
+import { createProjectMcpService } from '../project-mcp-service.ts'
+import { installProjectMcp, planProjectMcp, removeProjectMcp } from '../project-mcp-setup.ts'
 import { ProjectRoutingStore } from '../project-routing.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
 import { takeSessionJumpContext, withSessionJumpContext } from '../session-jump-context.ts'
@@ -574,7 +577,12 @@ export function createMainServices(options: MainServicesOptions) {
     petCatalog,
     petImport,
     projectRouting,
-    projectMcpRegistry: new ProjectMcpRegistryStore(paths().projectMcpRegistry),
+    projectMcp: createProjectMcpService({
+      registry: new ProjectMcpRegistryStore(paths().projectMcpRegistry),
+      ensureScript: ensurePresentationMcpScript,
+      installOptions: write => ({ nodeExecutable: write ? requireNodeBin() : resolveNodeBin(), bridgePath: presentationMcpScriptPath() }),
+      setup: { plan: planProjectMcp, install: installProjectMcp, remove: removeProjectMcp },
+    }),
     growth,
     history,
     dbMaintenance,

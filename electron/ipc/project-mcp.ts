@@ -1,12 +1,6 @@
 import { errorMessage } from '../error-message.ts'
-import type { ProjectMcpRegistryStore } from '../project-mcp-registry.ts'
-import {
-  installProjectMcp,
-  planProjectMcp,
-  removeProjectMcp,
-  type ProjectMcpInstallOptions,
-} from '../project-mcp-setup.ts'
-import type { ProjectMcpApplyRequest, ProjectMcpClientId, ProjectMcpSetupSummary } from '#shared/types/project-mcp.ts'
+import type { ProjectMcpService } from '../project-mcp-service.ts'
+import type { ProjectMcpApplyRequest, ProjectMcpClientId } from '#shared/types/project-mcp.ts'
 import type { AppLocale } from '#shared/types/locale.ts'
 import { PROJECT_MCP_CLIENTS } from '#shared/types/project-mcp.ts'
 import type { PathPicker } from './path-picker.ts'
@@ -15,16 +9,9 @@ import { asRecord } from '#shared/utils/value-guards.ts'
 
 export interface ProjectMcpIpcDependencies {
   paths: PathPicker
-  ensurePresentationMcpScript(): void
-  installProjectMcp: typeof installProjectMcp
-  planProjectMcp: typeof planProjectMcp
-  removeProjectMcp: typeof removeProjectMcp
-  installOptions(write?: boolean): ProjectMcpInstallOptions
-  getRegistry(): ProjectMcpRegistryStore | null
-  getLocale?(): AppLocale
+  projects: ProjectMcpService
+  locale(): AppLocale
 }
-
-const MAX_REMEMBERED_PICKS = 16
 
 function parseApplyRequest(value: unknown): ProjectMcpApplyRequest | null {
   const raw = asRecord(value)
@@ -45,21 +32,11 @@ function parseApplyRequest(value: unknown): ProjectMcpApplyRequest | null {
   }
 }
 
-export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHandlers<'projectMcp'> {
-  // The renderer may only apply to folders the user picked in the native dialog during this run
-  // (or that are already tracked); it can never name an arbitrary path to write into.
-  const pickedProjects: string[] = []
-  const rememberPick = (projectPath: string) => {
-    const index = pickedProjects.indexOf(projectPath)
-    if (index >= 0) pickedProjects.splice(index, 1)
-    pickedProjects.push(projectPath)
-    if (pickedProjects.length > MAX_REMEMBERED_PICKS) pickedProjects.shift()
-  }
-
+export function createProjectMcpIpc({ paths, projects, locale }: ProjectMcpIpcDependencies): IpcGroupHandlers<'projectMcp'> {
   return {
     setupProjectMcp: async () => {
-      const english = deps.getLocale?.() === 'en-US'
-      const picked = await deps.paths.open({
+      const english = locale() === 'en-US'
+      const picked = await paths.open({
         title: english ? 'Set up Agent Pets MCP for a project' : '為專案設定 Agent Pets MCP',
         message: english ? 'Choose a local project folder' : '選擇本機專案資料夾',
         properties: ['openDirectory', 'createDirectory'],
@@ -69,98 +46,21 @@ export function createProjectMcpIpc(deps: ProjectMcpIpcDependencies): IpcGroupHa
         case 'no_window': return { ok: false, error: 'No settings window is available' }
         case 'busy': return { ok: false, error: 'Another dialog is already open' }
         case 'failed': return { ok: false, error: errorMessage(picked.error) }
-        case 'picked': break
-      }
-
-      try {
-        deps.ensurePresentationMcpScript()
-        const plan = deps.planProjectMcp(picked.path, deps.installOptions())
-        if (plan.projectPath) rememberPick(plan.projectPath)
-        return plan
-      } catch (error) {
-        return { ok: false, error: errorMessage(error) }
+        case 'picked': return projects.plan(picked.path)
       }
     },
 
     applyProjectMcp: (_context, request) => {
       const parsed = parseApplyRequest(request)
-      if (!parsed) return { ok: false, results: [], error: 'Invalid project MCP request' }
-      const registry = deps.getRegistry()
-      const known = pickedProjects.includes(parsed.projectPath) || registry?.has(parsed.projectPath) === true
-      if (!known) return { ok: false, results: [], error: 'Project folder was not chosen in this session' }
-
-      try {
-        deps.ensurePresentationMcpScript()
-        const alreadyTracked = registry?.has(parsed.projectPath) === true
-        // Track first: if the registry cannot be written nothing has been changed yet.
-        if (registry && !alreadyTracked) registry.register(parsed.projectPath)
-        let summary: ProjectMcpSetupSummary
-        try {
-          summary = deps.installProjectMcp(parsed.projectPath, deps.installOptions(true), {
-            clients: parsed.clients,
-            localOnly: parsed.localOnly,
-            updateStale: parsed.updateStale,
-          })
-        } catch (error) {
-          if (registry && !alreadyTracked) registry.forget(parsed.projectPath)
-          throw error
-        }
-        const configured = summary.results.some(item => item.status === 'installed' || item.status === 'already_configured')
-        if (registry && summary.projectPath) {
-          if (!configured && !alreadyTracked) registry.forget(parsed.projectPath)
-          else if (summary.projectPath !== parsed.projectPath) {
-            registry.forget(parsed.projectPath)
-            registry.register(summary.projectPath)
-          } else if (alreadyTracked) registry.register(summary.projectPath)
-        }
-        return summary
-      } catch (error) {
-        return { ok: false, results: [], error: errorMessage(error) }
-      }
+      return parsed ? projects.apply(parsed) : { ok: false, results: [], error: 'Invalid project MCP request' }
     },
 
-    listProjectMcp: () => {
-      const registry = deps.getRegistry()
-      if (!registry) return { ok: false, projects: [], error: 'Project MCP registry is unavailable' }
-      try {
-        deps.ensurePresentationMcpScript()
-        return registry.list(deps.installOptions())
-      } catch (error) {
-        return { ok: false, projects: [], error: errorMessage(error) }
-      }
-    },
+    listProjectMcp: () => projects.list(),
 
-    removeProjectMcp: (_context, projectPath) => {
-      const requestedPath = typeof projectPath === 'string' ? projectPath : ''
-      const registry = deps.getRegistry()
-      if (!registry) return { ok: false, projectPath: requestedPath, results: [], error: 'Project MCP registry is unavailable' }
-      // Removal, like apply, may only act on folders that are already tracked.
-      if (!registry.has(requestedPath)) {
-        return { ok: false, projectPath: requestedPath, results: [], error: 'Project folder is not tracked' }
-      }
-      try {
-        deps.ensurePresentationMcpScript()
-        const summary = deps.removeProjectMcp(requestedPath, deps.installOptions())
-        if (summary.ok) registry.forget(summary.projectPath)
-        return summary
-      } catch (error) {
-        return {
-          ok: false,
-          projectPath: requestedPath,
-          results: [],
-          error: errorMessage(error),
-        }
-      }
-    },
+    removeProjectMcp: (_context, projectPath) => projects.remove(typeof projectPath === 'string' ? projectPath : ''),
 
-    forgetProjectMcp: (_context, projectPath) => {
-      const registry = deps.getRegistry()
-      if (!registry || typeof projectPath !== 'string') return { ok: false, removed: false }
-      try {
-        return { ok: true, removed: registry.forget(projectPath) }
-      } catch (error) {
-        return { ok: false, removed: false, error: errorMessage(error) }
-      }
-    },
+    forgetProjectMcp: (_context, projectPath) => (
+      typeof projectPath === 'string' ? projects.forget(projectPath) : { ok: false, removed: false }
+    ),
   }
 }

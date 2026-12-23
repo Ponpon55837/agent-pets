@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IPC } from '#shared/ipc/contract.ts'
 import { createProjectMcpIpc } from '../electron/ipc/project-mcp.ts'
+import { createProjectMcpService } from '../electron/project-mcp-service.ts'
 import type { ProjectMcpRegistryStore } from '../electron/project-mcp-registry.ts'
 import { fakeBrowserWindow } from './support/fake-electron.mts'
 import { createFakeIpcMain } from './support/fake-ipc.mts'
@@ -28,21 +29,26 @@ test('project MCP IPC preserves setup, list, remove, and forget contracts throug
       showOpenDialog: async () => ({ canceled: false, filePaths: ['test-project'] }),
       showSaveDialog: async () => ({ canceled: true, filePath: '' }),
     }, () => panelWindow),
-    ensurePresentationMcpScript: () => calls.push('ensure'),
-    installOptions: () => ({ nodeExecutable: 'node', bridgePath: 'bridge-script' }),
-    getRegistry: () => fakeService<ProjectMcpRegistryStore>(registry),
-    planProjectMcp: (projectPath: string) => {
-      calls.push(`plan:${projectPath}`)
-      return { ok: true, projectPath, isGitRepo: false, clients: [] }
-    },
-    installProjectMcp: (projectPath: string, _options: unknown, selection: unknown) => {
-      calls.push(`install:${projectPath}:${JSON.stringify(selection)}`)
-      return { ok: true, projectPath, results: [{ client: 'claude', status: 'installed', configPath: 'x' }] }
-    },
-    removeProjectMcp: (projectPath: string) => {
-      calls.push(`remove:${projectPath}`)
-      return { ok: true, projectPath, results: [] }
-    },
+    locale: () => 'zh-TW',
+    projects: createProjectMcpService({
+      ensureScript: () => calls.push('ensure'),
+      installOptions: () => ({ nodeExecutable: 'node', bridgePath: 'bridge-script' }),
+      registry: fakeService<ProjectMcpRegistryStore>(registry),
+      setup: {
+        plan: (projectPath: string) => {
+          calls.push(`plan:${projectPath}`)
+          return { ok: true, projectPath, isGitRepo: false, clients: [] }
+        },
+        install: (projectPath: string, _options: unknown, selection: unknown) => {
+          calls.push(`install:${projectPath}:${JSON.stringify(selection)}`)
+          return { ok: true, projectPath, results: [{ client: 'claude', status: 'installed', configPath: 'x' }] }
+        },
+        remove: (projectPath: string) => {
+          calls.push(`remove:${projectPath}`)
+          return { ok: true, projectPath, results: [] }
+        },
+      },
+    }),
   }) })
 
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)?.(trustedIpcEvent(channel), ...args)

@@ -4,13 +4,10 @@ import * as path from 'path'
 import { app, shell, Menu } from 'electron'
 import { getQuotaUsage } from '../quota.ts'
 import { writeJsonAtomic } from '../storage/json-file.ts'
-import { installProjectMcp, planProjectMcp, removeProjectMcp } from '../project-mcp-setup.ts'
 import { PLUGIN_ARCHIVE_SKIN_IMAGE_MAX_BYTES } from '../plugin-registry.ts'
 import { locale, t } from '../i18n.ts'
-import { hookScriptDeployPath, presentationMcpScriptPath } from '../integrations/paths.ts'
+import { hookScriptDeployPath } from '../integrations/paths.ts'
 import { installIntegration, uninstallIntegration } from '../integrations/registry.ts'
-import { ensurePresentationMcpScript } from '../integrations/hook-script.ts'
-import { requireNodeBin, resolveNodeBin } from '../integrations/node-runtime.ts'
 import { parsePetBehaviorManifest } from '../pet-behavior-manifest.ts'
 import { ensureDirectoryWithin, writeFileWithin } from '../storage/contained-files.ts'
 import { pruneCorruptCopies } from './db-recovery.ts'
@@ -219,13 +216,8 @@ export function createIpcHandlers(services: MainServices, options: { exit(code: 
 
     projectMcp: createProjectMcpIpc({
       paths,
-      ensurePresentationMcpScript,
-      installOptions: (write) => ({ nodeExecutable: write ? requireNodeBin() : resolveNodeBin(), bridgePath: presentationMcpScriptPath() }),
-      getRegistry: () => services.projectMcpRegistry,
-      getLocale: () => preferences.current().locale,
-      installProjectMcp,
-      planProjectMcp,
-      removeProjectMcp,
+      projects: services.projectMcp,
+      locale: () => preferences.current().locale,
     }),
 
     pets: createPetsIpc({
