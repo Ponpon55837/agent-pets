@@ -1,4 +1,5 @@
 // Worker 生命週期的狀態轉移：只改自己的狀態並回傳要做的動作，不碰 Electron 與計時器。
+import { readClock } from '../read-clock.ts'
 import { isUuidV4 } from '#shared/types/id-patterns.ts'
 import { needsWorkerRestart, type PluginHostDescriptor } from './descriptor.ts'
 import { PluginHostFailureTracker, pluginHostRetryDelay, shouldRetryPluginHost } from '../plugin-host-recovery.ts'
@@ -188,12 +189,7 @@ export class PluginWorkerLifecycle {
   }
 
   readNow(): number | null {
-    try {
-      const now = this.options.now()
-      return Number.isSafeInteger(now) && now >= 0 ? now : null
-    } catch {
-      return null
-    }
+    return readClock(this.options.now)
   }
 
   private exit(pluginId: string): PluginWorkerAction[] {

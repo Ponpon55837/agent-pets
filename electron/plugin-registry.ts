@@ -1,3 +1,4 @@
+import { readClock } from './read-clock.ts'
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -471,7 +472,7 @@ export class PluginRegistry {
     }
     const manifest = prepared.manifest
     const pluginId = manifest.id
-    const now = this.safeNow()
+    const now = readClock(this.now)
     if (now === null) return { ok: false, error: 'install_failed' }
     const pluginDirectory = path.join(this.pluginsDirectory, pluginId)
     const versionDirectory = path.join(pluginDirectory, manifest.version)
@@ -627,7 +628,7 @@ export class PluginRegistry {
     files: Map<string, Uint8Array>,
     manifest: PluginManifest | null,
   ): PluginRegistryResult<PluginInstallPlan> {
-    const now = this.safeNow()
+    const now = readClock(this.now)
     if (now === null) return { ok: false, error: 'install_failed' }
     for (const [token, plan] of this.plans) {
       if (now - plan.createdAt > PLAN_TTL_MS) this.plans.delete(token)
@@ -642,20 +643,11 @@ export class PluginRegistry {
     if (typeof token !== 'string' || token.length > 128) return null
     const plan = this.plans.get(token)
     if (!plan) return null
-    const now = this.safeNow()
+    const now = readClock(this.now)
     if (now === null || now - plan.createdAt > PLAN_TTL_MS) {
       this.plans.delete(token)
       return null
     }
     return plan
-  }
-
-  private safeNow(): number | null {
-    try {
-      const value = this.now()
-      return Number.isSafeInteger(value) && value >= 0 ? value : null
-    } catch {
-      return null
-    }
   }
 }

@@ -1,3 +1,4 @@
+import { readClock } from './read-clock.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { isPluginId, isPluginCommandId } from '#shared/types/id-patterns.ts'
 
@@ -38,9 +39,8 @@ export class PluginCommandController {
     try { context = this.getContext(pluginId) } catch {}
     if (!context || !context.pluginsEnabled || !context.enabled) return { ok: false, error: 'disabled' }
     if (!context.commandIds.includes(commandId)) return { ok: false, error: 'not_permitted' }
-    let now: number
-    try { now = this.now() } catch { return { ok: false, error: 'disabled' } }
-    if (!Number.isSafeInteger(now) || now < 0) return { ok: false, error: 'disabled' }
+    const now = readClock(this.now)
+    if (now === null) return { ok: false, error: 'disabled' }
     const key = `${pluginId}:${commandId}`
     const previous = this.lastDispatchAt.get(key)
     if (previous !== undefined && now - previous < COMMAND_RATE_LIMIT_MS) return { ok: false, error: 'rate_limited' }

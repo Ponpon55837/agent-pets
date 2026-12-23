@@ -1,4 +1,5 @@
 // 通知的受理與泡泡投遞；正規化、限流去重、鈴鐺紀錄在 plugin-feed/。
+import { readClock } from './read-clock.ts'
 import { randomUUID } from 'node:crypto'
 import { PluginFeedQueue, type PluginFeedQueueEntry } from './plugin-feed-queue.ts'
 import type { PluginFeedItem, PluginLocalizedText } from '#shared/types/plugin.ts'
@@ -52,7 +53,7 @@ export class PluginFeedController {
   }
 
   submit(pluginId: string, input: unknown): PluginFeedSubmitResult {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || !isPluginId(pluginId)) return { accepted: false, error: 'invalid_request' }
     this.observeVisibility(now)
 
@@ -105,7 +106,7 @@ export class PluginFeedController {
   }
 
   addSystemNotification(pluginId: unknown, pluginName: unknown, title: unknown, body: unknown): boolean {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || !isPluginId(pluginId)) return false
     const name = normalizeLocalizedName(pluginName)
     const safeTitle = normalizePresentationMessage(title)
@@ -131,7 +132,7 @@ export class PluginFeedController {
 
   // Shares the same budget with non-feed RPCs such as reactions.
   consumeRateLimit(pluginId: string): PluginFeedRateResult {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || !isPluginId(pluginId)) return { allowed: false, error: 'disabled' }
     const global = this.readGlobalState()
     const plugin = this.readPluginState(pluginId)
@@ -145,12 +146,12 @@ export class PluginFeedController {
   }
 
   onVisibilityChanged(): void {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now !== null) this.observeVisibility(now)
   }
 
   complete(itemId: unknown): boolean {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now === null || typeof itemId !== 'string') return false
     this.observeVisibility(now)
     const previousActiveId = this.activeId
@@ -166,7 +167,7 @@ export class PluginFeedController {
   }
 
   getQueueDepth(): number {
-    const now = this.readNow()
+    const now = readClock(this.now)
     if (now !== null) {
       const previousActiveId = this.activeId
       this.discardExpiredQueue(now)
@@ -193,15 +194,6 @@ export class PluginFeedController {
 
   unreadCount(pluginId?: string): number {
     return this.center.unreadCount(pluginId)
-  }
-
-  private readNow(): number | null {
-    try {
-      const now = this.now()
-      return Number.isSafeInteger(now) && now >= 0 ? now : null
-    } catch {
-      return null
-    }
   }
 
   private readVisibility(): boolean {

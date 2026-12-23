@@ -1,3 +1,4 @@
+import { readClock } from './read-clock.ts'
 import { isIP } from 'node:net'
 import { isValidPluginNetworkHost } from './plugin-manifest.ts'
 import { SlidingWindowLimiter } from './sliding-window-limiter.ts'
@@ -52,7 +53,7 @@ export class PluginHostGrantController {
       return { ok: false, error: 'invalid_request' }
     }
     if (grantedHosts.some(item => item.toLowerCase() === host)) return { ok: true, host, alreadyGranted: true }
-    const now = this.safeNow()
+    const now = readClock(this.now)
     if (now === null) return { ok: false, error: 'invalid_request' }
     const key = `${pluginId}\u0000${host}`
     const denied = this.deniedUntil.get(key)
@@ -73,7 +74,7 @@ export class PluginHostGrantController {
     const key = `${pluginId}\u0000${host}`
     this.pending.delete(key)
     if (!granted) {
-      const now = this.safeNow()
+      const now = readClock(this.now)
       if (now !== null) this.deniedUntil.set(key, now + PLUGIN_HOST_DENIAL_COOLDOWN_MS)
     }
   }
@@ -85,15 +86,6 @@ export class PluginHostGrantController {
     }
     for (const key of this.pending) {
       if (key.startsWith(`${pluginId}\u0000`)) this.pending.delete(key)
-    }
-  }
-
-  private safeNow(): number | null {
-    try {
-      const value = this.now()
-      return Number.isSafeInteger(value) && value >= 0 ? value : null
-    } catch {
-      return null
     }
   }
 }

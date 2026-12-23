@@ -1,3 +1,4 @@
+import { readClock } from './read-clock.ts'
 import type { PluginBadgeTone, PluginBadgeView } from '#shared/types/plugin.ts'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
 import { normalizePresentationMessage } from './presentation-controller.ts'
@@ -62,9 +63,8 @@ export class PluginBadgeController {
     if (!context.contributesBadge) return { ok: false, error: 'not_permitted' }
     const badge = rawBadge === null ? null : normalizeBadge(rawBadge)
     if (rawBadge !== null && !badge) return { ok: false, error: 'invalid_request' }
-    let now: number
-    try { now = this.now() } catch { return { ok: false, error: 'disabled' } }
-    if (!Number.isSafeInteger(now) || now < 0) return { ok: false, error: 'disabled' }
+    const now = readClock(this.now)
+    if (now === null) return { ok: false, error: 'disabled' }
     const previous = this.lastUpdateAt.get(pluginId)
     if (previous !== undefined && now - previous < PLUGIN_BADGE_RATE_LIMIT_MS) {
       return { ok: false, error: 'rate_limited' }

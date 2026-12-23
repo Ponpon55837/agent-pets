@@ -1,3 +1,4 @@
+import { readClock } from './read-clock.ts'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import type { PluginErrorCode } from '#shared/types/plugin-errors.ts'
@@ -282,7 +283,7 @@ export class PluginNetworkClient {
       || !Number.isSafeInteger(limits.requestsPerMinute) || limits.requestsPerMinute < 1) {
       return { ok: false, error: 'disabled' }
     }
-    const now = this.safeNow()
+    const now = readClock(this.dependencies.now)
     if (now === null) return { ok: false, error: 'disabled' }
     let limiter = this.requestTimes.get(pluginId)
     if (!limiter) {
@@ -349,15 +350,6 @@ export class PluginNetworkClient {
     } finally {
       clearTimeout(timeout)
       controller.signal.removeEventListener('abort', onAbort)
-    }
-  }
-
-  private safeNow(): number | null {
-    try {
-      const value = this.dependencies.now()
-      return Number.isSafeInteger(value) && value >= 0 ? value : null
-    } catch {
-      return null
     }
   }
 }
