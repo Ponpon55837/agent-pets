@@ -13,6 +13,7 @@ import type { AchievementSnapshot, AchievementUnlock } from '#shared/types/achie
 import { setLocale as applyLocale } from '#src/i18n.ts'
 import { STORAGE_KEYS } from '#src/utils/storage-keys.ts'
 import { listenStorageSync, syncOn } from '#src/utils/local-storage.ts'
+import { followBackend } from '#src/utils/async-refresh.ts'
 import { EDGE_HOVER_EXPAND_MS } from '#src/utils/pet-edge.ts'
 import { HIT_DILATE_PX, decidePassthrough, hasOpaquePixel } from '#src/utils/pet-hit-test.ts'
 import { PET_CELL_WIDTH } from '#shared/types/pet-atlas.ts'
@@ -322,20 +323,15 @@ onMounted(() => {
       store.handlePluginFeedItem(item)
     })
   }
-  if (electronAPI?.onPluginFeedUnreadCount) {
-    cleanupPluginFeedUnreadCount = electronAPI.onPluginFeedUnreadCount((count: unknown) => {
-      store.setPluginFeedUnreadCount(count)
-    })
-  }
+  cleanupPluginFeedUnreadCount = followBackend<unknown>({
+    subscribe: apply => electronAPI?.onPluginFeedUnreadCount?.(apply),
+    load: () => electronAPI?.getPluginFeedUnreadCount?.(),
+    apply: count => store.setPluginFeedUnreadCount(count),
+  })
   if (electronAPI?.onPluginSkinsChanged) {
     cleanupPluginSkinsChanged = electronAPI.onPluginSkinsChanged((removedPetIds: unknown) => {
       void store.handlePluginSkinsChanged(removedPetIds)
     })
-  }
-  if (electronAPI?.getPluginFeedUnreadCount) {
-    void electronAPI.getPluginFeedUnreadCount()
-      .then((count: unknown) => store.setPluginFeedUnreadCount(count))
-      .catch(() => {})
   }
   if (electronAPI?.getOnboardingState) {
     void maybeStartOnboarding().then((needed) => {
