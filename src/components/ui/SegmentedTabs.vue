@@ -46,19 +46,25 @@ const { onKeydown } = useRovingTabs({
   display: flex;
   gap: var(--space-1);
   padding: var(--space-1);
+  overflow-x: auto;
   border-radius: var(--radius-pill);
   background: var(--surface-sunken);
+  scrollbar-width: none;
+}
+
+.segmented::-webkit-scrollbar {
+  display: none;
 }
 
 .segment {
   display: inline-flex;
-  min-width: 0;
+  min-width: max-content;
   min-height: 32px;
   flex: 1 1 0;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1);
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -87,8 +93,6 @@ const { onKeydown } = useRovingTabs({
 }
 
 .segment-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

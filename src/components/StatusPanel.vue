@@ -197,7 +197,7 @@ watch(() => [store.panelView, store.panelOpenCount] as const, ([view]) => {
   if (view === 'sessions') void pluginTabs.refresh()
 })
 
-watch(() => store.panelOpenCount, async () => {
+watch(() => [store.panelOpenCount, store.panelView], async () => {
   await nextTick()
   if (hasOpenDialog()) return
   const target = store.panelView === 'settings'
@@ -274,7 +274,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <template v-if="store.panelView === 'sessions'">
+      <div v-if="store.panelView === 'sessions'" class="dashboard">
         <ServerHealthBanner />
         <InlinePermissionCard
           v-if="store.permissionRequest"
@@ -314,7 +314,7 @@ onUnmounted(() => {
           @open-detail="openPluginTabSettings($event, 'overview')"
           @open-themes="openPluginTabSettings($event, 'themes')"
         />
-      </template>
+      </div>
 
       <SettingsPage v-else v-model:group="settingsGroup" :requested-plugin-id="requestedPluginViewId" :requested-plugin-nonce="pluginViewRequestNonce" />
       <PanelThemeEditor v-if="panelThemeEditorRequest" :key="panelThemeEditorRequest.nonce" :request="panelThemeEditorRequest" @close="closePanelThemeEditor()" />
