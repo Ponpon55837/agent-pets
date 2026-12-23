@@ -56,7 +56,10 @@ const RULE_BY_EVENT: ReadonlyMap<string, TurnRule> = new Map<string, TurnRule>([
   ['PreCompact/thinking', {}],
   ['PostCompact/thinking', {}],
   ['PostCompact/idle', {}],
+  ['session.aborted/idle', RULE_BY_OUTCOME.cancelled],
 ])
+// 子代理做事不是使用者的回合，只代表進行中的回合還在動。
+const SUBAGENT_RULE: TurnRule = {}
 
 interface SessionTurns {
   agent: PluginTurn['agent']
@@ -147,7 +150,7 @@ export function createTurnLedger({ now, onChanged }: TurnLedgerDeps): TurnLedger
   return {
     record(event) {
       if (isIntegrationTestEvent(event) || event.sessionId === 'unknown') return
-      const rule = RULE_BY_EVENT.get(`${event.originalEvent}/${event.state}`) ?? RULE_BY_STATE.get(event.state)
+      const rule = event.subagent ? SUBAGENT_RULE : RULE_BY_EVENT.get(`${event.originalEvent}/${event.state}`) ?? RULE_BY_STATE.get(event.state)
       if (!rule) return
       const previousSeq = latestSeq
       const session = sessionFor(event)

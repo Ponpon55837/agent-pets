@@ -71,7 +71,7 @@ test('a fetch caused by a plugin is recorded and shown like any other, and only 
   assert.deepEqual([h.recorded.length, h.events], [1, ['broadcast', 'fresh']])
   await h.read()
   await h.readings.read()
-  assert.deepEqual(h.events, ['broadcast', 'fresh', 'broadcast'])
+  assert.deepEqual([h.recorded.length, h.events], [1, ['broadcast', 'fresh']])
 })
 
 test('a history failure is logged and does not lose the reading', async () => {

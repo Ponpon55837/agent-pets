@@ -6,14 +6,14 @@ const MODEL_WORDS: ReadonlySet<string> = new Set([
   'gpt', 'codex', 'o1', 'o3', 'o4', '4o',
   'gemini', 'flash',
   'max', 'mini', 'nano', 'pro', 'lite', 'turbo',
-  'preview', 'latest', 'chat', 'thinking', 'instruct',
+  'preview', 'latest', 'chat', 'thinking', 'instruct', 'spark', 'deep', 'research', 'oss', '20b', '120b',
 ])
 
 const MAX_PUBLIC_MODEL_LENGTH = 48
-// 限制數字段的數量，電話或帳號不能拆成一串兩位數混過去。
-const MAX_VERSION_SEGMENTS = 3
+// 限制版本的總位數，電話或帳號不能拆成一串兩位數混過去。
+const MAX_VERSION_DIGITS = 4
 const VERSION = /^\d{1,2}(?:\.\d{1,2})?$/
-const DATE = /-(\d{4})(-?)(\d{2})\2(\d{2})(?=-|$)/
+const DATE = /-(20[2-9]\d)(-?)(\d{2})\2(\d{2})(?=-|$)/
 
 export function publicModel(name: string): string {
   if (name === '') return 'unknown'
@@ -22,10 +22,12 @@ export function publicModel(name: string): string {
   const date = DATE.exec(name)
   if (date && calendarDayNumber(`${date[1]}-${date[3]}-${date[4]}`) === null) return 'other'
   const segments = (date ? name.replace(DATE, '') : name).split('-')
-  let versions = 0
+  if (!segments.some(segment => MODEL_WORDS.has(segment))) return 'other'
+  let digits = 0
   for (const segment of segments) {
     if (MODEL_WORDS.has(segment)) continue
-    if (!VERSION.test(segment) || ++versions > MAX_VERSION_SEGMENTS) return 'other'
+    digits += segment.replace('.', '').length
+    if (!VERSION.test(segment) || digits > MAX_VERSION_DIGITS) return 'other'
   }
   return name
 }

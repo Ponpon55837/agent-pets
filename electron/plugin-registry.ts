@@ -1,4 +1,4 @@
-import { newDataEgress } from '#shared/utils/plugin-host-data.ts'
+import { inheritsStoredData, newDataEgress } from '#shared/utils/plugin-host-data.ts'
 import { readClock } from './read-clock.ts'
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
@@ -345,7 +345,8 @@ export class PluginRegistry {
       : []
     const addedPermissions = requestedPermissions.filter(value => !grantedPermissions.includes(value))
     const storedData = path.join(this.pluginsDirectory, manifest.id, pluginStorageDirectoryName(manifest), 'storage.json')
-    const dataEgress = newDataEgress(requestedPermissions, grantedPermissions, fs.existsSync(storedData))
+    const hasStoredData = inheritsStoredData(requestedPermissions, grantedPermissions) || fs.existsSync(storedData)
+    const dataEgress = newDataEgress(requestedPermissions, grantedPermissions, hasStoredData)
     const trustedFingerprint = trustedKeyOf(existing)
     const signatureChange = developerMode
       ? 'developer-unverified'

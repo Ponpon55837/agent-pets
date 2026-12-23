@@ -456,6 +456,7 @@ async function main() {
     timestamp: Date.now(),
     toolName,
     host: hostHints(),
+    subagent: agentScope(payload) !== 'main' || undefined,
   }
 
   const isClaude = source.startsWith('claude')

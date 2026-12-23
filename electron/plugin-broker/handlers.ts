@@ -4,13 +4,12 @@ import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
 import { clonePluginThemeSnapshot } from '#shared/types/plugin-theme.ts'
 import { isValidPetId } from '#shared/utils/pet-id.ts'
 import { isRecord } from '#shared/utils/value-guards.ts'
-import { KeyedLimiter } from '../keyed-limiter.ts'
+import type { KeyedLimiter } from '../keyed-limiter.ts'
 import type { PluginPanelApiMethod, PluginPanelOnlyMethod } from '../plugin-panel-view-bridge.ts'
 import type { PluginBrokerRecords } from './records.ts'
 import type { PluginStorageStore } from './storage.ts'
 import type { PluginBrokerContext, PluginBrokerLogEntry, PluginBrokerOptions, PluginReactionRequest } from './types.ts'
 
-export const PLUGIN_DATA_READS_PER_MINUTE = 30
 
 export type BrokerMethodHandler = (pluginId: string, context: PluginBrokerContext, args: unknown[], method: string) => unknown
 
@@ -40,8 +39,8 @@ export function createBrokerHandlers(
   deps: PluginBrokerOptions,
   storage: PluginStorageStore,
   records: PluginBrokerRecords,
+  dataReads: Readonly<Record<PluginDataTopic, KeyedLimiter>>,
 ): Readonly<Record<string, BrokerMethodHandler>> {
-  const dataReads = new KeyedLimiter(60_000, PLUGIN_DATA_READS_PER_MINUTE)
   const log: BrokerMethodHandler = (pluginId, _context, args, method) => {
     if (args.length !== 1 || !Array.isArray(args[0]) || args[0].length > 32) return { ok: false, error: 'invalid_request' }
     const level = method.slice('log.'.length) as PluginBrokerLogEntry['level']
@@ -54,7 +53,7 @@ export function createBrokerHandlers(
       if (context.manifest.permissions[topic] !== true) return { ok: false, error: 'not_permitted' }
       if (given.length < args.min || given.length > args.max) return { ok: false, error: 'invalid_request' }
       if (!deps.onDataRead) return { ok: false, error: 'disabled' }
-      if (!dataReads.consume(`${pluginId}:${topic}`, now())) return { ok: false, error: 'rate_limited' }
+      if (!dataReads[topic].consume(pluginId, now())) return { ok: false, error: 'rate_limited' }
       return deps.onDataRead(topic, given[0])
     }
   }

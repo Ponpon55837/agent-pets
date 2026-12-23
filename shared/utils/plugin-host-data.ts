@@ -28,7 +28,27 @@ export function readsIsolatedHostData(permissions: HostDataPermissions): boolean
   return hostDataKindsOf(permissions).some(kind => PLUGIN_HOST_DATA[kind].isolated)
 }
 
+const unitReads = (unit: string, kind: PluginHostDataKind) => unit === kind || unit.startsWith(`${kind}:`)
+
+/**
+ * 新版本接手舊版本的儲存資料：兩版都有 storage，且同屬隔離或同屬不隔離（目錄才相同）。
+ * 只看授權就能判斷；磁碟上的檔案會晚一秒才寫入，計畫建立後也還會變。
+ */
+export function inheritsStoredData(next: readonly string[], previous: readonly string[]): boolean {
+  const isolated = (units: readonly string[]) => PLUGIN_HOST_DATA_KINDS
+    .some(kind => PLUGIN_HOST_DATA[kind].isolated && units.some(unit => unitReads(unit, kind)))
+  return next.includes('storage') && previous.includes('storage') && isolated(next) === isolated(previous)
+}
+
 export type PluginEgressSource = PluginHostDataKind | 'stored'
+
+/** 插件拿得到的資料；引數是 `grantedPermissionUnits()` 的授權單位。 */
+export function egressSourcesOf(units: readonly string[], hasStoredData: boolean): PluginEgressSource[] {
+  return [
+    ...PLUGIN_HOST_DATA_KINDS.filter(kind => units.some(unit => unitReads(unit, kind))),
+    ...hasStoredData && units.includes('storage') ? ['stored' as const] : [],
+  ]
+}
 
 const DATA_NAMES: Readonly<Record<PluginEgressSource, TranslationKey>> = {
   agentStatus: 'plugins.dataAgentStatus',
@@ -52,7 +72,7 @@ export interface PluginDataEgress {
   /** `stored` 是同一個插件先前寫下、還留著的資料。 */
   data: PluginEgressSource[]
   hosts: string[]
-  /** 使用者之後還能核准任何網站。 */
+  /** 使用者已經或之後還能核准任何網站。 */
   anySite: boolean
 }
 
@@ -70,14 +90,10 @@ function detailsOf(units: readonly string[], kinds: readonly string[]): string[]
  * 首次安裝時舊的是空的，全部都算新的。
  */
 export function newDataEgress(next: readonly string[], previous: readonly string[], hasStoredData: boolean): PluginDataEgress | null {
-  const sourcesOf = (units: readonly string[]): PluginEgressSource[] => [
-    ...PLUGIN_HOST_DATA_KINDS.filter(kind => units.some(unit => unit === kind || unit.startsWith(`${kind}:`))),
-    ...hasStoredData && units.includes('storage') ? ['stored' as const] : [],
-  ]
   const destinationsOf = (units: readonly string[]) => detailsOf(units, ['network', 'links'])
-  const oldSources = sourcesOf(previous)
+  const oldSources = egressSourcesOf(previous, hasStoredData)
   const oldDestinations = destinationsOf(previous)
-  const pairs = sourcesOf(next).flatMap(source => destinationsOf(next)
+  const pairs = egressSourcesOf(next, hasStoredData).flatMap(source => destinationsOf(next)
     .filter(destination => !oldSources.includes(source) || !oldDestinations.includes(destination))
     .map(destination => ({ source, destination })))
   if (pairs.length === 0) return null

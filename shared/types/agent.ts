@@ -44,6 +44,8 @@ export interface AgentStatusEvent {
   permissionNotice?: PermissionNotice
   /** 只允許白名單 id。 */
   host?: AgentHost
+  /** 子代理送的事件；它可能用主代理的 session id，也可能晚於主回合結束。 */
+  subagent?: true
 }
 
 export interface AgentSession {

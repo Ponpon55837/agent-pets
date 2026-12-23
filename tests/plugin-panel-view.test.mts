@@ -646,6 +646,19 @@ test('theme changes reach only the open panel page, and theme.get is allowed for
   assert.equal(fake.sentMessages.length, 1)
 })
 
+test('data and locale changes reach only the open page of the right plugin', async () => {
+  const fake = fakeController()
+  fake.controller.notifyDataChanged('sample-plugin', 'usage')
+  fake.controller.notifyLocaleChanged('en-US')
+  assert.deepEqual(fake.sentMessages, [], 'no page open')
+  await fake.controller.open({ pluginId: 'sample-plugin', entry: 'ui/index.html', storageDirectory: 'data', revision: '1.0.0:1', openToken: 1, bounds: initialBounds })
+  fake.controller.notifyDataChanged('other-plugin', 'usage')
+  assert.deepEqual(fake.sentMessages, [], 'another plugin')
+  fake.controller.notifyDataChanged('sample-plugin', 'usage')
+  fake.controller.notifyLocaleChanged('en-US')
+  assert.deepEqual(fake.sentMessages, ['usage', 'en-US'])
+})
+
 test('the initial theme snapshot is returned only to the open panel page', async () => {
   const fake = fakeController()
   assert.equal(fake.controller.initialTheme({}), null, 'no page open')

@@ -95,7 +95,7 @@ const expected = (records: readonly HistoryTokenUsageRecord[], include: (value: 
     input: value.input!, output: value.output!, cacheRead: value.cacheRead!, cacheWrite: value.cacheWrite!,
   })))
 
-test('day and hour rows conserve the stored totals, including corrections and any split point', t => {
+test('day and hour rows conserve the stored totals, including corrections and any whole-hour split', t => {
   for (let seed = 1; seed <= 12; seed += 1) {
     const { database, store, reader, clock } = setup(t)
     const start = clock.now - 5 * DAY
@@ -104,14 +104,16 @@ test('day and hour rows conserve the stored totals, including corrections and an
     for (let round = 0; round < 8; round += 1) {
       const from = start - 2 * HOUR + random.int(3 * DAY)
       const to = from + 1 + random.int(PLUGIN_USAGE_MAX_HOURS * HOUR)
-      const at = from + 1 + random.int(Math.max(1, to - from - 1))
+      const [firstHour, endHour] = [Math.floor(from / HOUR) * HOUR, Math.ceil(to / HOUR) * HOUR]
+      const at = firstHour + random.int(Math.ceil((endHour - firstHour) / HOUR)) * HOUR
       const hourRows = ok(reader, { grain: 'hour', from, to }).rows
       const whole = sum(hourRows)
       const context = `seed ${seed} round ${round} [${from}, ${at}, ${to})`
-      for (const row of hourRows) assert.ok('startAt' in row && row.startAt >= from - from % HOUR && row.startAt < to, context)
-      assert.deepEqual(whole, sqlSum(database, "events WHERE type = 'agent.token_usage' AND occurred_at >= ? AND occurred_at < ?", from, to), context)
-      assert.deepEqual(whole, expected(records, value => value.occurredAt >= from && value.occurredAt < to), context)
-      if (at < to) {
+      for (const row of hourRows) assert.ok('startAt' in row && row.startAt >= firstHour && row.startAt < to, context)
+      assert.deepEqual(whole, sqlSum(database, "events WHERE type = 'agent.token_usage' AND occurred_at >= ? AND occurred_at < ?", firstHour, endHour), context)
+      assert.deepEqual(whole, expected(records, value => value.occurredAt >= firstHour && value.occurredAt < endHour), context)
+      assert.equal(ok(reader, { grain: 'hour', from: firstHour, to: endHour }).rows, hourRows, 'same hours, same cached rows')
+      if (at > from) {
         assert.deepEqual(sum([
           ...ok(reader, { grain: 'hour', from, to: at }).rows,
           ...ok(reader, { grain: 'hour', from: at, to }).rows,
@@ -325,12 +327,13 @@ test('only names made entirely of public vocabulary pass', () => {
   for (const name of [
     'claude-opus-4-1-20250805', 'gpt-5.1-codex-max', 'o4-mini', 'claude-sonnet-4-5', 'claude-3-5-haiku-latest',
     'claude-opus-4-5', 'claude-sonnet-4-5-20250929', 'claude-haiku-4-5', 'gpt-5', 'gpt-5-codex', 'gpt-5.1',
-    'gpt-5.1-codex', 'gemini-2.5-pro', 'opus', 'sonnet', 'gpt-4o-2024-08-06', 'gpt-4o-mini',
+    'gpt-5.1-codex', 'gemini-2.5-pro', 'opus', 'sonnet', 'gpt-4o-2024-08-06', 'gpt-4o-mini', 'gpt-5.3-codex-spark', 'gpt-oss-120b', 'o4-mini-deep-research',
   ]) assert.equal(publicModel(name), name)
   for (const name of [
     'claude-opus-4-8005551234', 'acme-gpt-5', 'ft:gpt-4o:acme', 'gpt-5-alice', 'openai/gpt-5', 'claude@acme',
     'gpt 5', 'gpt-5-', '-gpt', 'gpt--5', 'GPT-5', 'gpt-123', 'gpt-1.2.3', 'gpt-20250230', 'gpt-2025-13-01',
-    'gpt-20250101-20250102', 'gpt-12-34-56-78', `gpt${'-mini'.repeat(20)}`,
+    'gpt-20250101-20250102', 'gpt-12-34-56-78', '09.12-34.56-78.90',
+    'claude-09.12-34.56-78.90-20250101', 'gpt-12-34-5', 'claude-19870412', '4-5', '20250101', `gpt${'-mini'.repeat(20)}`,
   ]) assert.equal(publicModel(name), 'other', name)
   assert.equal(publicModel(''), 'unknown')
 })

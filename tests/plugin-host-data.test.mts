@@ -96,3 +96,25 @@ test('data kept from an earlier install counts when the plugin comes back with n
   assert.deepEqual(back.dataEgress, { data: ['stored'], hosts: ['a.example'], anySite: false })
   assert.deepEqual(installAcknowledgementReasons(back), ['data-egress'])
 })
+
+test('data an installed version may already have stored counts even before it reaches the disk', t => {
+  const network = { hosts: ['a.example'] }
+  const local = { localPorts: { list: true } }
+  for (const [previous, next, data] of [
+    [{ storage: true, usage: true }, { storage: true, network }, ['stored']],
+    [{ storage: true }, { storage: true, usage: true, network }, ['usage', 'stored']],
+    [{ usage: true }, { storage: true, network }, undefined],
+    [{ storage: true, usage: true }, { network }, undefined],
+    // 換了儲存目錄，讀不到舊資料。
+    [{ storage: true, ...local }, { storage: true, network }, undefined],
+  ] as Array<[Permissions, Permissions, string[] | undefined]>) {
+    const registry = new PluginRegistry(tempDirectory(t, 'plugin-egress-'))
+    const plan = (permissions: Permissions, version: string) => {
+      const result = registry.planInstall(pluginArchive({ ...MANIFEST, version, permissions }, { 'main.js': '' }))
+      if (!result.ok) throw new Error(result.error)
+      return result.value
+    }
+    assert.equal(registry.install(plan(previous, '1.0.0').token).ok, true)
+    assert.deepEqual(plan(next, '2.0.0').dataEgress?.data, data, JSON.stringify({ previous, next }))
+  }
+})

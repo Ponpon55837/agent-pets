@@ -28,6 +28,8 @@ const permissionTokenPath = path.join(os.homedir(), '${DEPLOY_DIR_NAME}', '${DEP
 const MAX_SESSION_STATES = 200;
 const RESULT_REPEAT_MS = 4000;
 const sessionStates = new Map();
+const MAX_CHILD_SESSIONS = 200;
+const childSessions = new Set();
 const activePermissions = new Map();
 const decisionResults = new Map();
 
@@ -98,7 +100,15 @@ function sendEvent(sessionId, state, toolName, originalEvent, projectPath) {
     originalEvent,
     project: projectPath,
     host: HOST_HINTS,
+    subagent: childSessions.has(sessionId) || undefined,
   });
+}
+
+function rememberChildSession(info) {
+  if (!info || !info.id || !info.parentID) return;
+  childSessions.delete(info.id);
+  childSessions.add(info.id);
+  if (childSessions.size > MAX_CHILD_SESSIONS) childSessions.delete(childSessions.values().next().value);
 }
 
 function setState(sessionId, state, toolName, originalEvent, projectPath) {
@@ -264,7 +274,16 @@ const DesktopPetPlugin = async ({ client, project, directory }) => {
         setState(sessionId, 'idle', undefined, event.type, projectPath);
         break;
       case 'session.error':
-        setState(sessionId, 'error', undefined, event.type, projectPath);
+        // The user pressed stop: not a failure, and not a finished turn either.
+        if (event.properties.error && event.properties.error.name === 'MessageAbortedError') {
+          setState(sessionId, 'idle', undefined, 'session.aborted', projectPath);
+        } else {
+          setState(sessionId, 'error', undefined, event.type, projectPath);
+        }
+        break;
+      case 'session.created':
+      case 'session.updated':
+        rememberChildSession(event.properties.info);
         break;
       case 'permission.updated':
       case 'permission.asked':

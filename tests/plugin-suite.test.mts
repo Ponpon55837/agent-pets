@@ -147,7 +147,7 @@ test('a host is granted only when the manifest allows asking and the user agrees
 })
 
 test('asking for a new site says which readable data could reach it', async t => {
-  for (const [permissions, detail] of [[{}, undefined], [{ usage: true, turns: true }, 'pluginNetworkRequestData']] as const) {
+  for (const [permissions, detail] of [[{}, undefined], [{ usage: true, turns: true }, 'pluginNetworkRequestData'], [{ storage: true }, 'pluginNetworkRequestData']] as const) {
     const h = await setup(t, { ...permissions, network: { hosts: ['api.example.com'], userGranted: true } })
     await h.rpc('net.requestHost', 'other.example.com', 'why')
     assert.equal(h.dialogs[0].options.detail, detail)

@@ -1,4 +1,5 @@
-import { hostDataKindsOf, hostDataNames } from '#shared/utils/plugin-host-data.ts'
+import { egressSourcesOf, hostDataNames } from '#shared/utils/plugin-host-data.ts'
+import { grantedPermissionUnits } from '#shared/utils/plugin-permission-units.ts'
 import type { PluginDataTopic } from '#shared/types/plugin-data.ts'
 import { e2eFixtures } from '../e2e-fixtures.ts'
 import { randomUUID } from 'node:crypto'
@@ -169,7 +170,7 @@ function createHostRequest(deps: PluginSuiteDeps): RequestHost {
     }
     try {
       const name = context.manifest.name[deps.locale.value]
-      const readable = hostDataKindsOf(context.manifest.permissions)
+      const readable = egressSourcesOf(grantedPermissionUnits(context.manifest), true)
       const { response } = await askUser(deps, {
         type: 'question',
         title: deps.translate('pluginNetworkRequestTitle'),

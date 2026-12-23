@@ -106,7 +106,7 @@
   "plugins.ackReasonSecrets": "This update adds permission to read secrets.",
   "plugins.ackReasonTerminate": "This plugin asks for permission to end programs; you are asked again before each one.",
   "plugins.ackReasonEgress": "Data it can read ({data}) may be sent to {hosts}.",
-  "plugins.egressAnySite": "any site you allow later",
+  "plugins.egressAnySite": "any site you have allowed or allow later",
   "plugins.dataAgentStatus": "agent status",
   "plugins.dataUsage": "token usage",
   "plugins.dataQuota": "quota",

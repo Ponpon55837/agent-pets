@@ -18,7 +18,7 @@ export const PLUGIN_TURN_LIMIT = 100
 export type PluginUsageQuery =
   /** 本地日期 YYYY-MM-DD，含頭尾。 */
   | { grain: 'day', from: string, to: string }
-  /** epoch 毫秒，半開區間 [from, to)。 */
+  /** epoch 毫秒；回傳和半開區間 [from, to) 有重疊的每個整點小時，各為整小時的合計。 */
   | { grain: 'hour', from: number, to: number }
 
 export interface PluginUsageTokens {

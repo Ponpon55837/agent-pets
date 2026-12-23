@@ -153,3 +153,27 @@ test('the OpenCode plugin remembers a bounded number of sessions and forgets the
   })
   assert.deepEqual(states(sent).slice(200), ['one-more:thinking', 'forgotten:thinking'])
 })
+
+test('stopping an OpenCode turn is not reported as an error', async () => {
+  const sent = await runPlugin(async hooks => {
+    await hooks.event(busy('a'))
+    await hooks.event({ event: { type: 'session.error', properties: { sessionID: 'a', error: { name: 'MessageAbortedError', data: { message: 'x' } } } } })
+    await hooks.event(idle('a'))
+    await hooks.event({ event: { type: 'session.error', properties: { sessionID: 'b', error: { name: 'UnknownError' } } } })
+  })
+  assert.deepEqual(sent.map(({ body }) => `${body.sessionId}:${body.state}:${body.originalEvent}`), [
+    'a:thinking:session.status', 'a:idle:session.aborted', 'b:error:session.error',
+  ])
+})
+
+test('OpenCode child sessions are marked as subagents', async () => {
+  const session = (type: string, info: unknown) => ({ event: { type, properties: { info } } })
+  const sent = await runPlugin(async hooks => {
+    await hooks.event(session('session.created', { id: 'main' }))
+    await hooks.event(session('session.created', { id: 'child', parentID: 'main' }))
+    await hooks.event(session('session.updated', { id: 'resumed', parentID: 'main' }))
+    await hooks.event(session('session.updated', undefined))
+    for (const id of ['main', 'child', 'resumed']) await hooks.event(busy(id))
+  })
+  assert.deepEqual(sent.map(({ body }) => [body.sessionId, body.subagent]), [['main', undefined], ['child', true], ['resumed', true]])
+})

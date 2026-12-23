@@ -15,17 +15,17 @@ const EVENT_TOKEN = 'e'.repeat(64)
 
 type HookPayload = Record<string, unknown>
 
-async function sentState(
+async function sentEvent(
   t: TestContext, source: string,
   payloadOrFactory: HookPayload | ((home: string) => HookPayload),
   extraEnv: Record<string, string> = {},
-): Promise<string | null> {
-  const states: string[] = []
+): Promise<Record<string, unknown> | null> {
+  const events: Record<string, unknown>[] = []
   const server: Server = createServer((request, response) => {
     const chunks: Buffer[] = []
     request.on('data', chunk => chunks.push(Buffer.from(chunk)))
     request.on('end', () => {
-      states.push(JSON.parse(Buffer.concat(chunks).toString('utf8')).state)
+      events.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
       response.writeHead(204)
       response.end()
     })
@@ -48,11 +48,15 @@ async function sentState(
       child.on('exit', () => resolve())
       child.stdin.end(JSON.stringify({ session_id: 'mapping-session', cwd: '/tmp/mapping', ...payload }))
     })
-    return states[0] ?? null
+    return events[0] ?? null
   } finally {
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
+}
+
+async function sentState(...args: Parameters<typeof sentEvent>): Promise<unknown> {
+  return (await sentEvent(...args))?.state ?? null
 }
 
 const cases: Array<[string, Record<string, unknown>, string | null]> = [
@@ -87,6 +91,13 @@ for (const [name, payload, expected] of cases) {
     assert.equal(await sentState(t, 'claude', payload), expected)
   })
 }
+
+test('events from a subagent say so', async t => {
+  const event = (extra: HookPayload) => sentEvent(t, 'claude', { hook_event_name: 'PreToolUse', tool_name: 'Bash', ...extra })
+  assert.equal((await event({ agent_id: 'sub-1' }))?.subagent, true)
+  assert.equal((await event({ agent_id: '' }))?.subagent, undefined)
+  assert.equal((await event({}))?.subagent, undefined)
+})
 
 test('codex SessionStart after a compaction is ignored the same way', async (t) => {
   assert.equal(await sentState(t, 'codex', { hook_event_name: 'SessionStart', source: 'compact' }), null)

@@ -387,3 +387,28 @@ for (const seed of [1, 2, 3, 4, 5, 6]) {
     }
   })
 }
+
+test('subagent work is never a turn of its own, and keeps the running turn alive', () => {
+  const h = harness()
+  const subagent = { subagent: true } as const
+  h.send(0, 'thinking', 'UserPromptSubmit')
+  h.send(2, 'tool-running', 'PreToolUse', subagent)
+  h.send(3, 'success', 'Stop', subagent)
+  h.send(5, 'success', 'Stop')
+  h.send(20, 'tool-running', 'PreToolUse', subagent)
+  h.send(21, 'thinking', 'PostToolUse', subagent)
+  h.send(60, 'thinking', 'UserPromptSubmit')
+  h.send(65, 'tool-running', 'PreToolUse', subagent)
+  h.send(80, 'thinking', 'UserPromptSubmit')
+  h.send(90, 'success', 'Stop')
+  assert.deepEqual(h.turns(), [['success', 0, 5], ['interrupted', 60, 65], ['success', 80, 90]])
+})
+
+test('OpenCode: a stopped turn is interrupted, and the idle that follows adds nothing', () => {
+  const h = harness(OPENCODE)
+  h.send(0, 'thinking', 'session.status')
+  h.send(8, 'idle', 'session.aborted')
+  h.send(9, 'idle', 'session.idle')
+  h.send(30, 'idle', 'session.aborted')
+  assert.deepEqual(h.turns().map(([outcome, , end]) => [outcome, end]), [['interrupted', 8]])
+})

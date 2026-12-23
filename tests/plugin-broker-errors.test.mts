@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import type { PluginManifest } from '#shared/types/plugin.ts'
 import { PluginBroker } from '../electron/plugin-broker.ts'
-import { PLUGIN_DATA_READS_PER_MINUTE } from '../electron/plugin-broker/handlers.ts'
+import { PLUGIN_DATA_READS_PER_MINUTE } from '../electron/plugin-broker.ts'
 import { PluginFeedController } from '../electron/plugin-feed.ts'
 import { PluginNetworkClient } from '../electron/plugin-net.ts'
 import { checkPanelApiCall } from '../electron/plugin-panel/policy.ts'
@@ -91,6 +91,8 @@ test('host data reads have a budget per topic, and refused calls cost nothing', 
   for (let index = 0; index < PLUGIN_DATA_READS_PER_MINUTE; index += 1) assert.equal(await call('sample', 'quota.get'), 'ok')
   assert.equal(await call('sample', 'quota.get'), 'rate_limited')
   assert.equal(await call('sample', 'usage.list', [{}]), 'ok')
+  instance.removePlugin('sample', false)
+  assert.equal(await call('sample', 'quota.get'), 'ok', 'a reinstalled plugin starts over')
 })
 
 // 面板的檢查在 broker 之前，只看方法與參數個數；權限仍由 broker 或各控制器決定。

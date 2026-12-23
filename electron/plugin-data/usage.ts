@@ -51,7 +51,12 @@ function parseQuery(input: unknown): PluginUsageQuery | null {
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) return null
     const span = (to as number) - (from as number)
     if (span <= 0 || span > PLUGIN_USAGE_MAX_HOURS * HOUR_MS) return null
-    return { grain, from: from as number, to: to as number }
+    // 列以整點為單位，所以範圍向外對齊：頭尾那兩小時也回完整的數字，隨時間滑動的查詢在同一小時內是同一個快取鍵。
+    return {
+      grain,
+      from: Math.floor((from as number) / HOUR_MS) * HOUR_MS,
+      to: Math.ceil((to as number) / HOUR_MS) * HOUR_MS,
+    }
   }
   return null
 }

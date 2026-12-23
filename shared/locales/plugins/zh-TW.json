@@ -105,7 +105,7 @@
   "plugins.ackReasonSecrets": "此更新新增了密鑰讀取權限。",
   "plugins.ackReasonTerminate": "此插件要求結束程式的權限；每次結束前都會再向你確認。",
   "plugins.ackReasonEgress": "它讀得到的資料（{data}）可能會送到 {hosts}。",
-  "plugins.egressAnySite": "你之後同意的任何網站",
+  "plugins.egressAnySite": "你同意過或之後同意的任何網站",
   "plugins.dataAgentStatus": "Agent 狀態",
   "plugins.dataUsage": "token 用量",
   "plugins.dataQuota": "額度",
