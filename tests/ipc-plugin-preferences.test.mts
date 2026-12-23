@@ -51,6 +51,7 @@ function fixture() {
       preferences: () => ({ resources: { maxEnabledPlugins: maxEnabled } }) as PluginPreferences,
       markEnabled: id => { calls.push(`order:enabled:${id}`) },
       markDisabled: id => { calls.push(`order:disabled:${id}`) },
+      retire: () => {},
       panelSnapshot: async () => ({ ok: false, error: 'plugin_service_unavailable' }),
     },
     sync: async () => { calls.push('host:sync') },

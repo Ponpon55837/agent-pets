@@ -39,7 +39,7 @@ async function setup(t: TestContext, permissions: PluginManifest['permissions'])
   let alive = true
   const contexts = createPluginContexts({
     stores: () => ({
-      registry: { list: () => state.entries },
+      registry: { read: () => state.entries },
       preferences: { get: () => pluginPreferences({ ...state.plugins }), getPlugin: () => pluginPreference() },
     }),
     versionRoot: (id, version) => join(versions, id, version),

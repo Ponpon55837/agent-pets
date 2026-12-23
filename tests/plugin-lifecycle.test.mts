@@ -204,3 +204,73 @@ test('reinstalling the same version with a new skin image announces it', async t
   assert.equal(app.state.skinChanges, 1)
   assert.notEqual(app.service.contexts.revision(ID), before)
 })
+
+test('a record the registry cannot understand deletes no background image, chosen theme or secret', async t => {
+  const app = await runningWithImage(t)
+  app.suite().secrets.set(ID, 'token', 'mine', ['token'])
+  const file = join(app.root, 'plugins', 'registry.json')
+  const registry = JSON.parse(fs.readFileSync(file, 'utf8')) as { plugins: Record<string, { status: string }> }
+  registry.plugins[ID].status = 'future'
+  fs.writeFileSync(file, JSON.stringify(registry))
+  app.service.dispose()
+  const next = start(app.root)
+  await next.service.start()
+  await next.service.sync()
+  const plan = next.suite().registry.planInstall(archive())
+  assert.ok(plan.ok)
+  assert.equal((await next.service.install(plan.value.token, { permissions: true, signature: true })).ok, true)
+  assert.equal(next.suite().secrets.has(ID, 'token'), true)
+})
+
+test('a registry that disappeared deletes nothing, runs nothing, and a confirmed reinstall recovers', async t => {
+  const app = await runningWithImage(t)
+  app.suite().secrets.set(ID, 'token', 'mine', ['token'])
+  app.service.dispose()
+  fs.rmSync(join(app.root, 'plugins', 'registry.json'))
+  const next = start(app.root)
+  await next.service.start()
+  await next.service.sync()
+  const { slots } = JSON.parse(fs.readFileSync(join(app.root, 'panel-theme.json'), 'utf8')) as { slots: { light: unknown } }
+  assert.deepEqual([app.images(), slots.light], [1, REF])
+  assert.equal(next.service.contexts.all().size, 0)
+  await next.install(archive())
+  assert.equal(next.suite().secrets.has(ID, 'token'), true)
+})
+
+test('a theme file with one entry it does not understand keeps every background image', async t => {
+  const app = await runningWithImage(t)
+  app.service.dispose()
+  const file = join(app.root, 'panel-theme.json')
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as { userImages: Record<string, Record<string, { light: { blur: unknown } }>> }
+  stored.userImages[ID].aurora.light.blur = 'future'
+  fs.writeFileSync(file, JSON.stringify(stored))
+  for (let round = 0; round < 2; round += 1) {
+    const next = start(app.root)
+    await next.service.start()
+    next.suite().themes.setSlot('dark', REF)
+    next.service.dispose()
+    assert.equal(app.images(), 1)
+  }
+})
+
+test('nothing a plugin stores while it is being removed reaches the next installation', async t => {
+  const app = await running(t, archive({ permissions: { storage: true } }))
+  const rpc = (method: string, ...args: unknown[]) => app.suite().broker.handle(ID, { id: 'x', method, args }) as { ok: boolean; error?: string; value?: unknown }
+  const removing = app.service.remove(ID, false)
+  assert.equal(rpc('storage.set', 'key', 'old').error, 'disabled')
+  await removing
+  await app.install(archive({ permissions: { storage: true } }))
+  await app.enable()
+  assert.deepEqual(rpc('storage.get', 'key').value, { found: false, value: null })
+})
+
+test('a dialog that outlived an update does not block later requests for the same host', async t => {
+  const app = await running(t)
+  app.state.duringDialog = async () => {
+    app.state.duringDialog = async () => {}
+    await app.install(archive({ version: '1.1.0' }))
+  }
+  assert.equal((await app.requestHost()).error, 'disabled')
+  assert.equal((await app.requestHost()).ok, true)
+  assert.equal(app.state.dialogs, 2)
+})

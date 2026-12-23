@@ -2,6 +2,7 @@ import { errorMessage } from './error-message.ts'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { pidTimestampTemporaryPath, writeFileAtomicSync } from './storage/atomic-file-write.ts'
+import { readRegularJson, setAsideCorruptFile } from './storage/json-file.ts'
 import type {
   ProjectMcpProjectRecord,
   ProjectMcpRegistrySnapshot,
@@ -67,25 +68,32 @@ function safeStoredEntry(value: unknown): StoredProjectMcpEntry | null {
   return { projectPath: path.resolve(value.projectPath), registeredAt, lastCheckedAt }
 }
 
-function readStoredEntries(filePath: string): StoredProjectMcpEntry[] {
-  if (!fs.existsSync(filePath)) return []
-  const stat = fs.lstatSync(filePath)
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_REGISTRY_BYTES) {
-    throw new Error('Project MCP registry is not a regular file or is too large')
-  }
-  const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown
-  if (!Array.isArray(raw)) throw new Error('Project MCP registry must contain an array')
-  const entries: StoredProjectMcpEntry[] = []
-  for (const value of raw.slice(0, MAX_PROJECTS)) {
-    const entry = safeStoredEntry(value)
-    if (entry && !entries.some(existing => samePath(existing.projectPath, entry.projectPath))) {
-      entries.push(entry)
-    }
-  }
-  return entries
+/** 內容損毀或不是一般檔案；和暫時讀不到不同，可以移開後重建。 */
+class CorruptProjectMcpRegistryError extends Error {}
+
+interface StoredEntries {
+  entries: StoredProjectMcpEntry[]
+  /** 這版看不懂的項目，寫入時原樣留在檔案裡。 */
+  unreadable: unknown[]
 }
 
-function writeStoredEntries(filePath: string, entries: StoredProjectMcpEntry[]): void {
+function readStoredEntries(filePath: string): StoredEntries {
+  const read = readRegularJson(filePath, MAX_REGISTRY_BYTES)
+  if (read.status === 'missing') return { entries: [], unreadable: [] }
+  if (read.status === 'unsafe' && read.error !== undefined) throw read.error
+  if (read.status !== 'ok') throw new CorruptProjectMcpRegistryError('Project MCP registry is not a regular JSON file or is too large')
+  if (!Array.isArray(read.value)) throw new CorruptProjectMcpRegistryError('Project MCP registry must contain an array')
+  const entries: StoredProjectMcpEntry[] = []
+  const unreadable: unknown[] = []
+  for (const value of read.value) {
+    const entry = safeStoredEntry(value)
+    if (!entry || entries.length >= MAX_PROJECTS) unreadable.push(value)
+    else if (!entries.some(existing => samePath(existing.projectPath, entry.projectPath))) entries.push(entry)
+  }
+  return { entries, unreadable }
+}
+
+function writeStoredEntries(filePath: string, { entries, unreadable }: StoredEntries): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
   if (fs.existsSync(filePath)) {
     const stat = fs.lstatSync(filePath)
@@ -93,7 +101,7 @@ function writeStoredEntries(filePath: string, entries: StoredProjectMcpEntry[]):
       throw new Error('Refusing to replace an unsafe project MCP registry file')
     }
   }
-  writeFileAtomicSync(filePath, `${JSON.stringify(entries, null, 2)}\n`, {
+  writeFileAtomicSync(filePath, `${JSON.stringify([...entries, ...unreadable], null, 2)}\n`, {
     temporaryPath: pidTimestampTemporaryPath(filePath),
     mode: 0o600,
     enforceMode: true,
@@ -107,20 +115,23 @@ export interface ProjectMcpRegistryStoreOptions {
 export class ProjectMcpRegistryStore {
   private readonly filePath: string
   private readonly now: () => string
+  private lastRead: StoredProjectMcpEntry[] = []
 
   constructor(filePath: string, options: ProjectMcpRegistryStoreOptions = {}) {
     this.filePath = filePath
     this.now = options.now ?? (() => new Date().toISOString())
   }
 
-  private entries(): StoredProjectMcpEntry[] {
-    return readStoredEntries(this.filePath)
+  private read(): StoredEntries {
+    const stored = readStoredEntries(this.filePath)
+    this.lastRead = stored.entries
+    return stored
   }
 
   register(projectPath: string): void {
     if (!isSafeAbsolutePath(projectPath)) throw new Error('Project MCP registry path must be absolute')
     const resolved = path.resolve(projectPath)
-    const entries = this.entries()
+    const { entries, unreadable } = this.read()
     const current = entries.find(entry => samePath(entry.projectPath, resolved))
     const timestamp = this.now()
     const next = current
@@ -132,25 +143,24 @@ export class ProjectMcpRegistryStore {
           { projectPath: resolved, registeredAt: timestamp, lastCheckedAt: timestamp },
         ]
     if (next.length > MAX_PROJECTS) throw new Error(`Project MCP registry supports at most ${MAX_PROJECTS} projects`)
-    writeStoredEntries(this.filePath, next)
+    writeStoredEntries(this.filePath, { entries: next, unreadable })
   }
 
   has(projectPath: string): boolean {
     if (!isSafeAbsolutePath(projectPath)) return false
-    try {
-      return this.entries().some(entry => samePath(entry.projectPath, path.resolve(projectPath)))
-    } catch {
-      return false
-    }
+    let entries = this.lastRead
+    // 讀不到時沿用上一次讀到的：呼叫端會把「沒登記」的專案在失敗時移除。
+    try { entries = this.read().entries } catch {}
+    return entries.some(entry => samePath(entry.projectPath, path.resolve(projectPath)))
   }
 
   forget(projectPath: string): boolean {
     if (!isSafeAbsolutePath(projectPath)) return false
     const resolved = path.resolve(projectPath)
-    const entries = this.entries()
+    const { entries, unreadable } = this.read()
     const next = entries.filter(entry => !samePath(entry.projectPath, resolved))
     if (next.length === entries.length) return false
-    writeStoredEntries(this.filePath, next)
+    writeStoredEntries(this.filePath, { entries: next, unreadable })
     return true
   }
 
@@ -159,11 +169,11 @@ export class ProjectMcpRegistryStore {
     let entries: StoredProjectMcpEntry[]
     let recovered = false
     try {
-      entries = this.entries()
-    } catch {
-      try {
-        fs.renameSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}`)
-      } catch { /* leave it in place; the list is still empty */ }
+      entries = this.read().entries
+    } catch (error) {
+      if (!(error instanceof CorruptProjectMcpRegistryError)) throw error
+      try { setAsideCorruptFile(this.filePath) } catch { /* leave it in place; the list is still empty */ }
+      this.lastRead = []
       entries = []
       recovered = true
     }

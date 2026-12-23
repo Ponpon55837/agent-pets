@@ -8,7 +8,7 @@ import type { PluginHostDescriptor } from '../plugin-host-window.ts'
 import { parsePluginManifest } from '../plugin-manifest.ts'
 import { pluginPanelErrorCode } from '../plugin-panel-validation.ts'
 import type { PluginPreferencesStore } from '../plugin-preferences.ts'
-import type { PluginRegistry, PluginRegistryEntry } from '../plugin-registry.ts'
+import { isReadableEntry, type PluginRegistry, type PluginRegistryEntry } from '../plugin-registry.ts'
 import { effectivePluginScheduleMinimum } from '../plugin-schedule.ts'
 import type { PluginTrayCommandItem } from '../plugin-tray.ts'
 import { readRegularFileWithin } from '../regular-file.ts'
@@ -32,7 +32,7 @@ export interface PluginSkinFallbackInfo {
 type PluginSkinRecord = PluginSkinFallbackInfo & { spritesheet: string; revision: string }
 
 interface SourceStores {
-  registry: Pick<PluginRegistry, 'list'>
+  registry: Pick<PluginRegistry, 'read'>
   preferences: Pick<PluginPreferencesStore, 'get' | 'getPlugin'>
 }
 
@@ -69,6 +69,8 @@ export interface PluginContexts {
   /** 啟用順序決定名額不足時誰先執行；重新啟用會排到最後。 */
   markEnabled(pluginId: string): void
   markDisabled(pluginId: string): void
+  /** 移除成功後立刻呼叫：這次安裝不再有執行條件，不必等下一次重新整理。 */
+  retire(pluginId: string): void
   isLinkHostAllowed(pluginId: string, host: string): boolean
   panelSnapshot(): Promise<PluginPanelResult<PluginPanelSnapshot>>
   clear(): void
@@ -107,6 +109,9 @@ function sameSkin(left: PluginSkinRecord, right: PluginSkinRecord | undefined): 
 export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   let contexts = new Map<string, PluginContext>()
   let preferences: PluginPreferences | null = null
+  let installed: ReadonlyMap<string, PluginRegistryEntry> = new Map()
+  // 安裝後的 manifest 不會變，所以同一次安裝讀過一次就一直有效。
+  let manifests: ReadonlyMap<string, { revision: string; manifest: PluginManifest }> = new Map()
   let refreshTail: Promise<unknown> = Promise.resolve()
   let enableOrder: readonly string[] = []
   let selectedHosts: PluginHostDescriptor[] = []
@@ -116,8 +121,16 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   const reportTooManyEnabled = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.limit'))
   const reportTrayOverflow = createOnceReporter(pluginId => deps.reportLimit(pluginId, 'plugin.tray'))
 
-  function entries() {
-    return deps.stores()?.registry.list() ?? []
+  // 清單讀不到就沿用上一份；只有單筆看不懂時，那一筆沿用上一份。
+  function entries(): PluginRegistryEntry[] {
+    const items = deps.stores()?.registry.read()
+    if (items) {
+      installed = new Map(items.flatMap(item => {
+        const entry = isReadableEntry(item) ? item : installed.get(item.id)
+        return entry ? [[item.id, entry]] : []
+      }))
+    }
+    return [...installed.values()]
   }
 
   function markDisabled(pluginId: string): void {
@@ -140,9 +153,13 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     }
   }
 
-  function skinRecords(): Map<string, PluginSkinRecord> {
+  /** `unresolved` 是已啟用、但這次讀不到 manifest 的插件：無從得知它還提供哪些外觀，所以維持上一份。 */
+  function skinRecords(unresolved: ReadonlySet<string>): Map<string, PluginSkinRecord> {
     const records = new Map<string, PluginSkinRecord>()
     if (!preferences?.pluginsEnabled) return records
+    for (const [petId, record] of skins) {
+      if (unresolved.has(record.pluginId)) records.set(petId, record)
+    }
     const revisions = new Map(entries().map(entry => [entry.id, revisionOf(entry)] as const))
     for (const [pluginId, context] of contexts) {
       if (!context.enabled) continue
@@ -161,9 +178,9 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     return records
   }
 
-  function trackSkinChanges(): PluginSkinChanges {
+  function trackSkinChanges(unresolved: ReadonlySet<string>): PluginSkinChanges {
     const previous = skins
-    const next = skinRecords()
+    const next = skinRecords(unresolved)
     skins = next
     const removed = [...previous].filter(([petId]) => !next.has(petId))
     for (const [petId, info] of removed) pendingSkinFallbacks.set(petId, info)
@@ -179,14 +196,29 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
   }
 
   async function reload(): Promise<PluginSkinChanges> {
-    let latest: PluginPreferences | null = null
+    const read = await Promise.all(entries().map(async entry => {
+      const manifest = await readManifest(entry.id, entry.currentVersion)
+      return manifest ? [[entry.id, { revision: revisionOf(entry), manifest }] as const] : []
+    }))
+    // 以下不再等待，並重讀清單與偏好：讀檔期間完成的移除或安裝不會被較舊的結果蓋掉。
+    const known = new Map([...manifests, ...read.flat()])
+    let latest = deps.stores() ? preferences : null
     try { latest = deps.stores()?.preferences.get() ?? null } catch {}
+    const current = entries()
+    manifests = new Map(current.flatMap(entry => {
+      const item = known.get(entry.id)
+      return item?.revision === revisionOf(entry) ? [[entry.id, item]] : []
+    }))
     const next = new Map<string, PluginContext>()
-    for (const entry of entries()) {
+    const unresolved = new Set<string>()
+    for (const entry of current) {
       const preference = latest?.plugins[entry.id]
       if (!latest || !preference || (entry.status !== 'installed' && entry.status !== 'enabled')) continue
-      const manifest = await readManifest(entry.id, entry.currentVersion)
-      if (!manifest) continue
+      const manifest = manifests.get(entry.id)?.manifest
+      if (!manifest) {
+        if (preference.enabled) unresolved.add(entry.id)
+        continue
+      }
       next.set(entry.id, {
         manifest,
         enabled: preference.enabled,
@@ -208,7 +240,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     preferences = latest
     contexts = next
     selectHosts()
-    return trackSkinChanges()
+    return trackSkinChanges(unresolved)
   }
 
   // 排隊執行：後開始的一定讀到較新的偏好，不會被較早開始、較晚讀完的結果蓋掉。
@@ -286,6 +318,10 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     }) ?? false
   }
 
+  function retire(pluginId: string): void {
+    contexts = new Map([...contexts].filter(([id]) => id !== pluginId))
+  }
+
   function takeSkinFallbacks(petIds: readonly string[]): PluginSkinFallbackInfo[] {
     const taken: PluginSkinFallbackInfo[] = []
     for (const petId of new Set(petIds)) {
@@ -302,7 +338,7 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     if (!stores) return { ok: false, error: 'plugin_service_unavailable' }
     try {
       const current = stores.preferences.get()
-      const plugins: PluginPanelPlugin[] = await Promise.all(stores.registry.list().map(async entry => ({
+      const plugins: PluginPanelPlugin[] = await Promise.all(entries().map(async entry => ({
         id: entry.id,
         currentVersion: entry.currentVersion,
         status: entry.status,
@@ -334,11 +370,14 @@ export function createPluginContexts(deps: PluginContextsDeps): PluginContexts {
     takeSkinFallbacks,
     markEnabled,
     markDisabled,
+    retire,
     isLinkHostAllowed,
     panelSnapshot,
     clear: () => {
       contexts = new Map()
       preferences = null
+      installed = new Map()
+      manifests = new Map()
       selectedHosts = []
       skins = new Map()
     },
