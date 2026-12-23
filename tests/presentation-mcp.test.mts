@@ -15,7 +15,6 @@ function startServer(t: test.TestContext) {
   const controller = new PresentationController({
     emit: () => {},
     getStatus: () => ({ activePets: [], dnd: false, enabled: true }),
-    getBlockReason: () => null,
     createId: () => 'intent-test-1234',
   })
   const server = createPresentationMcpServer({ token: 'a'.repeat(64), controller })

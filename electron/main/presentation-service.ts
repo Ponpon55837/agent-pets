@@ -34,11 +34,6 @@ export function createPresentationService(deps: PresentationServiceDeps): Presen
           const { dndEnabled, presentationMcpEnabled } = deps.preferences()
           return normalizePresentationStatus({ ...status, dnd: dndEnabled, enabled: presentationMcpEnabled })
         },
-        getBlockReason: () => {
-          const { dndEnabled, presentationMcpEnabled } = deps.preferences()
-          if (!presentationMcpEnabled) return 'disabled'
-          return dndEnabled ? 'dnd_enabled' : null
-        },
       })
       server = createPresentationMcpServer({ token, controller })
       deps.servers.listen('presentation', server, 'Presentation MCP')

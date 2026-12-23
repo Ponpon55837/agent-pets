@@ -31,7 +31,6 @@ export const PRESENTATION_RATE_WINDOW_MS = 10_000
 export interface PresentationControllerOptions {
   emit: (intent: PresentationIntent) => void
   getStatus: () => PresentationStatusSnapshot
-  getBlockReason: () => Extract<PresentationError, 'disabled' | 'dnd_enabled'> | null
   now?: () => number
   createId?: () => string
 }
@@ -174,7 +173,6 @@ export function normalizePresentationStatus(value: unknown): PresentationStatusS
 export class PresentationController {
   private readonly emitIntent: (intent: PresentationIntent) => void
   private readonly getStatusSnapshot: () => PresentationStatusSnapshot
-  private readonly getBlockReason: () => Extract<PresentationError, 'disabled' | 'dnd_enabled'> | null
   private readonly now: () => number
   private readonly createId: () => string
   private readonly pending = new Map<string, PendingPresentation>()
@@ -184,7 +182,6 @@ export class PresentationController {
   constructor(options: PresentationControllerOptions) {
     this.emitIntent = options.emit
     this.getStatusSnapshot = options.getStatus
-    this.getBlockReason = options.getBlockReason
     this.now = options.now ?? Date.now
     this.createId = options.createId ?? randomUUID
   }
@@ -200,9 +197,9 @@ export class PresentationController {
   }
 
   submit(clientId: string, input: unknown): PresentationIntentResult {
-    this.cleanupExpired()
-    const blockReason = this.getBlockReason()
-    if (blockReason) return { accepted: false, error: blockReason }
+    const status = this.getStatus()
+    if (!status.enabled) return { accepted: false, error: 'disabled' }
+    if (status.dnd) return { accepted: false, error: 'dnd_enabled' }
     if (!isPresentationClientId(clientId)) return { accepted: false, error: 'invalid_request' }
 
     const normalized = normalizePresentationInput(input)
@@ -222,10 +219,9 @@ export class PresentationController {
   }
 
   submitPluginReaction(pluginId: string, input: unknown): PresentationIntentResult {
-    this.cleanupExpired()
     if (!isPluginId(pluginId)) return { accepted: false, error: 'invalid_request' }
-    const status = normalizePresentationStatus(this.getStatusSnapshot())
-    if (status.dnd) return { accepted: false, error: 'dnd_enabled' }
+    // enabled 是 Presentation MCP 的開關，插件動作只受勿擾限制。
+    if (this.getStatus().dnd) return { accepted: false, error: 'dnd_enabled' }
     const normalized = normalizePresentationInput({
       ...recordOrEmpty(input),
       kind: 'react',

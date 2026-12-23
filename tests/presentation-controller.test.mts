@@ -30,7 +30,6 @@ test('presentation controller enforces block, per-client rate, TTL and disconnec
     })(),
     emit: intent => emitted.push(intent.id),
     getStatus: () => ({ activePets: [], dnd: blocked === 'dnd_enabled', enabled: blocked !== 'disabled' }),
-    getBlockReason: () => blocked,
   })
   t.after(() => controller.clear())
   const client = 'client-12345678'
@@ -58,7 +57,6 @@ test('presentation queue has a bounded depth and status projection is sanitized'
     now: () => now,
     emit: () => {},
     getStatus: () => ({ activePets: [], dnd: false, enabled: true }),
-    getBlockReason: () => null,
   })
   t.after(() => controller.clear())
   const client = 'client-queue-1234'
@@ -99,7 +97,6 @@ test('plugin reactions share the low-priority presentation queue without requiri
     createId: () => 'plugin-reaction-1',
     emit: intent => emitted.push(intent),
     getStatus: () => ({ activePets: [], dnd, enabled: false }),
-    getBlockReason: () => 'disabled',
   })
   t.after(() => controller.clear())
 
