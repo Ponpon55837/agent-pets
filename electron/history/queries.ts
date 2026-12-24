@@ -20,7 +20,8 @@ import { isProjectId } from '#shared/types/id-patterns.ts'
 import { dateOffset } from '#shared/utils/local-date.ts'
 import { latestUsageBlocks, USAGE_BLOCK_MS, type UsageBlockEntry } from '#shared/utils/usage-blocks.ts'
 import { asInteger, type SqliteRow, type SqliteStore } from '../storage/sqlite.ts'
-import { LOCAL_USAGE_CUTOFF_KEY, readMetadata } from './metadata.ts'
+import { LOCAL_USAGE_CUTOFF_KEY, LOCAL_USAGE_RESUME_KEY, readMetadata, writeMetadata } from './metadata.ts'
+import { clearedWindow, type ClearedWindow } from '../storage/cleared-window.ts'
 import { latestQuotaSnapshot } from './quota.ts'
 import type { SessionSearchIndex } from './search-index.ts'
 import {
@@ -55,10 +56,24 @@ export interface QueryDependencies {
   retentionDays: number
 }
 
+function readUsageWindow(database: SqliteStore, now: number, retentionDays: number): ClearedWindow {
+  const cleared = Number(readMetadata(database, LOCAL_USAGE_CUTOFF_KEY))
+  const window = clearedWindow(Number.isFinite(cleared) ? cleared : 0, readMetadata(database, LOCAL_USAGE_RESUME_KEY), now)
+  return { ...window, after: Math.max(window.after, 0, now - retentionDays * DAY_MS) }
+}
+
 /** 本機用量從這個時間起才可信：清除歷史的時間點與保留期限，取較晚者。 */
 export function localUsageSince(database: SqliteStore, now: number, retentionDays: number): number {
-  const cleared = Number(readMetadata(database, LOCAL_USAGE_CUTOFF_KEY))
-  return Math.max(Number.isFinite(cleared) ? cleared : 0, 0, now - retentionDays * DAY_MS)
+  return readUsageWindow(database, now, retentionDays).after
+}
+
+/** 匯入時用這個：時鐘落後於清除時間時，會記下從哪裡開始繼續收。 */
+export function openUsageWindow(database: SqliteStore, now: number, retentionDays: number): ClearedWindow {
+  const window = readUsageWindow(database, now, retentionDays)
+  if (window.mark !== null && window.mark !== readMetadata(database, LOCAL_USAGE_RESUME_KEY)) {
+    writeMetadata(database, LOCAL_USAGE_RESUME_KEY, window.mark)
+  }
+  return window
 }
 
 export function readSummary(deps: QueryDependencies, petId: string, projectId: string | undefined, rangeDays: number): HistorySummary {

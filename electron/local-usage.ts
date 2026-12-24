@@ -1,4 +1,5 @@
 import { evictOldest } from '#shared/utils/bounded-map.ts'
+import { DAY_MS } from '#shared/utils/time.ts'
 import { join } from 'node:path'
 import type { HistoryStore } from './history.ts'
 import type { HistoryTokenUsageRecord } from '#shared/types/history.ts'
@@ -7,6 +8,7 @@ import { LOCAL_USAGE_FORMATS } from './local-usage/formats.ts'
 import { createUsageParserState, parseUsageChunk, type UsageParserState } from './local-usage/incremental.ts'
 import { createUsageScanCache, filesUnder, openVerifiedUsageFile, yieldToEventLoop, type UsageFile, type UsageScanCache } from './local-usage/walk.ts'
 import { hexDigest } from './safe-values.ts'
+import { isInWindow, type ClearedWindow } from './storage/cleared-window.ts'
 
 interface UsageRoot {
   format: UsageLogFormat
@@ -95,6 +97,7 @@ export class LocalUsageReader {
   private readonly onRecordsImported: ((records: readonly HistoryTokenUsageRecord[]) => void) | null
   private readonly fileCache = new Map<string, LocalUsageFileCacheEntry>()
   private readonly scanCaches = new Map<string, UsageScanCache>()
+  private lastWindow: ClearedWindow | null = null
   private activeScan: Promise<LocalUsageScanResult> | null = null
   private diagnostics: LocalUsageScanDiagnostics | null = null
 
@@ -134,7 +137,8 @@ export class LocalUsageReader {
     const result: LocalUsageScanResult = {
       filesScanned: 0, filesSkipped: 0, recordsParsed: 0, recordsImported: 0, filesDeferred: 0, pending: false, bytesRead: 0,
     }
-    const cutoff = this.history.localUsageSince(this.now())
+    const window = this.history.openUsageWindow(this.now())
+    this.forgetFilesReadOutside(window)
     let remainingFiles = this.maxFiles
     let remainingBytes = this.maxTotalBytes
 
@@ -142,7 +146,7 @@ export class LocalUsageReader {
     const perRoot: Array<{ root: UsageRoot, files: UsageFile[] }> = []
     for (const root of roots) {
       if (remainingFiles <= 0) break
-      const files = await filesUnder(root.directory, remainingFiles, cutoff, this.scanCaches.get(root.directory) ?? this.newScanCache(root.directory), root.format.datePartitioned, this.now())
+      const files = await filesUnder(root.directory, remainingFiles, window.after, this.scanCaches.get(root.directory) ?? this.newScanCache(root.directory), root.format.datePartitioned, this.now())
       remainingFiles -= files.length
       perRoot.push({ root, files })
     }
@@ -232,8 +236,8 @@ export class LocalUsageReader {
   }
 
   private async importRecords(records: ParsedUsage[]): Promise<number> {
-    const since = this.history.localUsageSince(this.now())
-    const fresh = records.filter(record => record.occurredAt > since)
+    const window = this.history.openUsageWindow(this.now())
+    const fresh = records.filter(record => isInWindow(record.occurredAt, window))
     // Resolve each distinct cwd once (including negative results); trackSeen gets the newest usage time.
     const latestByCwd = new Map<string, number>()
     for (const record of fresh) {
@@ -247,9 +251,9 @@ export class LocalUsageReader {
     let imported = 0
     for (let offset = 0; offset < fresh.length; offset += this.importBatchRecords) {
       // 批次之間會讓出事件迴圈，使用者可能剛清除歷史：界線必須和寫入在同一個同步區段重讀。
-      const boundary = this.history.localUsageSince(this.now())
+      const boundary = this.history.openUsageWindow(this.now())
       const batch = fresh.slice(offset, offset + this.importBatchRecords)
-        .filter(record => record.occurredAt > boundary)
+        .filter(record => isInWindow(record.occurredAt, boundary))
         .map(record => ({ ...record, projectId: record.cwd ? projectByCwd.get(record.cwd) : undefined }))
       imported += this.history.recordTokenUsageBatch(batch)
       if (this.onRecordsImported && batch.length > 0) {
@@ -259,6 +263,16 @@ export class LocalUsageReader {
       if (offset + this.importBatchRecords < fresh.length) await yieldToEventLoop()
     }
     return imported
+  }
+
+  /** 略過的紀錄不會留下痕跡：能收的範圍因為時鐘調整而變大時，讀過的檔案要重讀。 */
+  private forgetFilesReadOutside(window: ClearedWindow): void {
+    const last = this.lastWindow
+    if (last && (window.after < last.after - DAY_MS || (last.until !== Infinity && window.until === Infinity))) {
+      this.fileCache.clear()
+      this.scanCaches.clear()
+    }
+    this.lastWindow = window
   }
 
   private newScanCache(directory: string): UsageScanCache {

@@ -37,12 +37,11 @@ function event(
   }
 }
 
-function withStore<T>(t: TestContext, work: (store: AchievementStore, path: string) => T): T {
+function withStore<T>(t: TestContext, work: (store: AchievementStore, path: string) => T, now = () => BASE_TIME): T {
   const directory = tempDirectory(t, 'agent-pets-achievements-')
   const path = join(directory, 'achievements.sqlite')
-  const clock = BASE_TIME
   const store = new AchievementStore(path, {
-    now: () => clock,
+    now,
     localDate,
     localHour,
   })
@@ -365,4 +364,50 @@ test('integration test events unlock nothing and count no completion', (t) => {
     assert.equal(store.getSnapshot('wolf').totalUnlocked, 0)
     assert.ok(store.recordEvent(event('success', BASE_TIME, 'real'), 'wolf').length > 0)
   })
+})
+
+for (const reset of [true, false]) {
+  test(`local tokens keep counting once after a clock that was ahead ${reset ? 'during a reset' : 'expired the ledger'} is put right`, (t) => {
+    const DAY = 24 * 60 * 60 * 1000
+    let now = BASE_TIME
+    withStore(t, (store) => {
+      const usage = (id: string, occurredAt: number) => ({ adapterId: 'codex', sourceEventId: id, occurredAt, input: 100, output: 0 })
+      const sync = (...records: ReturnType<typeof usage>[]) => store.syncLocalTokenUsage(records, { compactBefore: now - 91 * DAY })
+      const total = () => store.getSnapshot('wolf').achievements.find(item => item.id === 'one_million')?.progress?.current
+      const old = usage('old', BASE_TIME - 1_000)
+      sync(old)
+      now = BASE_TIME + (reset ? DAY : 400 * DAY)
+      if (reset) store.resetGrowth(now)
+      else sync(usage('ahead', now))
+      const before = reset ? 0 : 200
+      assert.equal(total(), before)
+      now = BASE_TIME + 60_000
+      sync(old)
+      assert.equal(total(), before)
+      now += 60_000
+      sync(old, usage('new', now))
+      assert.equal(total(), before + 100)
+      now = BASE_TIME + 2 * DAY
+      sync(old, usage('newer', now))
+      assert.equal(total(), before + 200)
+    }, () => now)
+  })
+}
+
+test('sessions finished after a clock that was ahead during a reset is put right are reconciled, earlier ones are not', (t) => {
+  const HOUR = 60 * 60 * 1000
+  let now = BASE_TIME + 24 * HOUR
+  withStore(t, (store) => {
+    store.resetGrowth(now)
+    const completed = (sessionId: string, completedAt: number) => ({ petId: 'wolf', source: 'codex', sessionId, adapterId: 'codex', completedAt })
+    const count = () => store.getSnapshot('wolf').achievements.find(item => item.id === 'hello_world')?.unlocked
+    now = BASE_TIME + HOUR
+    store.syncLocalTokenUsage([], { compactBefore: 0 })
+    store.reconcileCompletedSessions([completed('before', BASE_TIME)])
+    assert.equal(count(), false)
+    now += HOUR
+    assert.equal(store.reconcilableSince(), BASE_TIME + HOUR + 1)
+    store.reconcileCompletedSessions([completed('after', now)])
+    assert.equal(count(), true)
+  }, () => now)
 })

@@ -3,6 +3,7 @@ import type { ProgressionSnapshot } from '#shared/types/progression.ts'
 import type { AgentStatusEvent } from '#shared/types/agent.ts'
 import { MAX_TOKEN_COUNT } from '../event-normalizer.ts'
 import { storedKey } from '#shared/utils/session-key.ts'
+import { clearedWindow, isInWindow, type ClearedWindow } from '../storage/cleared-window.ts'
 import { asInteger, changedCount, type SchemaStep, type SqliteStore } from '../storage/sqlite.ts'
 import {
   evaluationContext,
@@ -22,6 +23,8 @@ import {
 
 const LOCAL_TOKEN_TOTAL_KEY = 'local_token_total'
 const GROWTH_RESET_AT_KEY = 'growth_reset_at'
+const LOCAL_TOKEN_SEALED_KEY = 'local_token_sealed_at'
+const LEDGER_RESUME_KEY = 'local_token_resume'
 const LOCAL_TOKEN_COMPACT_BATCH = 5_000
 
 interface AchievementTablesOptions extends Calendar {
@@ -85,16 +88,20 @@ export class AchievementTables {
   syncLocalUsage(
     records: readonly LocalTokenUsageFact[],
     compactBefore: number,
+    resetAt: number,
     now: number,
   ): LocalTokenSyncResult {
     return this.database.transaction(() => {
       let delta = 0
+      const window = this.openLedgerWindow(resetAt, now)
       for (const record of records) {
         const fact = planLocalUsage(record, now, compactBefore)
         if (!fact) continue
         const existing = this.database.prepare(
           'SELECT total_tokens FROM local_token_usage WHERE token_event_id = ?',
         ).get(fact.key)
+        // 帳上沒有的，可能是還沒算過，也可能是算過之後已經清掉。
+        if (!existing && !isInWindow(record.occurredAt ?? now, window)) continue
         const change = fact.total - Math.max(0, asInteger(existing?.total_tokens))
         if (change === 0) continue
         if (existing) {
@@ -168,8 +175,35 @@ export class AchievementTables {
   }
 
   readGrowthResetAt(): number {
-    const value = Number(this.database.prepare('SELECT value FROM achievement_metadata WHERE key = ?').get(GROWTH_RESET_AT_KEY)?.value)
+    return this.readTime(GROWTH_RESET_AT_KEY)
+  }
+
+  growthResumesAt(resetAt: number, now: number): number {
+    return clearedWindow(resetAt - 1, this.readMetadata(LEDGER_RESUME_KEY), now).after + 1
+  }
+
+  /** 帳本還能收的紀錄。重設當下那一刻算在重設之後。 */
+  openLedgerWindow(resetAt: number, now: number): ClearedWindow {
+    const stored = this.readMetadata(LEDGER_RESUME_KEY)
+    const window = clearedWindow(Math.max(resetAt - 1, this.readTime(LOCAL_TOKEN_SEALED_KEY)), stored, now)
+    if (window.mark !== null && window.mark !== stored) this.writeMetadata(LEDGER_RESUME_KEY, window.mark)
+    return window
+  }
+
+  private readMetadata(key: string): unknown {
+    return this.database.prepare('SELECT value FROM achievement_metadata WHERE key = ?').get(key)?.value
+  }
+
+  private readTime(key: string): number {
+    const value = Number(this.readMetadata(key))
     return Number.isFinite(value) && value > 0 ? value : 0
+  }
+
+  private writeMetadata(key: string, value: string): void {
+    this.database.prepare(`
+      INSERT INTO achievement_metadata(key, value) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run(key, value)
   }
 
   reset(resetAt: number, beforeCommit?: () => void): void {
@@ -184,14 +218,8 @@ export class AchievementTables {
         DELETE FROM pet_counters;
         DELETE FROM local_token_usage;
       `)
-      this.database.prepare(`
-        INSERT INTO achievement_metadata(key, value) VALUES (?, '0')
-        ON CONFLICT(key) DO UPDATE SET value = '0'
-      `).run(LOCAL_TOKEN_TOTAL_KEY)
-      this.database.prepare(`
-        INSERT INTO achievement_metadata(key, value) VALUES (?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value
-      `).run(GROWTH_RESET_AT_KEY, String(resetAt))
+      this.writeMetadata(LOCAL_TOKEN_TOTAL_KEY, '0')
+      this.writeMetadata(GROWTH_RESET_AT_KEY, String(resetAt))
       beforeCommit?.()
     })
   }
@@ -345,7 +373,11 @@ export class AchievementTables {
     return inserted
   }
 
+  // 刪掉之後就無法再用紀錄去重，所以一併記下刪到什麼時間。
   private deleteLocalUsageBatch(before: number): number {
+    const last = this.database.prepare('SELECT MAX(occurred_at) AS last FROM local_token_usage WHERE occurred_at < ?').get(before)?.last
+    if (last === null || last === undefined) return 0
+    if (Number(last) > this.readTime(LOCAL_TOKEN_SEALED_KEY)) this.writeMetadata(LOCAL_TOKEN_SEALED_KEY, String(last))
     return changedCount(this.database.prepare(`
       DELETE FROM local_token_usage WHERE rowid IN (
         SELECT rowid FROM local_token_usage WHERE occurred_at < ? LIMIT ?

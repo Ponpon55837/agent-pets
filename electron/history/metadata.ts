@@ -2,6 +2,7 @@ import type { SqliteStore } from '../storage/sqlite.ts'
 
 export const ACHIEVEMENT_RECONCILED_KEY = 'achievement_reconciled_at'
 export const LOCAL_USAGE_CUTOFF_KEY = 'local_usage_cutoff_at'
+export const LOCAL_USAGE_RESUME_KEY = 'local_usage_resume'
 
 export function readMetadata(database: SqliteStore, key: string): unknown {
   return database.prepare('SELECT value FROM history_metadata WHERE key = ?').get(key)?.value

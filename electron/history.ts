@@ -18,6 +18,7 @@ import { ACHIEVEMENT_RECONCILED_KEY, readMetadata, writeMetadata } from './histo
 import {
   readExport,
   localUsageSince,
+  openUsageWindow,
   readSessionDetail,
   readSessionPage,
   readSummary,
@@ -32,6 +33,7 @@ import { historySchemaSteps } from './history/schema.ts'
 import { SessionSearchIndex } from './history/search-index.ts'
 import { isHistorySessionId } from './history/session-query.ts'
 import { HOUR_MS, readUsageDayRows, readUsageHourRows, type UsageTotalsRow } from './history/usage-reads.ts'
+import type { ClearedWindow } from './storage/cleared-window.ts'
 import { asInteger, type SqlitePragmaState, SqliteStore } from './storage/sqlite.ts'
 
 export interface HistoryStoreOptions {
@@ -102,6 +104,10 @@ export class HistoryStore {
 
   localUsageSince(now: number): number {
     return localUsageSince(this.database, now, this.retentionDays)
+  }
+
+  openUsageWindow(now: number): ClearedWindow {
+    return openUsageWindow(this.database, now, this.retentionDays)
   }
 
   recordEvent(event: AgentStatusEvent, petId = DEFAULT_PET_ID, receivedAt = this.now()): boolean {

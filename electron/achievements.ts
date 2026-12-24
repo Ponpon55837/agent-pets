@@ -41,6 +41,7 @@ export class AchievementStore {
     this.database.initialize(() => {
       this.database.migrate(this.tables.schemaSteps(), this.now)
       this.growthResetAt = this.tables.readGrowthResetAt()
+      this.tables.openLedgerWindow(this.growthResetAt, this.now())
     })
   }
 
@@ -58,13 +59,13 @@ export class AchievementStore {
     facts: readonly AchievementCompletedSessionFact[],
     progressionForPet?: (petId: string) => ProgressionSnapshot | undefined,
   ): AchievementUnlock[] {
-    return this.tables.reconcile(facts, this.growthResetAt, progressionForPet)
+    return this.tables.reconcile(facts, this.reconcilableSince(), progressionForPet)
   }
 
   syncLocalTokenUsage(records: readonly LocalTokenUsageFact[], options: LocalTokenSyncOptions): LocalTokenSyncResult {
     const now = this.now()
-    const compactBefore = Math.max(Number.isFinite(options.compactBefore) ? options.compactBefore : 0, this.growthResetAt)
-    return this.tables.syncLocalUsage(records, compactBefore, now)
+    const compactBefore = Number.isFinite(options.compactBefore) ? options.compactBefore : 0
+    return this.tables.syncLocalUsage(records, compactBefore, this.growthResetAt, now)
   }
 
   evaluateTokenAchievements(petIdValue: string, progression?: ProgressionSnapshot): AchievementUnlock[] {
@@ -80,6 +81,11 @@ export class AchievementStore {
 
   getGrowthResetAt(): number {
     return this.growthResetAt
+  }
+
+  /** 從什麼時間起的 session 可以補帳：重設的時間；重設之後時鐘往回調過，就是重新開始計算的時間。 */
+  reconcilableSince(): number {
+    return this.tables.growthResumesAt(this.growthResetAt, this.now())
   }
 
   // `beforeCommit` 丟錯會整個回復，兩個資料庫要嘛一起重設要嘛都不動；`cutoff` 讓 reconcile 與本機 token 同步忽略重設之前的事實。

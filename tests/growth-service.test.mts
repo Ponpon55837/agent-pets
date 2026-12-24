@@ -48,6 +48,7 @@ function setup(t: TestContext, options: { failOpens?: number; enabled?: boolean;
     evaluateTokenAchievements: () => { calls.push('evaluate'); return unlocks },
     reconcileCompletedSessions: () => { calls.push('reconcile'); return [] },
     getGrowthResetAt: () => 0,
+    reconcilableSince: () => 0,
     close: () => calls.push('achievement.close'),
   })
   const progression = fakeService<ProgressionStore>({

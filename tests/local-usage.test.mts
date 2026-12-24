@@ -998,3 +998,107 @@ test('a history clear in the middle of an import is never undone by later batche
   assert.equal(delivered.length, 1)
   assert.equal(store.getSummary().totals.tokenInput, 0)
 })
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+
+/** 一份 Claude 紀錄檔與一個可以調整的時鐘；`restart` 會換掉歷史與讀取器，像重開 app。 */
+function clockFixture(t: TestContext, start: number) {
+  const fixture = setup(t)
+  const file = path.join(fixture.home, '.claude', 'projects', 'project', 'session.jsonl')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const clock = { now: start }
+  const now = () => clock.now
+  let written = 0
+  const open = () => {
+    const store = new HistoryStore(fixture.database, { now, retentionDays: 30, localDate: at => new Date(at).toISOString().slice(0, 10) })
+    return { store, reader: new LocalUsageReader({ homeDir: fixture.home, history: store, now }) }
+  }
+  let app = open()
+  t.after(() => app.store.close())
+  return {
+    clock,
+    write(at = clock.now) {
+      written += 1
+      fs.appendFileSync(file, `${JSON.stringify({ type: 'assistant', timestamp: new Date(at).toISOString(), session_id: 's', message: { id: `m${written}`, usage: { input_tokens: 1, output_tokens: 0 } } })}\n`)
+      fs.utimesSync(file, clock.now / 1_000, clock.now / 1_000)
+    },
+    scan: () => app.reader.scan(),
+    clear: () => app.store.clear(),
+    prune: () => app.store.prune(),
+    total: () => app.store.getSummary(undefined, undefined, 90).totals.tokenInput,
+    restart() { app.store.close(); app = open() },
+  }
+}
+
+const CLOCK_START = Date.UTC(2026, 7, 13, 1)
+
+for (const restart of [false, true]) {
+  const suffix = restart ? ' after a restart' : ''
+
+  test(`usage is counted again as soon as a clock that was ahead during a clear is put right${suffix}`, async t => {
+    const app = clockFixture(t, CLOCK_START)
+    app.write()
+    await app.scan()
+    app.clock.now = CLOCK_START + DAY
+    app.write()
+    await app.scan()
+    app.clock.now += 1_000
+    app.clear()
+    app.clock.now = CLOCK_START + HOUR
+    if (restart) app.restart()
+    await app.scan()
+    assert.equal(app.total(), 0, 'cleared usage stays cleared')
+    for (let hour = 2; hour < 30; hour += 1) {
+      app.clock.now = CLOCK_START + hour * HOUR
+      app.write()
+      await app.scan()
+      if (restart && hour === 10) app.restart()
+      assert.equal(app.total(), hour - 1, `hour ${hour}`)
+    }
+  })
+
+  test(`cleared usage does not return while or after the clock is far behind${suffix}`, async t => {
+    const app = clockFixture(t, CLOCK_START)
+    app.write()
+    await app.scan()
+    app.clear()
+    app.clock.now = Date.UTC(2020, 0, 1)
+    if (restart) app.restart()
+    await app.scan()
+    assert.equal(app.total(), 0)
+    app.clock.now = CLOCK_START + HOUR
+    app.write()
+    await app.scan()
+    assert.equal(app.total(), 1)
+    app.restart()
+    await app.scan()
+    assert.equal(app.total(), 1)
+  })
+}
+
+test('usage read while the clock was far ahead is counted once the clock is right, without a restart', async t => {
+  const app = clockFixture(t, CLOCK_START)
+  app.write()
+  app.clock.now = CLOCK_START + 400 * DAY
+  app.write(CLOCK_START + 1_000)
+  await app.scan()
+  app.clock.now = CLOCK_START + HOUR
+  await app.scan()
+  assert.equal(app.total(), 2)
+})
+
+test('usage continues after expired records stamped ahead of the clock were removed', async t => {
+  const app = clockFixture(t, CLOCK_START)
+  app.clock.now = CLOCK_START + 20 * DAY
+  app.write()
+  await app.scan()
+  app.clock.now = CLOCK_START + 400 * DAY
+  app.prune()
+  app.clock.now = CLOCK_START + HOUR
+  await app.scan()
+  app.clock.now += HOUR
+  app.write()
+  await app.scan()
+  assert.equal(app.total(), 1)
+})
