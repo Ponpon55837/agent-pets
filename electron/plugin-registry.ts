@@ -157,7 +157,8 @@ function parseRegistryEntry(id: string, raw: unknown): PluginRegistryEntry | nul
 }
 
 // 移除途中的插件目錄；`<安裝時間>.` 是它原本屬於的那次安裝，舊版留下的沒有這段。
-const REMOVING_DIRECTORY = /^\.(.+)\.removing-(?:(\d+)\.)?[^.]+$/
+// `keep-` 是使用者選了保留資料；資料搬回原位之後才會改清單，所以裡面還有資料就是還沒搬完，不用看清單。
+const REMOVING_DIRECTORY = /^\.(.+)\.removing-(?:(\d+)\.)?(keep-)?[^.]+$/
 // 1.15.1 以前安裝到一半留下的目錄。
 const LEGACY_BACKUP = /^\.backup-/
 const LEGACY_LEFTOVER = /^\.(?:backup|staging)-/
@@ -194,6 +195,10 @@ function createCodeDirectory(pluginDirectory: string, installation: PluginInstal
 /** 清單目前記的是哪一次安裝；看不懂的紀錄是 0。 */
 function installationOf(entry: PluginRegistryEntry | undefined): string {
   return String(entry?.installedAt ?? 0)
+}
+
+function storageNamesIn(directory: string): string[] {
+  return PLUGIN_STORAGE_DIRECTORY_NAMES.filter(name => fs.lstatSync(path.join(directory, name), { throwIfNoEntry: false }) !== undefined)
 }
 
 /** 磁碟上可能裝著插件的 id；空目錄沒有東西可以失去，不算。 */
@@ -561,7 +566,7 @@ export class PluginRegistry {
         return { ok: false, error: 'plan_not_found' }
       }
       // 上一次移除還沒復原（檔案被占用）時裝新的，會把保留的資料留在殘留目錄裡。
-      if (this.isHalfRemoved(pluginId, previousEntry)) return { ok: false, error: 'install_failed' }
+      if (this.hasStrandedData(pluginId) || this.isHalfRemoved(pluginId, previousEntry)) return { ok: false, error: 'install_failed' }
       // 先有清單才有插件目錄：第一次安裝中斷後，才不會被看成清單遺失。
       if (!fs.existsSync(this.registryPath)) atomicWriteJson(this.registryPath, registry.raw)
       ensureDirectory(pluginDirectory)
@@ -617,10 +622,12 @@ export class PluginRegistry {
       return { ok: false, error: 'registry_unavailable' }
     }
     if (!Object.hasOwn(registry.raw.plugins, pluginId)) return { ok: false, error: 'plugin_not_found' }
-    // 這時提交移除，要保留的資料會跟著殘留目錄一起被清掉。
-    if (keepData && this.isHalfRemoved(pluginId, registry.entries[pluginId])) return { ok: false, error: 'install_failed' }
+    // 這時提交移除，要保留的資料會跟著殘留目錄一起被清掉；這次選不保留的話，之後又會被搬回來。
+    if (this.hasStrandedData(pluginId) || (keepData && this.isHalfRemoved(pluginId, registry.entries[pluginId]))) {
+      return { ok: false, error: 'install_failed' }
+    }
     const pluginDirectory = path.join(this.pluginsDirectory, pluginId)
-    const removalDirectory = path.join(this.pluginsDirectory, `.${pluginId}.removing-${installationOf(registry.entries[pluginId])}.${this.createToken()}`)
+    const removalDirectory = path.join(this.pluginsDirectory, `.${pluginId}.removing-${installationOf(registry.entries[pluginId])}.${keepData ? 'keep-' : ''}${this.createToken()}`)
     let movedPluginDirectory = false
     try {
       assertSafeExistingDirectory(this.pluginsDirectory)
@@ -630,7 +637,7 @@ export class PluginRegistry {
         return { ok: true, value: { removed: true, keptData: keepData } }
       }
       assertSafeExistingDirectory(pluginDirectory)
-      const existingDataNames = PLUGIN_STORAGE_DIRECTORY_NAMES.filter(name => fs.existsSync(path.join(pluginDirectory, name)))
+      const existingDataNames = storageNamesIn(pluginDirectory)
       for (const name of existingDataNames) {
         const stat = fs.lstatSync(path.join(pluginDirectory, name))
         if (!stat.isDirectory() || stat.isSymbolicLink()) throw unsafePath('unsafe plugin data directory')
@@ -692,6 +699,7 @@ export class PluginRegistry {
       assertSafeExistingDirectory(this.pluginsDirectory)
       this.rebuildCorruptRegistry()
       const { raw, entries } = readRegistry(this.registryPath)
+      this.returnKeptData()
       const names = fs.readdirSync(this.pluginsDirectory)
       for (const id of names) {
         const entry = isPluginId(id) ? entries[id] : undefined
@@ -702,7 +710,7 @@ export class PluginRegistry {
       for (const id of new Set(names.map(name => REMOVING_DIRECTORY.exec(name)?.[1]).filter(isPluginId))) {
         const removals = this.removals(id)
         if (!Object.hasOwn(raw.plugins, id)) {
-          for (const { directory } of removals) discardDirectory(directory)
+          for (const { directory, strandedData } of removals) if (strandedData.length === 0) discardDirectory(directory)
           continue
         }
         const entry = entries[id]
@@ -719,12 +727,33 @@ export class PluginRegistry {
     } catch {}
   }
 
-  /** 這個插件沒做完的移除，與各自屬於哪一次安裝。 */
-  private removals(pluginId: string): { directory: string; installation: string | undefined }[] {
+  /** 這個插件沒做完的移除：各自屬於哪一次安裝，以及說好要保留、卻還沒搬回去的資料。 */
+  private removals(pluginId: string): { directory: string; installation: string | undefined; strandedData: string[] }[] {
     return fs.readdirSync(this.pluginsDirectory).flatMap(name => {
-      const [, id, installation] = REMOVING_DIRECTORY.exec(name) ?? []
-      return id === pluginId ? [{ directory: path.join(this.pluginsDirectory, name), installation }] : []
+      const [, id, installation, keep] = REMOVING_DIRECTORY.exec(name) ?? []
+      if (id !== pluginId) return []
+      const directory = path.join(this.pluginsDirectory, name)
+      return [{ directory, installation, strandedData: keep && isRealDirectory(directory) ? storageNamesIn(directory) : [] }]
     })
+  }
+
+  private hasStrandedData(pluginId: string): boolean {
+    return this.removals(pluginId).some(({ strandedData }) => strandedData.length > 0)
+  }
+
+  private returnKeptData(): void {
+    const ids = new Set(fs.readdirSync(this.pluginsDirectory).map(name => REMOVING_DIRECTORY.exec(name)?.[1]).filter(isPluginId))
+    for (const id of ids) {
+      const pluginDirectory = path.join(this.pluginsDirectory, id)
+      for (const { directory, strandedData } of this.removals(id)) {
+        for (const name of strandedData) this.attempt(() => {
+          ensureDirectory(pluginDirectory)
+          assertSafeExistingDirectory(pluginDirectory)
+          const target = path.join(pluginDirectory, name)
+          if (fs.lstatSync(target, { throwIfNoEntry: false }) === undefined) renameSyncWithRetry(path.join(directory, name), target)
+        })
+      }
+    }
   }
 
   /** 上一次移除做到一半，而且搬不回來：這次安裝的內容還在殘留目錄裡。 */
