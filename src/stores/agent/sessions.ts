@@ -45,6 +45,7 @@ export interface SessionsDeps {
 
 export function useSessions(deps: SessionsDeps) {
   const { sessionsByKey, petMood, showToast, unreadAlerts } = deps
+  // 沒有真實事件、只由這裡降到閒置的 session，原本是什麼狀態。
   const quietSettledFrom = new Map<string, AgentState>()
 
   // 忘掉一個 session 只有這一條路；session 物件上的欄位跟著物件消失。
@@ -225,6 +226,7 @@ export function useSessions(deps: SessionsDeps) {
     if (remaining.some(request => permissionSessionKey(request) === key)) return
     // Codex/Claude may never send a follow-up hook event after the request resolves; without this
     // the pet stays on "Waiting Permission". Visual-only fallback: any real event overwrites it.
+    if (!quietSettledFrom.has(key)) quietSettledFrom.set(key, session.state)
     session.state = 'idle'
     session.permissionNotice = undefined
   }

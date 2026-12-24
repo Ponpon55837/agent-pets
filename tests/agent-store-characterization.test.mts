@@ -976,3 +976,22 @@ test('a pending request shows its session as waiting, whether or not an event ca
     harness?.dispose()
   }
 })
+
+test('answering a permission request does not restart the task clock', () => {
+  for (const withEvent of [true, false]) {
+    const { store, tick } = open()
+    const cues: string[] = []
+    store.onCue(cue => cues.push(cue))
+    store.handleEvent(event('perm', 'thinking', { originalEvent: 'UserPromptSubmit' }))
+    tick(4 * 60_000)
+    if (withEvent) store.handleEvent(event('perm', 'waiting-permission'))
+    store.setPermissionRequests([permissionRequest('r1', { agentId: 'claude', sessionId: 'perm', receivedAt: Date.now(), expiresAt: Date.now() + 60_000 })])
+    store.setPermissionRequests([])
+    assert.equal(store.sessionByKey('claude:perm')?.state, 'idle')
+    store.handleEvent(event('perm', 'thinking'))
+    tick(1_000)
+    store.handleEvent(event('perm', 'success'))
+    assert.equal(cues.at(-1), 'success', String(withEvent))
+    harness?.dispose()
+  }
+})

@@ -632,8 +632,9 @@ export class PluginRegistry {
       }
       assertSafeExistingDirectory(pluginDirectory)
       for (const name of PLUGIN_STORAGE_DIRECTORY_NAMES) {
-        const stat = fs.lstatSync(path.join(pluginDirectory, name), { throwIfNoEntry: false })
-        if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw unsafePath('unsafe plugin data directory')
+        if (!fs.existsSync(path.join(pluginDirectory, name))) continue
+        const stat = fs.lstatSync(path.join(pluginDirectory, name))
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw unsafePath('unsafe plugin data directory')
       }
       // 要保留的資料從頭到尾不搬動，中斷在哪裡都還在原位；要刪的才整個移走，免得提交後沒刪完被當成保留的資料。
       if (!keepData) {
