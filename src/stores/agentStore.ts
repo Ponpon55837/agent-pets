@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
 import type { AgentSession } from '#shared/types/agent.ts'
+import { agentSessionKey } from '#shared/utils/session-key.ts'
 import { AGENT_FAMILY_REGISTRY, isAgentFamilyKey } from '#shared/types/agent.ts'
 import type { PetWindowMode, PetWindowModeState } from '#shared/types/pet-window.ts'
 import { normalizePetWindowModeState } from '#shared/types/pet-window.ts'
@@ -86,7 +87,8 @@ export const useAgentStore = defineStore('agent', () => {
     clearPresentation: () => presentation.clearPresentation(),
     emitCue: soundCues.emitCue,
     markQuotaStale: () => { quota.quotaStaleSignal.value += 1 },
-    hasPendingPermission: () => permissionUi.permissionRequests.value.length > 0,
+    hasPendingPermission: key => permissionUi.permissionRequests.value
+      .some(({ agentId, sessionId }) => agentSessionKey({ source: agentId, sessionId }) === key),
   })
   const permissionUi = usePermissionUi(sessionModule.settleWaitingPermission, soundCues.emitCue)
 

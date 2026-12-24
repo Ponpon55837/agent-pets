@@ -34,7 +34,7 @@ export interface SessionsDeps {
   emitCue: ReturnType<typeof useSoundCues>['emitCue']
   markQuotaStale: () => void
   /** 權限模組在 session 之後才建立，所以用函式延後解析。 */
-  hasPendingPermission: () => boolean
+  hasPendingPermission: (sessionKey: string) => boolean
 }
 
 export function useSessions(deps: SessionsDeps) {
@@ -137,9 +137,8 @@ export function useSessions(deps: SessionsDeps) {
   // 只改顯示：不發通知、不播音效、不動 lastSeenAt，下一個真實事件會直接蓋過。
   function sweepQuietSessions() {
     const now = Date.now()
-    const hasPendingPermission = deps.hasPendingPermission()
     for (const session of [...sessionsByKey.values()]) {
-      const next = sessionLifecycleAction(session, now, { hasPendingPermission })
+      const next = sessionLifecycleAction(session, now, { hasPendingPermission: deps.hasPendingPermission(session.key) })
       if (next === null) continue
       if (next === 'remove') {
         forgetSession(session.key)
@@ -185,6 +184,8 @@ export function useSessions(deps: SessionsDeps) {
       })
       restored += 1
     }
+    // 主程序存的是最後一個事件；現在該顯示什麼要重新算，不等下一次定時清掃。
+    if (restored > 0) sweepQuietSessions()
     return restored
   }
 
