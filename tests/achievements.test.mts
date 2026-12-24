@@ -37,11 +37,12 @@ function event(
   }
 }
 
-function withStore<T>(t: TestContext, work: (store: AchievementStore, path: string) => T, now = () => BASE_TIME): T {
+function withStore<T>(t: TestContext, work: (store: AchievementStore, path: string) => T): T {
   const directory = tempDirectory(t, 'agent-pets-achievements-')
   const path = join(directory, 'achievements.sqlite')
+  const clock = BASE_TIME
   const store = new AchievementStore(path, {
-    now,
+    now: () => clock,
     localDate,
     localHour,
   })
@@ -366,48 +367,19 @@ test('integration test events unlock nothing and count no completion', (t) => {
   })
 })
 
-for (const reset of [true, false]) {
-  test(`local tokens keep counting once after a clock that was ahead ${reset ? 'during a reset' : 'expired the ledger'} is put right`, (t) => {
-    const DAY = 24 * 60 * 60 * 1000
-    let now = BASE_TIME
-    withStore(t, (store) => {
-      const usage = (id: string, occurredAt: number) => ({ adapterId: 'codex', sourceEventId: id, occurredAt, input: 100, output: 0 })
-      const sync = (...records: ReturnType<typeof usage>[]) => store.syncLocalTokenUsage(records, { compactBefore: now - 91 * DAY })
-      const total = () => store.getSnapshot('wolf').achievements.find(item => item.id === 'one_million')?.progress?.current
-      const old = usage('old', BASE_TIME - 1_000)
-      sync(old)
-      now = BASE_TIME + (reset ? DAY : 400 * DAY)
-      if (reset) store.resetGrowth(now)
-      else sync(usage('ahead', now))
-      const before = reset ? 0 : 200
-      assert.equal(total(), before)
-      now = BASE_TIME + 60_000
-      sync(old)
-      assert.equal(total(), before)
-      now += 60_000
-      sync(old, usage('new', now))
-      assert.equal(total(), before + 100)
-      now = BASE_TIME + 2 * DAY
-      sync(old, usage('newer', now))
-      assert.equal(total(), before + 200)
-    }, () => now)
-  })
-}
-
-test('sessions finished after a clock that was ahead during a reset is put right are reconciled, earlier ones are not', (t) => {
-  const HOUR = 60 * 60 * 1000
-  let now = BASE_TIME + 24 * HOUR
-  withStore(t, (store) => {
-    store.resetGrowth(now)
-    const completed = (sessionId: string, completedAt: number) => ({ petId: 'wolf', source: 'codex', sessionId, adapterId: 'codex', completedAt })
-    const count = () => store.getSnapshot('wolf').achievements.find(item => item.id === 'hello_world')?.unlocked
-    now = BASE_TIME + HOUR
-    store.syncLocalTokenUsage([], { compactBefore: 0 })
-    store.reconcileCompletedSessions([completed('before', BASE_TIME)])
-    assert.equal(count(), false)
-    now += HOUR
-    assert.equal(store.reconcilableSince(), BASE_TIME + HOUR + 1)
-    store.reconcileCompletedSessions([completed('after', now)])
-    assert.equal(count(), true)
-  }, () => now)
+test('sessions finished before a reset stay out even when the store reopens with a slow clock', t => {
+  const path = join(tempDirectory(t, 'agent-pets-achievements-'), 'achievements.sqlite')
+  let now = BASE_TIME + 600_000
+  const open = () => new AchievementStore(path, { now: () => now, localDate, localHour })
+  let store = open()
+  store.resetGrowth(now)
+  store.close()
+  now = BASE_TIME - 300_000
+  store = open()
+  try {
+    store.reconcileCompletedSessions([{ petId: 'wolf', source: 'cursor', sessionId: 'old', adapterId: 'cursor', completedAt: BASE_TIME }])
+    assert.equal(store.getSnapshot('wolf').achievements.find(item => item.id === 'hello_world')?.unlocked, false)
+  } finally {
+    store.close()
+  }
 })

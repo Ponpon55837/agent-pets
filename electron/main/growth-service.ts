@@ -278,7 +278,7 @@ export function createGrowthService(deps: GrowthServiceDeps): GrowthService {
       const startedAt = now()
       const previous = history.getAchievementReconciledAt()
       // 重設成長資料之後只看重設時間以後的 session，否則歷史會把剛清掉的成就補回來。
-      const since = Math.max(previous > 0 ? Math.min(previous, startedAt) - DAY_MS : 0, achievementStore.reconcilableSince())
+      const since = Math.max(previous > 0 ? previous - DAY_MS : 0, achievementStore.getGrowthResetAt())
       const unlocks = achievementStore.reconcileCompletedSessions(
         history.getAchievementCompletedSessions(since),
         petId => progressionStore?.getSnapshot(petId),

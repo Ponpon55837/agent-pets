@@ -1,5 +1,6 @@
 import { agentSessionKey } from '#shared/utils/session-key.ts'
 import { evictOldest } from '#shared/utils/bounded-map.ts'
+import { SESSION_STALE_MS } from '#shared/utils/session-lifecycle.ts'
 import { isIntegrationTestEvent } from '#shared/types/agent.ts'
 // Entries are removed when the underlying state clears, so one permission wait visible as both a broker request and a status event is never double counted.
 
@@ -27,8 +28,6 @@ export interface AttentionRequestLike {
 }
 
 const MAX_TRACKED = 500
-// A wait that never got a follow-up event is treated as gone after this long.
-const STALE_MS = 30 * 60_000
 
 export const EMPTY_ATTENTION: AttentionSummary = Object.freeze({ permission: 0, external: 0, input: 0, total: 0 })
 
@@ -57,12 +56,20 @@ export class AttentionTracker {
     return !same
   }
 
+  /** 沒有新事件時，下一次會有等待過期的時間。 */
+  nextExpiry(): number | null {
+    let first: number | null = null
+    for (const { at } of this.waiting.values()) first = Math.min(first ?? Infinity, at + SESSION_STALE_MS + 1)
+    return first
+  }
+
   summary(now = Date.now()): AttentionSummary {
     const answerable = new Set(this.requests.map((request) => `${request.agentId}:${request.sessionId}`))
     let external = 0
     let input = 0
     for (const [key, entry] of this.waiting) {
-      if (now - entry.at > STALE_MS) {
+      // 跟寵物把安靜的 session 當成離線是同一個期限。
+      if (now - entry.at > SESSION_STALE_MS) {
         this.waiting.delete(key)
         continue
       }

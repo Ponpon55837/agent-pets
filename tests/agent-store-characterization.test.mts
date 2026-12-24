@@ -945,3 +945,34 @@ test('a restored snapshot shows the state the quiet time has already led to', ()
   ])
   assert.deepEqual(['busy', 'quiet', 'gone'].map(id => store.sessionByKey(`codex:${id}`)?.state), ['thinking', 'idle', 'offline'])
 })
+
+test('a session stays waiting until its last pending request is answered', async () => {
+  const { store } = open({ api: { decidePermission: async () => ({ ok: true }) } })
+  store.handleEvent(event('perm', 'waiting-permission'))
+  const ask = (requestId: string) => permissionRequest(requestId, { agentId: 'claude', sessionId: 'perm' })
+  store.setPermissionRequests([ask('r1'), ask('r2'), ask('r3')])
+  await store.decidePermission('r1', 'allow_once')
+  assert.equal(store.sessionByKey('claude:perm')?.state, 'waiting-permission')
+  store.setPermissionRequests([ask('r3')])
+  assert.equal(store.sessionByKey('claude:perm')?.state, 'waiting-permission')
+  store.setPermissionRequests([])
+  assert.equal(store.sessionByKey('claude:perm')?.state, 'idle')
+})
+
+test('a pending request shows its session as waiting, whether or not an event came with it and whichever loads first', () => {
+  for (const requestsFirst of [true, false]) {
+    const { store } = open()
+    const now = Date.now()
+    const load = [
+      () => { store.setPermissionRequests([permissionRequest('r1', { agentId: 'claude', sessionId: 'perm', receivedAt: now - 1_000, expiresAt: now + 60_000 })]) },
+      () => { store.restoreSessionSnapshot([{ source: 'claude', sessionId: 'perm', state: 'waiting-permission', lastSeenAt: now - 16 * 60_000 }]) },
+    ]
+    for (const step of requestsFirst ? load : load.reverse()) step()
+    assert.equal(store.sessionByKey('claude:perm')?.state, 'waiting-permission', String(requestsFirst))
+    assert.equal(store.sessionByKey('claude:perm')?.lastSeenAt, now - 1_000)
+    store.handleEvent(event('perm', 'tool-running'))
+    store.setPermissionRequests([])
+    assert.equal(store.sessionByKey('claude:perm')?.state, 'tool-running')
+    harness?.dispose()
+  }
+})
