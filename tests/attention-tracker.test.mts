@@ -39,12 +39,14 @@ test('stale waits expire and test events are ignored', () => {
 
 test('a wait leaves the tray exactly when the pet takes its session for offline', () => {
   const tracker = new AttentionTracker()
-  assert.equal(tracker.nextExpiry(), null)
+  assert.equal(tracker.nextExpiryIn(0), null)
   tracker.observeEvent(ev('waiting-input'), 1_000)
   tracker.observeEvent(ev('waiting-input', 's2'), 5_000)
-  const expiry = tracker.nextExpiry()!
+  const expiry = 5_000 + tracker.nextExpiryIn(5_000)!
   assert.equal(expiry, 1_000 + SESSION_STALE_MS + 1)
   assert.equal(tracker.summary(expiry - 1).input, 2)
   assert.equal(tracker.summary(expiry).input, 1)
-  assert.equal(tracker.nextExpiry(), 5_000 + SESSION_STALE_MS + 1)
+  assert.equal(tracker.nextExpiryIn(5_000), SESSION_STALE_MS + 1)
+  // 時鐘往回調很多時，延遲仍在 setTimeout 的上限之內。
+  assert.equal(tracker.nextExpiryIn(5_000 - 400 * 86_400_000), SESSION_STALE_MS + 1)
 })

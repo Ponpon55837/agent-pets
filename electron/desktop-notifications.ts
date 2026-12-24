@@ -144,8 +144,8 @@ export class DesktopNotificationService {
   private emitAttention(): void {
     const summary = this.attention.summary()
     if (this.attentionTimer) clearTimeout(this.attentionTimer)
-    const expiry = this.attention.nextExpiry()
-    this.attentionTimer = expiry === null ? null : setTimeout(() => this.emitAttention(), Math.max(0, expiry - Date.now()))
+    const expiresIn = this.attention.nextExpiryIn()
+    this.attentionTimer = expiresIn === null ? null : setTimeout(() => this.emitAttention(), expiresIn)
     const key = `${summary.permission}/${summary.external}/${summary.input}`
     if (key === this.lastAttentionKey) return
     this.lastAttentionKey = key

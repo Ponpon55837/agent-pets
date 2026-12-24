@@ -56,11 +56,11 @@ export class AttentionTracker {
     return !same
   }
 
-  /** 沒有新事件時，下一次會有等待過期的時間。 */
-  nextExpiry(): number | null {
-    let first: number | null = null
-    for (const { at } of this.waiting.values()) first = Math.min(first ?? Infinity, at + SESSION_STALE_MS + 1)
-    return first
+  /** 沒有新事件時，多久之後會有等待過期；時鐘往回調過也不會超過一個期限。 */
+  nextExpiryIn(now = Date.now()): number | null {
+    if (this.waiting.size === 0) return null
+    const oldest = Math.min(...[...this.waiting.values()].map(entry => entry.at))
+    return Math.max(0, Math.min(oldest - now, 0) + SESSION_STALE_MS + 1)
   }
 
   summary(now = Date.now()): AttentionSummary {
